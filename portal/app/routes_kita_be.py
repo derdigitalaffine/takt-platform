@@ -4,7 +4,7 @@ import json
 import re
 import uuid
 import zipfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import quote, urlencode, urlsplit, parse_qs
 
 from fastapi import Depends, HTTPException, Request
@@ -13,12 +13,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy.exc import IntegrityError
-from .db import User, LOCAL_TZ, DmsArea, Group
+from .db import User, LOCAL_TZ, DmsArea, Group, get_settings, utcnow
 from .main import app, check_csrf, current_user, get_db, redirect, render, flash, enabled_modules
-from .kita_be_models import KitaRecord, KitaDocument, KitaAudit, KitaDmsLink, KitaOrgLink, KitaModuleBinding
+from .kita_be_models import KitaRecord, KitaDocument, KitaAudit, KitaDmsLink, KitaOrgLink, KitaModuleBinding, KitaMailAttempt
 from . import kita_be_org as ko
 from . import kita_be as be
 from . import kita_be_overview as ov
+from . import kita_be_mail as km, notify
 from . import kita_be_tasks as kt, tasks as ts, kita_be_dms as kd
 from .task_models import Task, TaskCheck
 
@@ -444,6 +445,10 @@ def kita_be_dms_migration(request: Request, user: User = Depends(current_user), 
 
 @app.get(ROOT + "/mail/{collection}/{key}")
 def kita_be_mail(request: Request, collection: str, key: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return mail_page(request,user,db,collection,key)
+
+
+def mail_page(request,user,db,collection,key,values=None,error="",attempted=False):
     from .profiles import email_signature
     access(user)
     data = data_for(db)
@@ -458,41 +463,117 @@ def kita_be_mail(request: Request, collection: str, key: str, user: User = Depen
     else:
         raise HTTPException(404)
     row = db.get(KitaRecord, (collection, key))
-    return page(request, user, mode="mail", mail=mail, collection=collection, key=key, version=row.version if row else 0, signature_present=bool(signature))
+    if values is not None:
+        mail = {**mail,"to":str(values.get("recipient",""))[:2000],"subject":str(values.get("subject",""))[:255],"body":str(values.get("body",""))[:30000],"mark":values.get("mark")=="1"}
+    cfg=get_settings(db)
+    return page(request,user,mode="mail",mail=mail,collection=collection,key=key,version=row.version if row else 0,signature_present=bool(signature),smtp_ready=notify.mail_configured(cfg),smtp_sender=cfg.get("mail_from",""),reply_choices=km.reply_choices(user),reply_selected=str(values.get("reply_to","")) if values else "",mail_token=uuid.uuid4().hex,mail_error=error,attempted=attempted)
+
+
+def mark_mail(db,user,collection,key,row,d,recipient,mark):
+    if not mark:
+        return False
+    if collection=="auflagen":
+        d.update(beteiligte=recipient,informiert=now().isoformat())
+    elif row and d.get("status")=="Liegt vor":
+        d["neuBeantragt"]=now().isoformat()
+    else:
+        d.update(status="Angefragt",anfrageAm=now().isoformat())
+    d["geaendert"]=now().isoformat()
+    if row:
+        row.payload=json.dumps(d,ensure_ascii=False)
+    else:
+        db.add(KitaRecord(collection=collection,key=key,payload=json.dumps(d,ensure_ascii=False)))
+    return True
 
 
 @app.post(ROOT + "/mail/{collection}/{key}", dependencies=[Depends(check_csrf)])
 async def kita_be_mark(request: Request, collection: str, key: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
     access(user, edit=True)
-    if collection not in ("testate", "auflagen"):
+    if collection not in ("testate","auflagen"):
         raise HTTPException(404)
-    form = await request.form()
-    _, row, d = target(db, collection, key)
-    if collection == "auflagen" and not row:
+    form=await request.form()
+    _,row,d=target(db,collection,key)
+    if collection=="auflagen" and not row:
         raise HTTPException(404)
-    if str(row.version if row else 0) != form.get("version"):
-        raise HTTPException(409, "Der Fachdatensatz wurde inzwischen geändert.")
-    if collection == "auflagen":
-        recipient = str(form.get("recipient", "")).strip()
-        if len(recipient) > 2000 or any(ord(c) < 32 for c in recipient):
-            raise HTTPException(422, "Ungültige Empfängerangabe.")
-        d.update(beteiligte=recipient, informiert=now().isoformat())
-    elif form.get("mark") == "1":
-        if row and d.get("status") == "Liegt vor":
-            d["neuBeantragt"] = now().isoformat()
-        else:
-            d.update(status="Angefragt", anfrageAm=now().isoformat())
-    else:
-        return redirect(ROOT + "?kita=" + quote(d["kita"]))
-    d["geaendert"] = now().isoformat()
-    if row:
-        row.payload = json.dumps(d, ensure_ascii=False)
-    else:
-        db.add(KitaRecord(collection=collection, key=key, payload=json.dumps(d, ensure_ascii=False)))
-    audit(db, user, "mail_vermerk", collection + "/" + key)
+    if str(row.version if row else 0)!=form.get("version"):
+        raise HTTPException(409,"Der Fachdatensatz wurde inzwischen geändert.")
+    recipient=str(form.get("recipient","")).strip()
+    if len(recipient)>2000 or any(ord(c)<32 for c in recipient):
+        raise HTTPException(422,"Ungültige Empfängerangabe.")
+    if form.get("confirm_sent")!="1":
+        return mail_page(request,user,db,collection,key,form,"Bitte bestätigen, dass die E-Mail tatsächlich extern versendet wurde.")
+    if mark_mail(db,user,collection,key,row,d,recipient,True):
+        audit(db,user,"mail_extern_vermerkt",collection+"/"+key)
+        commit(db)
+    flash(request,"Externer Versand als eigene Bestätigung vermerkt. TAKT hat keine E-Mail verschickt.")
+    return redirect(ROOT+"?kita="+quote(d["kita"]))
+
+
+@app.post(ROOT + "/mail/{collection}/{key}/send", dependencies=[Depends(check_csrf)])
+async def kita_be_send(request: Request, collection: str, key: str, user: User=Depends(current_user), db: Session=Depends(get_db)):
+    from starlette.concurrency import run_in_threadpool
+    from sqlalchemy import func
+    access(user,edit=True)
+    if collection not in ("testate","auflagen"):
+        raise HTTPException(404)
+    form=await request.form()
+    _,row,d=target(db,collection,key)
+    if collection=="auflagen" and not row:
+        raise HTTPException(404)
+    kid=d["kita"]
+    version=str(row.version if row else 0)
+    if version!=form.get("version"):
+        raise HTTPException(409,"Der Fachdatensatz wurde inzwischen geändert.")
+    cfg=get_settings(db)
+    if not notify.mail_configured(cfg):
+        return mail_page(request,user,db,collection,key,form,"Der zentrale E-Mail-Versand ist nicht eingerichtet.")
+    try:
+        recipient,subject,body,reply=km.clean(form,user)
+    except ValueError as exc:
+        return mail_page(request,user,db,collection,key,form,str(exc))
+    token=str(form.get("mail_token",""))
+    if not re.fullmatch(r"[a-f0-9]{32}",token):
+        raise HTTPException(422,"Ungültiger Versandtoken.")
+    # Acquire the SQLite writer lock before checking the per-person quota and token.
+    from sqlalchemy import update
+    db.execute(update(User).where(User.id==user.id).values(name=User.name))
+    if db.get(KitaMailAttempt,token):
+        db.rollback()
+        return mail_page(request,user,db,collection,key,form,"Dieser Versand wurde bereits ausgelöst. Bitte Versandstatus prüfen; nicht erneut senden.",attempted=True)
+    recent=db.scalar(select(func.count(KitaMailAttempt.token)).where(KitaMailAttempt.actor_id==user.id,KitaMailAttempt.at>=utcnow()-timedelta(hours=1))) or 0
+    if recent>=20:
+        db.rollback()
+        return mail_page(request,user,db,collection,key,form,"Versandlimit erreicht (20 Nachrichten je Stunde).")
+    db.add(KitaMailAttempt(token=token,actor_id=user.id,collection=collection,item_key=key,status="sending"))
     commit(db)
-    flash(request, "E-Mail-Vorbereitung vermerkt. Es wurde keine E-Mail versendet.")
-    return redirect(ROOT + "?kita=" + quote(d["kita"]))
+    # No DB transaction/lock across the network call. No automatic retry.
+    try:
+        outcome=await run_in_threadpool(km.send,cfg,recipient,subject,body,reply)
+    except Exception:
+        outcome="unknown"
+    attempt=db.get(KitaMailAttempt,token)
+    attempt.status=outcome
+    audit(db,user,"mail_"+outcome,collection+"/"+key)
+    commit(db)  # Durable send result, even if the Fachdatensatz changed meanwhile.
+    if outcome!="sent":
+        messages={"failed":"Der SMTP-Server hat die Nachricht nicht angenommen. Kein Fachvermerk gesetzt. Bitte Versandkonfiguration/Empfänger prüfen.",
+                  "partial":"Der SMTP-Server hat nur einen Teil der Empfänger angenommen. Kein Fachvermerk gesetzt. Bitte gesendete Nachrichten prüfen.",
+                  "unknown":"Versandstatus unklar (z. B. Verbindungsabbruch). Kein Fachvermerk gesetzt. Bitte vor erneutem Versand den Postausgang prüfen."}
+        return mail_page(request,user,db,collection,key,form,messages.get(outcome,messages["unknown"]),attempted=True)
+    _,row,d=target(db,collection,key)
+    if str(row.version if row else 0)!=version:
+        flash(request,"E-Mail vom SMTP-Server angenommen. Fachdatensatz wurde zwischenzeitlich geändert; kein Fachvermerk gesetzt.","error")
+    elif form.get("mark")=="1":
+        try:
+            mark_mail(db,user,collection,key,row,d,recipient,True)
+            audit(db,user,"mail_versand_vermerkt",collection+"/"+key)
+            commit(db)
+            flash(request,"E-Mail versendet (SMTP-Annahme bestätigt) und Fachvermerk gespeichert.")
+        except HTTPException:
+            flash(request,"E-Mail versendet. Der Fachvermerk konnte wegen einer gleichzeitigen Änderung nicht gespeichert werden.","error")
+    else:
+        flash(request,"E-Mail versendet (SMTP-Annahme bestätigt). Fachstatus unverändert.")
+    return redirect(ROOT+"?kita="+quote(kid))
 
 
 @app.post(ROOT + "/import", dependencies=[Depends(check_csrf)])

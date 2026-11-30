@@ -2,17 +2,43 @@
   const schoolType = document.querySelector("[data-kita-school-type]");
   if (schoolType) schoolType.addEventListener("change", () => { const selected = schoolType.selectedOptions[0]; const input = document.getElementById("field-intervall"); if (selected && input && selected.dataset.interval !== undefined) input.value = selected.dataset.interval; });
   const form = document.getElementById("kita-mail-form");
-  const button = document.getElementById("kita-mail-copy");
-  if (!form || !button) return;
+  if (!form) return;
   const result = document.getElementById("kita-mail-result");
-  button.addEventListener("click", async () => {
-    const value = "An: " + document.getElementById("mail-to").value + "\nBetreff: " + document.getElementById("mail-subject").value + "\n\n" + document.getElementById("mail-body").value;
+  const field = id => document.getElementById(id).value;
+  document.getElementById("kita-mail-copy").addEventListener("click", async () => {
+    const value = "An: " + field("mail-to") + "\nBetreff: " + field("mail-subject") + "\n\n" + field("mail-body");
     try {
       await navigator.clipboard.writeText(value);
-      result.textContent = "Text kopiert. In die E-Mail einfügen und prüfen.";
-      if (form.dataset.editable === "1" && (!document.getElementById("mail-mark") || document.getElementById("mail-mark").checked)) form.requestSubmit();
+      result.textContent = "Text kopiert. Kein Versand und kein Fachvermerk ausgelöst.";
     } catch (error) {
       result.textContent = "Kopieren nicht möglich. Bitte den Text markieren und manuell kopieren.";
+    }
+  });
+  document.getElementById("kita-mail-client").addEventListener("click", () => {
+    if (!form.reportValidity()) return;
+    const addresses = field("mail-to").split(/[;,]/).map(s => s.trim()).filter(Boolean);
+    if (!addresses.length || addresses.length > 10 || addresses.some(a => !/^[^\s@,;<>?]+@[^\s@,;<>?]+\.[^\s@,;<>?]+$/.test(a))) {
+      result.textContent = "Bitte gültige E-Mail-Adressen eingeben."; return;
+    }
+    const uri = "mailto:" + addresses.map(a => encodeURIComponent(a)).join(",") + "?subject=" + encodeURIComponent(field("mail-subject")) + "&body=" + encodeURIComponent(field("mail-body").replace(/\r?\n/g,"\r\n"));
+    if (uri.length > 8000) { result.textContent = "Der Entwurf ist für einen zuverlässigen Mailclient-Aufruf zu lang. Bitte kopieren oder direkt aus TAKT senden."; return; }
+    window.location.href = uri;
+    result.textContent = "Mailclient-Aufruf ausgelöst. Erst nach tatsächlichem Versand den Fachvermerk speichern.";
+  });
+  const external = document.getElementById("mail-external-confirm");
+  const mark = document.getElementById("kita-mail-mark-external");
+  if (external && mark) {
+    mark.disabled = !external.checked;
+    external.addEventListener("change",()=>{mark.disabled=!external.checked;});
+  }
+  let sending = false;
+  form.addEventListener("submit",event=>{
+    if (event.submitter && event.submitter.id==="kita-mail-send") {
+      if (sending || !window.confirm("Diese E-Mail jetzt über TAKT versenden?")) {event.preventDefault();return;}
+      sending=true;
+      result.textContent="Versand wird ausgeführt …";
+    } else if (!event.submitter || event.submitter.id!=="kita-mail-mark-external" || !external || !external.checked) {
+      event.preventDefault();
     }
   });
 })();
