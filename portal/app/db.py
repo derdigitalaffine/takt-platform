@@ -101,6 +101,8 @@ class User(Base):
 
 # Bereiche, die einzeln pro Benutzer freigeschaltet werden
 PERMISSIONS = {
+    "kita_be_read": ("Kita-Betriebserlaubnisse: lesen", "fa-school", "Einrichtungen, Fristen, Ansprechpartner und Nachweise einsehen"),
+    "kita_be_edit": ("Kita-Betriebserlaubnisse: bearbeiten", "fa-school", "Fachdaten und Nachweise aller Einrichtungen pflegen"),
     "calendars": ("Kalender anlegen und teilen", "fa-calendar-days", "Eigene und berechtigte Organisationskalender anlegen und teilen; keine fremden Kalender verwalten"),
     "calendar_publish": ("Kalender veröffentlichen", "fa-globe", "Eigene Kalender intern oder öffentlich veröffentlichen"),
     "verbandbuch_capture": ("Verbandbuch: erfassen", "fa-kit-medical", "Erste-Hilfe-Leistungen nur an ausdrücklich zugewiesenen Standorten dokumentieren"),
@@ -2803,6 +2805,7 @@ def seed_orgs(db) -> None:
 
 
 DEFAULT_SETTINGS = {
+    "module_kita_be": "0",  # Explicit administrative activation.
     "module_verbandbuch": "0",  # Sensible Gesundheitsdaten: bis separate Betriebs-/Datenschutzfreigabe AUS.
     "module_anliegen": "0",
     "module_ai": "0",  # Optional; disabled until explicitly activated.
@@ -3221,6 +3224,7 @@ def _migrate() -> None:
 
 def init_db() -> None:
     from . import org_models, leave_models, calendar_models, leave_extensions  # noqa: F401
+    from . import kita_be_models  # noqa: F401
     from . import verbandbuch_models  # noqa: F401 – isolierte Erste-Hilfe-Fachtabellen
     from . import internal_asset_models  # noqa: F401 – separater interner Gerätepool
     from . import task_models  # noqa: F401 – register additive native-task tables

@@ -113,6 +113,8 @@ ITEMS: list[Item] = [
     Item("inbox", "work", "/forms/inbox", "fa-inbox", "Zum Ausfüllen", lambda c: "forms" in c.modules, _pre("/forms/inbox")),
     Item("absences", "work", "/abwesenheiten", "fa-umbrella-beach", "Abwesenheiten", lambda c: True,
          _pre("/abwesenheiten"), lambda c: _absence_badge(c)),
+    Item("kita_be", "service", "/kita-betriebserlaubnisse", "fa-school", "Kita-Betriebserlaubnisse",
+         lambda c: "kita_be" in c.modules and (c.can("kita_be_read") or c.can("kita_be_edit")), _pre("/kita-betriebserlaubnisse")),
     Item("verbandbuch", "personal", "/verbandbuch", "fa-kit-medical", "Digitales Verbandbuch",
          lambda c: "verbandbuch" in c.modules and (c.admin or bool(c.user.perms & {"verbandbuch_capture", "verbandbuch_review"})), _pre("/verbandbuch")),
     Item("krank_me", "work", "/krank", "fa-notes-medical", "Krank melden", lambda c: bool(c.krank_nav),
@@ -219,7 +221,7 @@ FAMILIES = [
     ("resources", "res_planner", "res_bookings"), ("signage",), ("bookings",),
     ("forms", "inbox", "blocks", "locations"), ("app_inbox",), ("processes",),
     ("knowledge",), ("ai",), ("dms", "dms_persons", "dms_areas"), ("recht", "laws"), ("map", "maps"),
-    ("absences",), ("verbandbuch",), ("krank_me", "krank_mine", "krank_staff"),
+    ("absences",), ("kita_be",), ("verbandbuch",), ("krank_me", "krank_mine", "krank_staff"),
 ]
 CONTEXTS = [family for family in FAMILIES if len(family) > 1 and family[0] not in {"surveys", "resources"}]
 CONTEXT_ONLY = {i for family in FAMILIES for i in family[1:]}
@@ -231,6 +233,7 @@ ADMIN_SECTIONS = {
     "Portal & Betrieb": ["modules", "design", "public_nav", "sessions", "https", "domains", "trash"],
 }
 DESCRIPTIONS = {
+    "kita_be": ("Betriebserlaubnisse, Testate, Auflagen und Schulungen der Einrichtungen mit Fristen und Nachweisen verwalten.", "Handlungsbedarf prüfen · Nachweise pflegen", "Kita Kindergarten Betriebserlaubnis Testat Jugendamt Schulung Auflage KiDz"),
     "prwahl": ("Wahlvorbereitung und den Wahlvorstand fachlich getrennt organisieren. DIN-A4-Mustervordrucke als geschützte, versionierte Prüfentwürfe erzeugen.", "Wahl organisieren · Vordrucke erstellen", "Personalratswahl Wahlvorstand Wahlorganisation Wahlunterlagen Wahlausschreiben RLP"),
     "anliegen": ("Interne Mängel, Beschaffungen, Wünsche und vertrauliche Beschwerden erfassen und an zuständige Personen leiten.", "Anliegen einreichen · Bearbeitungsstand verfolgen", "Anliegen Mangel Bestellung Beschwerde Büromaterial Möbel"),
     "knowledge": ("Organisationswissen, Arbeitsanleitungen und Prozesse strukturiert dokumentieren, sicher teilen und ohne KI durchsuchen.", "Wissensräume öffnen · Prozesse und Beiträge finden", "Wissen Wissensmanagement Prozess Organisationsatlas Dokumentation FAQ Anleitung"),
