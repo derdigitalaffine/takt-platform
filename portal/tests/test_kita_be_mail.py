@@ -35,3 +35,53 @@ def test_smtp_outcomes_no_retry(monkeypatch):
     server.outcome=smtplib.SMTPServerDisconnected("lost")
     assert km.send(cfg,"a@example.org","Test","Nachricht",None)=="unknown"
     assert len(calls)==3
+
+
+def test_explicit_send_route_and_duplicate_protection(db,monkeypatch):
+    from app.db import Organization,get_settings
+    from app.kita_be_models import KitaRecord,KitaOrgLink,KitaMailAttempt
+    from sqlalchemy import select
+    from conftest import login,settings,csrf_of
+    import json,re
+    old=get_settings(db)
+    settings(module_kita_be="1",smtp_host="example.org",mail_from="portal@example.org")
+    node=Organization(name="Kita Mail Regression",kind="kita",active=True)
+    db.add(node);db.flush()
+    facility=KitaRecord(collection="kitas",key="mail-regression",payload=json.dumps({"name":node.name}))
+    db.add(facility);db.flush()
+    link=KitaOrgLink(kita_key=facility.key,org_id=node.id)
+    db.add(link);db.commit()
+    key="mail-regression__bauaufsicht"
+    root="/kita-betriebserlaubnisse/mail/testate/"+key
+    calls=[]
+    def fake_send(*args):
+        calls.append(args)
+        return "sent"
+    monkeypatch.setattr(km,"send",fake_send)
+    try:
+        client=login("admin@example.org","admin-passwort-123")
+        page=client.get(root)
+        assert page.status_code==200 and "Direkt aus TAKT senden" in page.text
+        token=re.search(r'name="mail_token" value="([a-f0-9]{32})"',page.text).group(1)
+        values={"csrf":csrf_of(page.text),"version":"0","mail_token":token,"recipient":"amt@example.org","subject":"Anforderung","body":"Bitte um Nachweis.","reply_to":"admin@example.org","mark":"1"}
+        # Opening/preparing or posting an unconfirmed external draft is not sending.
+        unconfirmed=client.post(root,data=values)
+        assert "tatsächlich extern versendet" in unconfirmed.text
+        assert not calls
+        response=client.post(root+"/send",data=values,follow_redirects=False)
+        assert response.status_code in (302,303)
+        assert len(calls)==1 and calls[0][-1]=="admin@example.org"
+        db.expire_all()
+        record=db.get(KitaRecord,("testate",key))
+        assert json.loads(record.payload)["status"]=="Angefragt"
+        assert db.get(KitaMailAttempt,token).status=="sent"
+        duplicate=client.post(root+"/send",data={**values,"version":str(record.version)},follow_redirects=False)
+        assert duplicate.status_code==200 and len(calls)==1
+    finally:
+        db.rollback()
+        for attempt in db.scalars(select(KitaMailAttempt).where(KitaMailAttempt.item_key==key)):
+            db.delete(attempt)
+        record=db.get(KitaRecord,("testate",key))
+        if record: db.delete(record)
+        db.delete(link);db.flush();db.delete(facility);db.flush();db.delete(node);db.commit()
+        settings(module_kita_be=old.get("module_kita_be","0"),smtp_host=old.get("smtp_host",""),mail_from=old.get("mail_from",""))
