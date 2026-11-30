@@ -53,6 +53,8 @@ def utc_occurrence(local, tz):
 
 
 def save_series(db, user, row, data):
+    if row.source_type == "kita_be":
+        raise ts.Invalid("Die Wiederholung ergibt sich aus der Fachfrist. Legen Sie für die nächste Fachfrist eine neue verknüpfte Aufgabe an.")
     if not ts.may_edit(user, row):
         from fastapi import HTTPException
         raise HTTPException(403)
@@ -95,6 +97,10 @@ def set_reminder(db, user, row, data):
     involved = {row.creator_id, row.assignee_id}
     from .task_models import TaskParticipant
     involved.update(db.scalars(select(TaskParticipant.user_id).where(TaskParticipant.task_id == row.id)))
+    if row.source_type == "kita_be":
+        from .kita_be_tasks import eligible
+        if not eligible(person):
+            raise ts.Invalid("Die Person benötigt die Kita-Modulberechtigung.")
     if not person or not person.active or person.id not in involved:
         raise ts.Invalid('Erinnerungen können nur an aktive Beteiligte dieser Aufgabe gehen.')
     if person.id != user.id and not ts.may_edit(user, row):
@@ -149,6 +155,12 @@ def tick(*, now=None):
                 ts.audit(db, row, None, 'series', 'Automatisch aus Aufgabenserie angelegt.')
                 count += 1
         from . import task_rules
+        from . import kita_be_tasks
+        if kita_be_tasks.enabled(db):
+            for kita_task, link in kita_be_tasks.linked_tasks(db):
+                if kita_task.status not in {"done", "cancelled"} and not kita_task.archived_at:
+                    kita_be_tasks.sync_reminder(db, kita_task)
+            db.flush()
         for due_row in db.scalars(select(Task).where(Task.due_at <= now, Task.status.not_in(['done','cancelled']), Task.archived_at.is_(None))):
             task_rules.emit(db, due_row, 'due', f'due:{due_row.id}:{due_row.due_at.isoformat()}')
         for reminder in db.scalars(select(TaskReminder)):
@@ -165,8 +177,12 @@ def tick(*, now=None):
             from . import notify
             from .config import settings
             queued = notify.enqueue(db, person.email, 'TAKT: Eine Aufgabenfrist steht an',
-                                    'Bitte prüfen Sie Ihre Aufgabe im Portal:\n' + settings.portal_base_url + f'/aufgaben/{row.id}', 'task_reminder')
+                                    'Bitte prüfen Sie Ihre Aufgabe im Portal:\n' + settings.portal_base_url + f'/aufgaben/{row.id}', 'kita_task_reminder' if row.source_type == 'kita_be' else 'task_reminder')
             if queued:
+                if row.source_type == "kita_be":
+                    sub = kita_be_tasks.substitute(db, person.id)
+                    if sub:
+                        notify.enqueue(db, sub.email, "TAKT: Aufgabenfrist in Vertretung", "Bitte prüfen Sie die vertretene Aufgabe im Portal:\n" + settings.portal_base_url + f"/aufgaben/{row.id}", "kita_task_reminder")
                 reminder.sent_for = event_key
                 ts.audit(db, row, None, 'reminder', 'Fristhinweis in die Benachrichtigungswarteschlange aufgenommen.')
                 count += 1

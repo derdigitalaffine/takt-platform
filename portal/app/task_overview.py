@@ -3,14 +3,14 @@ from datetime import datetime
 from .db import utcnow, to_local
 
 SCOPES = {'all': 'Alle', 'personal': 'Persönlich', 'proxy': 'Vertretung', 'group': 'Gruppenaufgaben'}
-SOURCES = {'all': 'Alle Bereiche', 'application': 'Anträge', 'circulation': 'Umläufe', 'resource': 'Ressourcenbuchung', 'native': 'Aufgaben', 'leave': 'Urlaubsplanung', 'anliegen': 'Interne Anliegen', 'anliegen_process': 'Anliegenprozesse', 'survey': 'Umfragen'}
+SOURCES = {"kita_be": "Kita-Betriebserlaubnisse", 'all': 'Alle Bereiche', 'application': 'Anträge', 'circulation': 'Umläufe', 'resource': 'Ressourcenbuchung', 'native': 'Aufgaben', 'leave': 'Urlaubsplanung', 'anliegen': 'Interne Anliegen', 'anliegen_process': 'Anliegenprozesse', 'survey': 'Umfragen'}
 
 
 def collect(db, user, modules, *, now=None):
     from . import workflow, circulations, resources
     now = now or utcnow()
     ready, pool, waiting, delegated, history, managed, archive = [], [], [], [], [], [], []
-    source_modules = {'application': 'applications', 'circulation': 'circulations', 'resource': 'resources', 'native': 'tasks', 'leave': 'calendars', 'anliegen': 'anliegen', 'anliegen_process': 'anliegen'}
+    source_modules = {"kita_be": "kita_be", 'application': 'applications', 'circulation': 'circulations', 'resource': 'resources', 'native': 'tasks', 'leave': 'calendars', 'anliegen': 'anliegen', 'anliegen_process': 'anliegen'}
     sources = {key: label for key, label in SOURCES.items() if key == 'all' or source_modules.get(key) in modules
                or (key == 'survey' and bool(modules & {'forms', 'polls'}))}
 
@@ -66,6 +66,8 @@ def collect(db, user, modules, *, now=None):
         from . import tasks as native
         from .task_models import Task, TaskCheck
         from sqlalchemy import select
+        from .kita_be_tasks import represented as kita_represented, eligible as kita_eligible
+        proxy_ids = kita_represented(db, user) if "kita_be" in modules and kita_eligible(user) else set()
         rows = db.scalars(native.visible_query(user)).all()
         visible_ids = {task.id for task in rows}
         unfinished = set(db.scalars(select(TaskCheck.task_id).where(TaskCheck.task_id.in_(visible_ids), TaskCheck.done.is_(False))))
@@ -79,15 +81,16 @@ def collect(db, user, modules, *, now=None):
                 continue
             predecessors = native.blockers(db, task)
             blocked = bool(predecessors)
-            own = task.assignee_id == user.id
+            proxy = task.source_type == "kita_be" and task.assignee_id in proxy_ids
+            own = task.assignee_id == user.id or proxy
             review = task.status == 'review' and task.creator_id == user.id
             detail = native.STATUSES[task.status] + ' · ' + task.responsible_name
             if task.creator_id == user.id and not own:
                 detail += ' · ' + ('noch nicht geöffnet' if not task.seen_at else 'geöffnet')
             if blocked:
                 detail += ' · wartet auf Vorgänger'
-            item = entry('anliegen' if task.source_type == 'anliegen' else 'native', task.title, f'/aufgaben/{task.id}', 'Freigabe prüfen' if review else 'Öffnen', task.due_at,
-                         detail=detail, native_id=task.id, status=task.status, priority=task.priority, tags=task.tags,
+            item = entry(task.source_type if task.source_type in {'anliegen', 'kita_be'} else 'native', task.title, f'/aufgaben/{task.id}', 'Freigabe prüfen' if review else 'Öffnen', task.due_at,
+                         scope="proxy" if proxy else "personal", detail=detail + (" · Vertretung" if proxy else ""), native_id=task.id, status=task.status, priority=task.priority, tags=task.tags,
                          assignee=task.responsible_name, updated_at=task.updated_at, seen_at=task.seen_at,
                          starts_at=task.starts_at, blocked=blocked, version=task.version, may_work=native.may_work(user,task), may_plan=native.may_edit(user,task),
                          status_choices=native.status_choices(user,task,blocked=blocked,unfinished=task.id in unfinished),

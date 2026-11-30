@@ -63,6 +63,8 @@ def matches(row, conditions):
 
 def allowed(db, owner, row):
     if not owner or not owner.active or not ts.manager(owner):return False
+    if row.source_type == "kita_be":
+        return False  # Specialist assignment and scheduling use their own permission-checked adapter.
     if row.archived_at or not db.scalar(ts.visible_query(owner).where(Task.id==row.id)):return False
     if row.source_type:
         from . import task_sources

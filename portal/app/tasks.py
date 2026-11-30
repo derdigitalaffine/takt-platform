@@ -47,8 +47,12 @@ def may_create(user):
 def visible_query(user):
     from .task_boards import task_ids
     q = select(Task)
+    from .kita_be_tasks import eligible
+    from .db import Setting
+    kita_access = (Task.source_type == "kita_be") & select(Setting.key).where(Setting.key == "module_kita_be", Setting.value == "1").exists() if eligible(user) else text("1=0")
+    q = q.where(or_(Task.source_type != "kita_be", kita_access))
     if not manager(user):
-        q = q.where(or_(Task.id.in_(task_ids(user)), Task.creator_id == user.id, Task.assignee_id == user.id,
+        q = q.where(or_(kita_access, Task.id.in_(task_ids(user)), Task.creator_id == user.id, Task.assignee_id == user.id,
                         Task.id.in_(select(TaskParticipant.task_id).where(TaskParticipant.user_id == user.id))))
     return q
 
@@ -61,11 +65,19 @@ def get(db, user, task_id):
 
 
 def may_edit(user, row):
+    if row.source_type == "kita_be":
+        from .kita_be_tasks import visible
+        db = object_session(row)
+        return bool(db and visible(db, user) and user.can("kita_be_edit"))
     return manager(user) or row.creator_id == user.id
 
 
 def may_work(user, row):
     from .task_boards import editor
+    if row.source_type == "kita_be":
+        from .kita_be_tasks import visible, represented
+        db = object_session(row)
+        return bool(db and visible(db, user) and (may_edit(user, row) or row.assignee_id == user.id or row.assignee_id in represented(db, user)))
     return may_edit(user, row) or row.assignee_id == user.id or editor(user,row)
 
 
@@ -111,11 +123,19 @@ def ping(db, row, users, event):
     # Payload intentionally contains no description, comments or source details.
     from . import notify
     from .config import settings
-    for uid in set(users) - {None}:
+    targets = set(users) - {None}
+    if row.source_type == "kita_be":
+        from .kita_be_tasks import substitute
+        targets.update(s.id for uid in list(targets) if (s := substitute(db, uid)))
+    for uid in targets:
         person = db.get(User, uid)
         if person and person.active:
+            if row.source_type == "kita_be":
+                from .kita_be_tasks import visible
+                if not visible(db, person):
+                    continue
             notify.enqueue(db, person.email, f'TAKT: {event}',
-                           f'{event}\n\nÖffnen Sie die Aufgabe im Portal:\n{settings.portal_base_url}/aufgaben/{row.id}', 'task_update')
+                           f'{event}\n\nÖffnen Sie die Aufgabe im Portal:\n{settings.portal_base_url}/aufgaben/{row.id}', 'kita_task_update' if row.source_type == 'kita_be' else 'task_update')
 
 
 def users(db):
@@ -192,9 +212,17 @@ def values(db, data, user, *, existing=None):
 
 def create(db, user, data, *, source_type='', source_id='', source_key=None, schedule=None, board=None):
     from . import task_boards
-    if not may_create(user) and (board is None or task_boards.level(db,user,board)<2):
+    if source_type == "kita_be":
+        from .kita_be_tasks import visible
+        if not visible(db, user) or not user.can("kita_be_edit"):
+            raise HTTPException(403)
+    elif not may_create(user) and (board is None or task_boards.level(db,user,board)<2):
         raise HTTPException(403, 'Für neue Aufgaben fehlt die Berechtigung „Aufgaben erstellen“.')
     clean = values(db, data, user)
+    if source_type == "kita_be":
+        from .kita_be_tasks import eligible
+        if not clean["assignee_id"] or not eligible(db.get(User, clean["assignee_id"])) or clean["external_email"]:
+            raise Invalid("Nur aktive Personen mit Kita-Modulberechtigung sind zuweisbar.")
     if schedule is not None:
         clean.update(due_at=schedule['due_at'], due_has_time=schedule['due_has_time'], starts_at=schedule.get('starts_at'))
     if source_key:
@@ -215,10 +243,14 @@ def create(db, user, data, *, source_type='', source_id='', source_key=None, sch
 
 def update(db, user, row, data):
     from .task_boards import editor
-    if not may_edit(user, row) and not editor(user,row):
+    if not may_edit(user, row) and (row.source_type == "kita_be" or not editor(user,row)):
         raise HTTPException(403, 'Nur Ersteller und Aufgabenverwaltung können die Planung ändern.')
     check_version(row, data)
     clean = values(db, data, user, existing=row)
+    if row.source_type == "kita_be":
+        from .kita_be_tasks import eligible
+        if not clean["assignee_id"] or not eligible(db.get(User, clean["assignee_id"])) or clean["external_email"]:
+            raise Invalid("Nur aktive Personen mit Kita-Modulberechtigung sind zuweisbar.")
     if not may_edit(user,row) and clean['requires_review']!=row.requires_review:
         raise HTTPException(403,'Nur Ersteller und Aufgabenverwaltung können die Freigaberegel ändern.')
     if row.status == 'review' and clean['requires_review'] != row.requires_review:
@@ -257,6 +289,9 @@ def update(db, user, row, data):
             db.flush()
             from . import task_rules
             task_rules.emit(db, row, 'assigned', f'assigned:{row.id}:{row.version}')
+    if row.source_type == "kita_be":
+        from .kita_be_tasks import sync_reminder
+        sync_reminder(db, row)
 
 
 def blockers(db, row):
