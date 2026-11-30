@@ -102,9 +102,10 @@ class User(Base):
         if perm in {"kita_be_read", "kita_be_edit"} and self.active and self.id is not None:
             db = object_session(self)
             if db is not None:
-                group = db.get(Setting, "kita_be_group_id")
-                if group and group.value.isdigit():
-                    return db.get(GroupMember, (int(group.value), self.id)) is not None
+                from .kita_be_models import KitaModuleBinding
+                group_id = db.scalar(select(KitaModuleBinding.group_id).where(KitaModuleBinding.id == 1))
+                if group_id is not None:
+                    return db.scalar(select(GroupMember.user_id).where(GroupMember.group_id==group_id,GroupMember.user_id==self.id)) is not None
         return False
 
 
@@ -2814,7 +2815,6 @@ def seed_orgs(db) -> None:
 
 
 DEFAULT_SETTINGS = {
-    "kita_be_group_id": "",  # Live module grant, never copied into personal permissions.
     "module_kita_be": "0",  # Explicit administrative activation.
     "module_verbandbuch": "0",  # Sensible Gesundheitsdaten: bis separate Betriebs-/Datenschutzfreigabe AUS.
     "module_anliegen": "0",

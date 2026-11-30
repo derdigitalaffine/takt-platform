@@ -61,3 +61,12 @@ class KitaOrgLink(Base):
         ForeignKeyConstraint(["collection", "kita_key"], ["kita_be_records.collection", "kita_be_records.key"], ondelete="RESTRICT"),
         CheckConstraint("collection = 'kitas'"),
     )
+
+
+class KitaModuleBinding(Base):
+    """Foreign-key backed configuration, never a dangling/recycled group or folder ID."""
+    __tablename__ = "kita_be_module_binding"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    group_id: Mapped[int | None] = mapped_column(ForeignKey("groups.id", ondelete="SET NULL"), nullable=True)
+    area_id: Mapped[int | None] = mapped_column(ForeignKey("dms_areas.id", ondelete="SET NULL"), nullable=True)
+    ref_no: Mapped[str] = mapped_column(String(60), default="")

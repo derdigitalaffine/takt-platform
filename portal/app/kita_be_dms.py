@@ -1,8 +1,7 @@
 """Canonical DMS storage for Kita evidence, with live specialist ACL."""
 from sqlalchemy import select, text
 from .db import DmsArea, DmsRecord, DmsFile, utcnow
-from .kita_be_models import KitaRecord
-import json
+from .kita_be_models import KitaModuleBinding
 from .kita_be_models import KitaDmsLink, KitaDocument
 from . import kita_be as be
 
@@ -45,8 +44,8 @@ def constrain_levels(db, user, result, areas):
 
 
 def settings_for(db):
-    row = db.get(KitaRecord, ("config", "settings"))
-    return json.loads(row.payload) if row else {}
+    row = db.get(KitaModuleBinding, 1)
+    return {"dms_area_id": row.area_id, "dms_ref_no":row.ref_no} if row else {}
 
 
 def default_area(db, cfg=None):
@@ -88,7 +87,7 @@ def may_sort(db, user, record, target):
     # the specifically configured specialist filing destination / unsorted inbox.
     return (dms.levels(db,user).get(target.id,0)>=dms.WRITE or
             target.system_key==dms.UNSORTED or
-            target.id==default_area(db).id)
+            target.id==settings_for(db).get("dms_area_id"))
 
 
 def refs(data):
@@ -116,7 +115,8 @@ def store(db, user, doc, data, ref, paths):
     title = be.TESTATE.get(row.get("typ"), "") if collection == "testate" else "Schulungsnachweis" if collection == "schulungen" else "Auflagennachweis" if collection == "auflagen" else "Bestandsnachweis"
     if not title:
         title = be.TESTATE.get(key.rsplit("__", 1)[-1], "Testat")
-    cfg = {**(data.get("config") or {}).get("settings", {}), **settings_for(db)}
+    cfg = settings_for(db)
+    dms.unsorted(db)  # Ensure the standard inbox is also available for later manual sorting.
     area = default_area(db,cfg)
     record = DmsRecord(area_id=area.id, kind="kita_be", title=(name + " · " + title)[:300], ref_no=str(kita.get("aktenzeichen") or cfg.get("dms_ref_no") or "")[:60], form_title="Kita-Betriebserlaubnisse", status="Abgelegt", owner_id=user.id, created_by=user.name, area_manual=False,
                        note="Nachweis aus dem Fachmodul Kita-Betriebserlaubnisse; Änderungen und neue Fassungen werden im Fachmodul geführt.",

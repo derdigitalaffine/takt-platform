@@ -65,6 +65,7 @@ def apply_master_data(db, data, user=None):
     nodes = {n.id: n for n in db.scalars(select(Organization))}
     links = {link.kita_key: link.org_id for link in db.scalars(select(KitaOrgLink))}
     by_org = {oid: kid for kid, oid in links.items()}
+    scope = os.context(db,user) if user is not None else None
     for kid, raw in data["kitas"].items():
         node = nodes.get(links.get(kid))
         if not node:
@@ -72,12 +73,12 @@ def apply_master_data(db, data, user=None):
             continue
         path = orgs.path(node)
         # Fachberechtigung permits facility identity, not unrelated org-tree names.
-        visible_path = [p.name for p in path[:-1] if user is None or os.allows(db, user, p.id, "view")]
+        visible_path = [p.name for p in path[:-1] if user is None or os.allows(db, user, p.id, "view", scope)]
         raw.update(name=node.name, strasse=node.street or "", ort=" ".join(x for x in (node.zip, node.city) if x),
                    standortVon=next((by_org[p.id] for p in reversed(path[:-1]) if p.id in by_org), ""),
                    org_id=node.id, org_path=" / ".join(visible_path), org_active=bool(os.active_path(db,node.id,nodes)),
-                   org_view=bool(user and os.allows(db,user,node.id,"view")),
-                   org_edit=bool(user and os.allows(db,user,node.id,"settings")))
+                   org_view=bool(user and os.allows(db,user,node.id,"view",scope)),
+                   org_edit=bool(user and os.allows(db,user,node.id,"settings",scope)))
     return data
 
 

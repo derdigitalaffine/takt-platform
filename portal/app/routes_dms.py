@@ -91,10 +91,11 @@ def _person_name(db, user: User, pid: str) -> str:
 def dms_export(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
     lv = _user(db, user)
     f = _filters(request)
-    visible = [a for a in dms.areas(db) if a.id in lv]
-    root_ids = [a.id for a in visible if a.parent_id not in lv]
+    nav_lv = dms.folder_levels(db,user)
+    visible = [a for a in dms.areas(db) if a.id in nav_lv]
+    root_ids = [a.id for a in visible if a.parent_id not in nav_lv]
     records, _total = dms.search(db, user, f, limit=10000, root_ids=root_ids)
-    by_id = {a.id: a for a in dms.areas(db) if a.id in lv}
+    by_id = {a.id:a for a in visible}
     buf = io.StringIO()
     w = csvsafe.writer(buf, delimiter=";")
     w.writerow(["Aktenzeichen", "Titel", "Art", "Antragsteller:in", "E-Mail", "Straße", "PLZ", "Ort", "Ortsteil", "Eingang",
@@ -423,7 +424,7 @@ def dms_areas(request: Request, user: User = Depends(current_user), db: Session 
     db.commit()
     tree = dms.tree(db)
     counts = {a.id: 0 for a, _ in tree}
-    for (aid,) in db.execute(select(DmsRecord.area_id)):
+    for (aid,) in db.execute(select(DmsRecord.area_id).where(dms.record_visibility(db,user))):
         counts[aid] = counts.get(aid, 0) + 1
     by_id = {a.id: a for a, _ in tree}
     return render(request, "dms_areas.html", user, tree=tree, counts=counts, by_id=by_id, label=dms.label, folder_tree=dms.folder_tree(list(by_id.values())),
@@ -542,7 +543,7 @@ def dms_access_delete(request: Request, access_id: int, user: User = Depends(cur
 def dms_retention(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
     _manager(user)
     by_id = {a.id: a for a in dms.areas(db)}
-    return render(request, "dms_retention.html", user, records=dms.expired(db), by_id=by_id, label=dms.label,
+    return render(request, "dms_retention.html", user, records=[r for r in dms.expired(db) if r.kind!="kita_be" or dms.record_level(db,user,r)], by_id=by_id, label=dms.label,
                   log=db.scalars(select(DmsLog).order_by(DmsLog.at.desc()).limit(200)).all())
 
 
@@ -553,7 +554,7 @@ async def dms_retention_delete(request: Request, user: User = Depends(current_us
     ids = {int(x) for x in data.getlist("ids") if str(x).isdigit()}
     n = 0
     for record in dms.expired(db):
-        if record.id in ids:
+        if record.id in ids and (record.kind!="kita_be" or dms.record_level(db,user,record)):
             try:
                 dms.delete_record(db, record, user, "Aufbewahrungsfrist abgelaufen")
                 n += 1

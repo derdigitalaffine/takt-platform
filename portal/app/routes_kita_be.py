@@ -13,9 +13,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy.exc import IntegrityError
-from .db import User, LOCAL_TZ, DmsArea, Group, Setting
+from .db import User, LOCAL_TZ, DmsArea, Group
 from .main import app, check_csrf, current_user, get_db, redirect, render, flash, enabled_modules
-from .kita_be_models import KitaRecord, KitaDocument, KitaAudit, KitaDmsLink, KitaOrgLink
+from .kita_be_models import KitaRecord, KitaDocument, KitaAudit, KitaDmsLink, KitaOrgLink, KitaModuleBinding
 from . import kita_be_org as ko
 from . import kita_be as be
 from . import kita_be_overview as ov
@@ -238,7 +238,10 @@ def target(db, collection, key, kita="", typ="", year=""):
 
 def comparison_back(value):
     value = str(value or "")[:2048]
-    parsed = urlsplit(value)
+    try:
+        parsed = urlsplit(value)
+    except ValueError:
+        return ""
     if not parsed.scheme and not parsed.netloc and parsed.path == ROOT and parse_qs(parsed.query).get("tab") == ["einrichtungen"] and not any(ord(c)<32 for c in value):
         return value
     return ""
@@ -256,10 +259,12 @@ def kita_be_edit(request: Request, collection: str, key: str, kita: str = "", ty
     if collection == "kitas":
         d = data["kitas"].get(key, d)
     from . import dms
-    config_group = db.get(Setting,"kita_be_group_id") if collection=="config" else None
+    binding = db.get(KitaModuleBinding,1) if collection=="config" else None
+    if collection=="config":
+        d = {**d, "dms_area_id":binding.area_id if binding and binding.area_id else "", "dms_ref_no":binding.ref_no if binding else ""}
     config_groups = list(db.scalars(select(Group).order_by(Group.name))) if collection=="config" else []
     config_areas = [(a,depth) for a,depth in dms.tree(db) if a.id not in kd.protected_areas(db,dms.areas(db)) and a.system_key!=dms.UNSORTED] if collection=="config" else []
-    return page(request, user, config_group=config_group.value if config_group else "", config_groups=config_groups, config_areas=config_areas, selected_org=request.query_params.get("org_id",""), mode="edit", collection=collection, key=key, d=d, version=row.version if row else 0, data=data, overview_back=comparison_back(request.query_params.get("back")), org_choices=ko.choices(db,user) if collection=="kitas" and not row else [], today=now(), dms_on="dms" in enabled_modules())
+    return page(request, user, config_group=str(binding.group_id) if binding and binding.group_id else "", config_groups=config_groups, config_areas=config_areas, selected_org=request.query_params.get("org_id",""), mode="edit", collection=collection, key=key, d=d, version=row.version if row else 0, data=data, overview_back=comparison_back(request.query_params.get("back")), org_choices=ko.choices(db,user) if collection=="kitas" and not row else [], today=now(), dms_on="dms" in enabled_modules())
 
 
 @app.post(ROOT + "/edit/{collection}/{key}", dependencies=[Depends(check_csrf)])
@@ -292,12 +297,15 @@ async def kita_be_save(request: Request, collection: str, key: str, user: User =
                 raise ValueError("Ungültige Benutzergruppe.")
             if area_raw and (not area_raw.isdigit() or not db.get(DmsArea,int(area_raw)) or int(area_raw) in kd.protected_areas(db,dms.areas(db))):
                 raise ValueError("Ungültiger Aktenplanbereich.")
-            cleaned.update(dms_area_id=area_raw,dms_ref_no=" ".join(str(form.get("dms_ref_no","")).split())[:60])
-            setting = db.get(Setting,"kita_be_group_id")
-            if setting:
-                setting.value = group_raw
-            else:
-                db.add(Setting(key="kita_be_group_id",value=group_raw))
+            binding = db.get(KitaModuleBinding,1)
+            if binding is None:
+                binding = KitaModuleBinding(id=1)
+                db.add(binding)
+            binding.group_id = int(group_raw) if group_raw else None
+            binding.area_id = int(area_raw) if area_raw else None
+            binding.ref_no = " ".join(str(form.get("dms_ref_no","")).split())[:60]
+            d.pop("dms_area_id",None)
+            d.pop("dms_ref_no",None)
         if collection == "anpassung":
             payload = json.loads(row.payload)
             history = dict(payload.get("anpassungen") or {})
@@ -556,7 +564,8 @@ async def kita_be_import(request: Request, user: User = Depends(current_user), d
                             docs[asset] = KitaDocument(id=asset, name=name, media_type=media(content), content=content)
                     # Existing settings are preserved; never import a hard-coded signature.
                     if c == "config":
-                        d.pop("signatur", None)
+                        for private_setting in ("signatur","dms_area_id","dms_ref_no","kita_group_id"):
+                            d.pop(private_setting,None)
                         if db.get(KitaRecord, (c, key)):
                             continue
                     db.add(KitaRecord(collection=c, key=key, payload=json.dumps(d, ensure_ascii=False, allow_nan=False)))

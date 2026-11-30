@@ -286,7 +286,7 @@ def organization_page(
         person,
         group,
         form=(
-            {"action": "unit_create", "kind": request.query_params.get("kind","team")}
+            {"action":"unit_create","kind":request.query_params.get("kind","team"),"kita_flow":request.query_params.get("kita_flow","")}
             if request.query_params.get("new") == "1"
             else None
         ),
@@ -774,4 +774,8 @@ async def handle_action(request, user, db, data):
             else "Organisation gespeichert."
         ),
     )
+    if action=="unit_create" and data.get("kita_flow")=="1" and oid and row.kind=="kita":
+        from .main import enabled_modules
+        if "kita_be" in enabled_modules() and user.can("kita_be_edit"):
+            return redirect(f"/kita-betriebserlaubnisse/edit/kitas/neu?org_id={oid}")
     return redirect("/admin/organization" + (f"?unit={oid}" if oid else ""))
