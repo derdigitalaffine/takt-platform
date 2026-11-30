@@ -20,6 +20,7 @@ from . import kita_be_org as ko
 from . import kita_be as be
 from . import kita_be_overview as ov
 from . import kita_be_mail as km, notify
+from . import kita_be_workflow as wf
 from . import kita_be_tasks as kt, tasks as ts, kita_be_dms as kd
 from .task_models import Task, TaskCheck
 
@@ -79,11 +80,18 @@ def media(content):
 
 
 def page(request, user, **kwargs):
+    back=wf.safe_back(request.query_params.get("back"))
+    if kwargs.get("mode")=="home":
+        back=wf.safe_back(ROOT+("?" + request.url.query if request.url.query else ""))
+    kwargs.setdefault("action_back",back)
+    kwargs.setdefault("action_href",wf.action_href)
+    kwargs.setdefault("facility_href",wf.facility_href)
+    kwargs.setdefault("annual_matches",kt.annual_matches)
     return private(render(request, "kita_be.html", user, root=ROOT, be=be, can_edit=user.can("kita_be_edit"), **kwargs))
 
 
 @app.get(ROOT)
-def kita_be_home(request: Request, kita: str = "", kind: str = "", level: str = "", tab: str = "start", filter_kita: str = "", assignee: str = "", q: str = "", risk: str = "", testat_type: str = "", cell_status: str = "", matrix_sort: str = "priority", matrix_view: str = "matrix", user: User = Depends(current_user), db: Session = Depends(get_db)):
+def kita_be_home(request: Request, kita: str = "", kind: str = "", level: str = "", tab: str = "start", filter_kita: str = "", assignee: str = "", q: str = "", risk: str = "", testat_type: str = "", cell_status: str = "", matrix_sort: str = "priority", matrix_view: str = "matrix", task_state: str = "open", doc_state: str = "", user: User = Depends(current_user), db: Session = Depends(get_db)):
     access(user)
     data = data_for(db, user)
     items, matrix = be.dashboard(data, now())
@@ -97,6 +105,11 @@ def kita_be_home(request: Request, kita: str = "", kind: str = "", level: str = 
         by_item.setdefault((link.collection, link.item_key), []).append(task)
     selected_tasks = [(task, link) for task, link in links if not (filter_kita or kita) or task.source_id == (filter_kita or kita)]
     proxy_ids = kt.represented(db, user) if tasks_on else set()
+    task_state=task_state if task_state in {"open","done","all"} else "open"
+    if task_state=="open":
+        selected_tasks=[(t,l) for t,l in selected_tasks if t.status not in {"done","cancelled"} and not t.archived_at]
+    elif task_state=="done":
+        selected_tasks=[(t,l) for t,l in selected_tasks if t.status in {"done","cancelled"} or t.archived_at]
     if assignee == "mine":
         selected_tasks = [(t, l) for t, l in selected_tasks if t.assignee_id == user.id]
     elif assignee == "proxy":
@@ -119,7 +132,13 @@ def kita_be_home(request: Request, kita: str = "", kind: str = "", level: str = 
     from sqlalchemy import func
     pending_docs = db.scalar(select(func.count(KitaDocument.id)).where(~KitaDocument.id.in_(select(KitaDmsLink.asset_id)))) or 0
     linked_docs = db.scalar(select(func.count(KitaDmsLink.asset_id))) or 0
-    return page(request, user, ov=ov, overview_rows=overview_filtered, facility_row=next((r for r in overview_rows if r['id']==kita), None), overview_stats=overview_stats, overview_params=overview_params, overview_url=overview_url, dms_on=dms_on, dms_area=dms_on, linked_docs=linked_docs, pending_docs=pending_docs, mode="home", data=data, items=filtered, all_items=items, matrix=matrix, kita=kita, kind=kind, level=level, tab=tab, today=now(), latest=be.latest(data["schulungen"]), filter_kita=filter_kita, tasks_on=tasks_on, task_by_item=by_item, linked_tasks=selected_tasks, task_people=kt.people(db) if tasks_on else [], assignee=assignee, proxy_ids=proxy_ids, ts=ts)
+    documents=wf.document_inventory(db,data,dms_on) if tab=="dokumente" else []
+    doc_state=doc_state if doc_state in {"linked","pending","missing","unsorted"} else ""
+    doc_filter_kita=filter_kita or kita
+    document_counts={s:sum(r["state"]==s for r in documents) for s in ("linked","pending","missing")}
+    document_counts["unsorted"]=sum(r["state"]=="linked" and r.get("unsorted",False) for r in documents)
+    documents=[r for r in documents if (not doc_filter_kita or doc_filter_kita in r["kids"]) and (not q or all(w in r["search"] for w in q.casefold().split()[:12])) and (not doc_state or (r["state"]=="linked" and r.get("unsorted") if doc_state=="unsorted" else r["state"]==doc_state))]
+    return page(request, user, ov=ov, overview_rows=overview_filtered, facility_row=next((r for r in overview_rows if r['id']==kita), None), overview_stats=overview_stats, overview_params=overview_params, overview_url=overview_url, dms_on=dms_on, dms_area=dms_on, linked_docs=linked_docs, pending_docs=pending_docs, documents=documents, document_counts=document_counts, doc_state=doc_state, doc_filter_kita=doc_filter_kita, search_q=q, task_state=task_state, mode="home", data=data, items=filtered, all_items=items, matrix=matrix, kita=kita, kind=kind, level=level, tab=tab, today=now(), latest=be.latest(data["schulungen"]), filter_kita=filter_kita, tasks_on=tasks_on, task_by_item=by_item, linked_tasks=selected_tasks, task_people=kt.people(db) if tasks_on else [], assignee=assignee, proxy_ids=proxy_ids, ts=ts)
 
 
 
@@ -133,7 +152,7 @@ def kita_be_task_new(request: Request, collection: str, key: str, year: str = ""
         kid, title, state, lead = kt.item(data, collection, key, now(), year)
     except (ValueError, KeyError) as exc:
         raise HTTPException(404, "Fachdatensatz nicht gefunden.") from None
-    existing = [t for t, link in kt.linked_tasks(db) if link.collection == collection and link.item_key == key and t.status not in {"done", "cancelled"} and not t.archived_at]
+    existing = [t for t, link in kt.linked_tasks(db) if link.collection == collection and link.item_key == key and t.status not in {"done", "cancelled"} and not t.archived_at and (collection!="anpassung" or kt.annual_matches(t,key,state["due"].year))]
     if existing:
         return redirect(f"/aufgaben/{existing[0].id}")
     due = state["due"]
@@ -158,7 +177,7 @@ async def kita_be_task_save(request: Request, collection: str, key: str, user: U
     from .main import _badge_cache
     _badge_cache.clear()
     flash(request, "Aufgabe erstellt und zugewiesen." if created else "Bereits vorhandene TAKT-Aufgabe geöffnet.")
-    return redirect(ROOT + "?tab=aufgaben&filter_kita=" + quote(task.source_id, safe=""))
+    return redirect(wf.safe_back(form.get("back")) or wf.facility_href(task.source_id,collection,key))
 
 
 @app.post(ROOT + "/aufgaben/{task_id:int}/status", dependencies=[Depends(check_csrf)])
@@ -179,7 +198,7 @@ async def kita_be_task_status(request: Request, task_id: int, user: User = Depen
         flash(request, str(exc), "error")
     from .main import _badge_cache
     _badge_cache.clear()
-    return redirect(ROOT + "?tab=aufgaben")
+    return redirect(wf.safe_back(form.get("back")) or ROOT + "?tab=aufgaben")
 
 
 @app.post(ROOT + "/aufgaben/{task_id:int}/zuweisen", dependencies=[Depends(check_csrf)])
@@ -201,7 +220,7 @@ async def kita_be_task_assign(request: Request, task_id: int, user: User = Depen
         flash(request, str(exc), "error")
     from .main import _badge_cache
     _badge_cache.clear()
-    return redirect(ROOT + "?tab=aufgaben")
+    return redirect(wf.safe_back(form.get("back")) or ROOT + "?tab=aufgaben")
 
 
 def target(db, collection, key, kita="", typ="", year=""):
@@ -267,7 +286,7 @@ def kita_be_edit(request: Request, collection: str, key: str, kita: str = "", ty
         d = {**d, "dms_area_id":binding.area_id if binding and binding.area_id else "", "dms_ref_no":binding.ref_no if binding else ""}
     config_groups = list(db.scalars(select(Group).order_by(Group.name))) if collection=="config" else []
     config_areas = [(a,depth) for a,depth in dms.tree(db) if a.id not in kd.protected_areas(db,dms.areas(db)) and a.system_key!=dms.UNSORTED] if collection=="config" else []
-    return page(request, user, config_group=str(binding.group_id) if binding and binding.group_id else "", config_groups=config_groups, config_areas=config_areas, selected_org=request.query_params.get("org_id",""), mode="edit", collection=collection, key=key, d=d, version=row.version if row else 0, data=data, overview_back=comparison_back(request.query_params.get("back")), org_choices=ko.choices(db,user) if collection=="kitas" and not row else [], today=now(), dms_on="dms" in enabled_modules())
+    return page(request, user, config_group=str(binding.group_id) if binding and binding.group_id else "", config_groups=config_groups, config_areas=config_areas, selected_org=request.query_params.get("org_id",""), mode="edit", collection=collection, key=key, d=d, version=row.version if row else 0, data=data, overview_back=wf.safe_back(request.query_params.get("back")) or (wf.facility_href(key if collection in ("kitas","anpassung") and row else d.get("kita",""),collection,key) if row or d.get("kita") else ROOT+"?tab="+("einrichtungen" if collection=="kitas" else "kontakte" if collection=="kontakte" else "start")), org_choices=ko.choices(db,user) if collection=="kitas" and not row else [], today=now(), dms_on="dms" in enabled_modules())
 
 
 @app.post(ROOT + "/edit/{collection}/{key}", dependencies=[Depends(check_csrf)])
@@ -369,7 +388,7 @@ async def kita_be_save(request: Request, collection: str, key: str, user: User =
     if collection=="config":
         from .main import _badge_cache
         _badge_cache.clear()
-    back = comparison_back(form.get("overview_back"))
+    back = wf.safe_back(form.get("overview_back"))
     if back:
         return redirect(back)
     kid = key if real == "kitas" else payload.get("kita")
@@ -398,7 +417,7 @@ async def kita_be_delete(request: Request, collection: str, key: str, user: User
                 db.delete(doc)
     audit(db, user, "delete", collection + "/" + key)
     commit(db)
-    return redirect(ROOT)
+    return redirect(wf.safe_back(form.get("overview_back")) or (wf.facility_href(d.get("kita",""),collection,key) if d.get("kita") else ROOT+"?tab=kontakte"))
 
 
 @app.get(ROOT + "/dokument/{key}")
@@ -474,7 +493,7 @@ def mark_mail(db,user,collection,key,row,d,recipient,mark):
         return False
     if collection=="auflagen":
         d.update(beteiligte=recipient,informiert=now().isoformat())
-    elif row and d.get("status")=="Liegt vor":
+    elif row and d.get("status") in {"Liegt vor","In Konzeption enthalten","Nicht erforderlich"}:
         d["neuBeantragt"]=now().isoformat()
     else:
         d.update(status="Angefragt",anfrageAm=now().isoformat())
@@ -506,7 +525,7 @@ async def kita_be_mark(request: Request, collection: str, key: str, user: User =
         audit(db,user,"mail_extern_vermerkt",collection+"/"+key)
         commit(db)
     flash(request,"Externer Versand als eigene Bestätigung vermerkt. TAKT hat keine E-Mail verschickt.")
-    return redirect(ROOT+"?kita="+quote(d["kita"]))
+    return redirect(wf.safe_back(form.get("back")) or wf.facility_href(d["kita"],collection,key))
 
 
 @app.post(ROOT + "/mail/{collection}/{key}/send", dependencies=[Depends(check_csrf)])
@@ -573,7 +592,7 @@ async def kita_be_send(request: Request, collection: str, key: str, user: User=D
             flash(request,"E-Mail versendet. Der Fachvermerk konnte wegen einer gleichzeitigen Änderung nicht gespeichert werden.","error")
     else:
         flash(request,"E-Mail versendet (SMTP-Annahme bestätigt). Fachstatus unverändert.")
-    return redirect(ROOT+"?kita="+quote(kid))
+    return redirect(wf.safe_back(form.get("back")) or wf.facility_href(kid,collection,key))
 
 
 @app.post(ROOT + "/import", dependencies=[Depends(check_csrf)])
