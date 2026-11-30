@@ -424,7 +424,7 @@ def dms_areas(request: Request, user: User = Depends(current_user), db: Session 
     db.commit()
     tree = dms.tree(db)
     counts = {a.id: 0 for a, _ in tree}
-    for (aid,) in db.execute(select(DmsRecord.area_id).where(dms.record_visibility(db,user))):
+    for (aid,) in db.execute(select(DmsRecord.area_id).where(or_(DmsRecord.kind!="kita_be",dms.record_visibility(db,user)))):
         counts[aid] = counts.get(aid, 0) + 1
     by_id = {a.id: a for a, _ in tree}
     return render(request, "dms_areas.html", user, tree=tree, counts=counts, by_id=by_id, label=dms.label, folder_tree=dms.folder_tree(list(by_id.values())),
@@ -731,7 +731,11 @@ def dms_area_preview(request: Request, area_id: int, user: User = Depends(curren
     if not user.is_admin: raise HTTPException(403, 'Rekursive Löschung ist Admins vorbehalten.')
     area = db.get(DmsArea, area_id)
     if not area: raise HTTPException(404)
-    return render(request, 'dms_delete_preview.html', user, area=area, **lifecycle.folder_preview(db, area_id))
+    preview=lifecycle.folder_preview(db,area_id)
+    # The protected entries still block deletion; hidden specialist metadata never render.
+    if any(r.kind=="kita_be" and not dms.record_level(db,user,r) for r in preview["records"]):
+        raise HTTPException(409,"Geschützte Fachnachweise verhindern die Ordnerlöschung.")
+    return render(request, 'dms_delete_preview.html', user, area=area, **preview)
 
 
 @app.post('/dms/areas/{area_id:int}/delete-recursive', dependencies=[Depends(check_csrf)])

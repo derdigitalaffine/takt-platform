@@ -31,3 +31,35 @@ def test_filters_and_safe_return():
     assert [r["id"] for r in ov.filter_rows(rows,risk="inactive")]==["b"]
     assert comparison_back("/kita-betriebserlaubnisse?tab=einrichtungen&risk=missing")
     assert not comparison_back("//evil.example/kita-betriebserlaubnisse?tab=einrichtungen")
+
+
+def test_render_comparison_and_organization_picker(db):
+    import json
+    from app.db import Organization, get_settings
+    from app.kita_be_models import KitaRecord, KitaOrgLink
+    from conftest import login, settings
+    old=get_settings(db)
+    settings(module_kita_be="1")
+    node=Organization(name="Regression Kita Matrix",kind="kita",active=True)
+    unused=Organization(name="Regression Kita Auswahl",kind="kita",active=True)
+    db.add_all([node,unused]);db.flush()
+    facility=KitaRecord(collection="kitas",key="regression-matrix",payload=json.dumps({"name":"old","gesamtstatus":"Genehmigt"}))
+    db.add(facility);db.flush()
+    link=KitaOrgLink(kita_key=facility.key,org_id=node.id)
+    db.add(link);db.commit()
+    try:
+        c=login("admin@example.org","admin-passwort-123")
+        for view in ("matrix","detail","compare"):
+            r=c.get("/kita-betriebserlaubnisse?tab=einrichtungen&matrix_view="+view)
+            assert r.status_code==200
+            assert "Regression Kita Matrix" in r.text and "Nicht erfasst" in r.text
+        r=c.get("/kita-betriebserlaubnisse/edit/kitas/neu?org_id="+str(unused.id))
+        assert r.status_code==200 and "Regression Kita Auswahl" in r.text
+        assert 'name="org_id"' in r.text
+        r=c.get("/admin/organization?unit="+str(node.id))
+        assert r.status_code==200 and "Kita-Fachakte öffnen" in r.text
+    finally:
+        db.rollback()
+        db.delete(link);db.flush();db.delete(facility);db.flush()
+        db.delete(node);db.delete(unused);db.commit()
+        settings(module_kita_be=old.get("module_kita_be","0"))

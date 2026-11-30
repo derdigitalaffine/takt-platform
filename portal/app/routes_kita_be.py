@@ -116,7 +116,7 @@ def kita_be_home(request: Request, kita: str = "", kind: str = "", level: str = 
         return ROOT + "?" + urlencode({k:v for k,v in args.items() if v})
     dms_on = "dms" in enabled_modules()
     pending_docs = db.scalar(select(KitaDocument.id).where(~KitaDocument.id.in_(select(KitaDmsLink.asset_id))).limit(1)) is not None
-    return page(request, user, ov=ov, overview_rows=overview_filtered, overview_stats=overview_stats, overview_params=overview_params, overview_url=overview_url, dms_on=dms_on, dms_area=kd.default_area(db).id if dms_on and db.scalar(select(KitaDmsLink.asset_id).limit(1)) else None, pending_docs=pending_docs, mode="home", data=data, items=filtered, all_items=items, matrix=matrix, kita=kita, kind=kind, level=level, tab=tab, today=now(), latest=be.latest(data["schulungen"]), filter_kita=filter_kita, tasks_on=tasks_on, task_by_item=by_item, linked_tasks=selected_tasks, task_people=kt.people(db) if tasks_on else [], assignee=assignee, proxy_ids=proxy_ids, ts=ts)
+    return page(request, user, ov=ov, overview_rows=overview_filtered, overview_stats=overview_stats, overview_params=overview_params, overview_url=overview_url, dms_on=dms_on, dms_area=bool(dms_on and db.scalar(select(KitaDmsLink.asset_id).limit(1))), pending_docs=pending_docs, mode="home", data=data, items=filtered, all_items=items, matrix=matrix, kita=kita, kind=kind, level=level, tab=tab, today=now(), latest=be.latest(data["schulungen"]), filter_kita=filter_kita, tasks_on=tasks_on, task_by_item=by_item, linked_tasks=selected_tasks, task_people=kt.people(db) if tasks_on else [], assignee=assignee, proxy_ids=proxy_ids, ts=ts)
 
 
 
@@ -336,6 +336,8 @@ async def kita_be_save(request: Request, collection: str, key: str, user: User =
                 db.add(doc)
                 db.flush()
                 kd.store(db, user, doc, data_for(db), (payload["kita"], collection, key), paths)
+        if collection == "config":
+            payload["config_revision"] = uuid.uuid4().hex  # Preserve optimistic locking for binding-only edits.
         payload["geaendert"] = now().isoformat()
         encoded = json.dumps(payload, ensure_ascii=False, allow_nan=False)
     except (ValueError, TypeError, OverflowError, OSError) as exc:
@@ -361,6 +363,9 @@ async def kita_be_save(request: Request, collection: str, key: str, user: User =
         kd.cleanup(paths)
         raise
     flash(request, "Eintrag gespeichert.")
+    if collection=="config":
+        from .main import _badge_cache
+        _badge_cache.clear()
     back = comparison_back(form.get("overview_back"))
     if back:
         return redirect(back)

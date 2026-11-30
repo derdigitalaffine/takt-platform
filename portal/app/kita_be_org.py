@@ -44,6 +44,8 @@ def import_unlinked(db, actor=None):
             marker.value = str(root.id)
         else:
             db.add(Setting(key=ROOT_SETTING, value=str(root.id)))
+    imported = {}
+    legacy_parents = {}
     for row in rows:
         raw = json.loads(row.payload)
         place = str(raw.get("ort") or "").strip()
@@ -53,9 +55,17 @@ def import_unlinked(db, actor=None):
                             zip=match.group(1) if match else "", city=(match.group(2) if match else place)[:200], active=True)
         db.add(node)
         db.flush()
+        imported[row.key] = node
+        legacy_parents[row.key] = raw.get("standortVon")
         db.add(KitaOrgLink(kita_key=row.key, org_id=node.id))
         db.add(OrgAudit(actor_id=actor.id if actor else None, org_id=node.id, action="kita_import",
                         detail=json.dumps({"source": "kita_be", "key": row.key}, ensure_ascii=False)))
+    # Preserve valid original site relations inside this import batch. Never move an
+    # already-integrated node or attach a new site outside the import branch implicitly.
+    for key, node in imported.items():
+        parent = imported.get(legacy_parents[key]) if isinstance(legacy_parents[key],str) else None
+        if parent is not None and parent.id != node.id and not orgs.would_cycle(node,parent):
+            node.parent = parent
     db.flush()
     return len(rows)
 

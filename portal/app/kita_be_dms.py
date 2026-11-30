@@ -36,8 +36,8 @@ def protected_areas(db, areas):
 def constrain_levels(db, user, result, areas):
     from .kita_be_tasks import visible
     for aid in protected_areas(db, areas):
-        if visible(db, user):
-            result[aid] = 1  # Fachmodul owns updates; generic DMS edits are intentionally read-only.
+        if aid in result and visible(db, user):
+            result[aid] = 1  # No automatic folder ACL; special records use record-level access.
         else:
             result.pop(aid, None)
     return result
@@ -118,9 +118,10 @@ def store(db, user, doc, data, ref, paths):
     cfg = settings_for(db)
     dms.unsorted(db)  # Ensure the standard inbox is also available for later manual sorting.
     area = default_area(db,cfg)
-    record = DmsRecord(area_id=area.id, kind="kita_be", title=(name + " · " + title)[:300], ref_no=str(kita.get("aktenzeichen") or cfg.get("dms_ref_no") or "")[:60], form_title="Kita-Betriebserlaubnisse", status="Abgelegt", owner_id=user.id, created_by=user.name, area_manual=False,
+    reference = str(kita.get("aktenzeichen") or cfg.get("dms_ref_no") or area.code or "")[:60]
+    record = DmsRecord(area_id=area.id, kind="kita_be", title=(name + " · " + title)[:300], ref_no=reference, form_title="Kita-Betriebserlaubnisse", status="Abgelegt", owner_id=user.id, created_by=user.name, area_manual=False,
                        note="Nachweis aus dem Fachmodul Kita-Betriebserlaubnisse; Änderungen und neue Fassungen werden im Fachmodul geführt.",
-                       text=(" ".join([name, title, doc.name, str(kita.get("aktenzeichen") or cfg.get("dms_ref_no") or "")])).lower()[:200000])
+                       text=(" ".join([name, title, doc.name, reference])).lower()[:200000])
     db.add(record)
     db.flush()
     file = dms._store(record, doc.name, doc.content, "dokument", user.name, mime=doc.media_type, written_paths=paths)
