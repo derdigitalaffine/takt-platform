@@ -187,7 +187,7 @@ async def kita_be_task_assign(request: Request, task_id: int, user: User = Depen
     return redirect(ROOT + "?tab=aufgaben")
 
 
-def target(db, collection, key, kita="", typ=""):
+def target(db, collection, key, kita="", typ="", year=""):
     if collection not in be.FIELDS or not be.ID_RE.fullmatch(key):
         raise HTTPException(404)
     real = "kitas" if collection == "anpassung" else collection
@@ -196,8 +196,13 @@ def target(db, collection, key, kita="", typ=""):
     if collection == "anpassung":
         if not row:
             raise HTTPException(404)
-        year = be.next_year(now())
-        d = d.get("anpassung", {}) if (d.get("anpassung") or {}).get("jahr") == year else {}
+        try:
+            y = int(year or be.next_year(now()))
+        except (ValueError, TypeError):
+            raise HTTPException(422, "Ungültiges Anpassungsjahr.") from None
+        if y not in {be.next_year(now()), be.next_year(now()) - 1}:
+            raise HTTPException(422, "Ungültiges Anpassungsjahr.")
+        d = {**be.adjustment(d, y), "jahr": y}
     elif collection == "config":
         if key != "settings":
             raise HTTPException(404)
@@ -206,7 +211,7 @@ def target(db, collection, key, kita="", typ=""):
         parts = key.split("__")
         if len(parts) != 2 or parts[1] not in be.TESTATE or not db.get(KitaRecord, ("kitas", parts[0])):
             raise HTTPException(404)
-        d = {"kita": parts[0], "typ": parts[1], **d}
+        d = {"kita": parts[0], "typ": parts[1], "status": "Liegt vor", **d}
     elif collection in ("auflagen", "schulungen"):
         if not row:
             if not db.get(KitaRecord, ("kitas", kita)):
@@ -218,21 +223,21 @@ def target(db, collection, key, kita="", typ=""):
 
 
 @app.get(ROOT + "/edit/{collection}/{key}")
-def kita_be_edit(request: Request, collection: str, key: str, kita: str = "", typ: str = "", user: User = Depends(current_user), db: Session = Depends(get_db)):
+def kita_be_edit(request: Request, collection: str, key: str, kita: str = "", typ: str = "", year: str = "", user: User = Depends(current_user), db: Session = Depends(get_db)):
     access(user, edit=True, admin=collection == "config")
     if key == "neu":
         if collection not in ("kitas", "auflagen", "schulungen", "kontakte"):
             raise HTTPException(404)
         key = uuid.uuid4().hex
-    _, row, d = target(db, collection, key, kita, typ)
-    return page(request, user, mode="edit", collection=collection, key=key, d=d, version=row.version if row else 0, data=data_for(db), today=now())
+    _, row, d = target(db, collection, key, kita, typ, year)
+    return page(request, user, mode="edit", collection=collection, key=key, d=d, version=row.version if row else 0, data=data_for(db), today=now(), dms_on="dms" in enabled_modules())
 
 
 @app.post(ROOT + "/edit/{collection}/{key}", dependencies=[Depends(check_csrf)])
 async def kita_be_save(request: Request, collection: str, key: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
     access(user, edit=True, admin=collection == "config")
     form = await request.form()
-    real, row, d = target(db, collection, key, str(form.get("kita", "")))
+    real, row, d = target(db, collection, key, str(form.get("kita", "")), year=str(form.get("year", "")))
     if str(row.version if row else 0) != form.get("version"):
         raise HTTPException(409, "Der Eintrag wurde inzwischen geändert.")
     paths = []
@@ -243,9 +248,19 @@ async def kita_be_save(request: Request, collection: str, key: str, user: User =
                 raise ValueError("Ungültiger Hauptstandort")
         if collection == "anpassung":
             payload = json.loads(row.payload)
-            payload["anpassung"] = dict(cleaned, jahr=be.next_year(now()))
+            history = dict(payload.get("anpassungen") or {})
+            legacy = payload.get("anpassung") or {}
+            if legacy.get("jahr"):
+                history.setdefault(str(legacy["jahr"]), legacy)
+            history[str(d["jahr"])] = dict(cleaned, jahr=d["jahr"])
+            payload["anpassungen"] = history
+            payload["anpassung"] = history[max(history)]
         else:
             payload = {**d, **cleaned}
+        if collection == "testate" and d.get("ausgestellt") and cleaned.get("ausgestellt") and d.get("ausgestellt") != cleaned["ausgestellt"] and (d.get("assetId") or d.get("gueltigBis")):
+            prior = {k: d.get(k, "") for k in ("assetId", "assetName", "ausgestellt", "gueltigBis")}
+            if prior not in (payload.get("historie") or []):
+                payload["historie"] = list(payload.get("historie") or []) + [prior]
         if collection in ("testate", "schulungen", "auflagen"):
             file = form.get("datei")
             if file and getattr(file, "filename", ""):
@@ -254,7 +269,9 @@ async def kita_be_save(request: Request, collection: str, key: str, user: User =
                     raise ValueError("Datei zu groß (maximal 20 MB).")
                 doc = KitaDocument(id=uuid.uuid4().hex, name=str(file.filename).replace("\\", "/").split("/")[-1][:255], media_type=media(content), content=content)
                 if d.get("assetId"):
-                    payload["historie"] = list(d.get("historie", [])) + [{k: d.get(k, "") for k in ("assetId", "assetName", "ausgestellt", "gueltigBis")}]
+                    prior = {k: d.get(k, "") for k in ("assetId", "assetName", "ausgestellt", "gueltigBis")}
+                    if prior not in (payload.get("historie") or []):
+                        payload["historie"] = list(payload.get("historie") or []) + [prior]
                 payload.update(assetId=doc.id, assetName=doc.name)
                 db.add(doc)
                 db.flush()
@@ -402,7 +419,7 @@ async def kita_be_mark(request: Request, collection: str, key: str, user: User =
             raise HTTPException(422, "Ungültige Empfängerangabe.")
         d.update(beteiligte=recipient, informiert=now().isoformat())
     elif form.get("mark") == "1":
-        if d.get("status") == "Liegt vor":
+        if row and d.get("status") == "Liegt vor":
             d["neuBeantragt"] = now().isoformat()
         else:
             d.update(status="Angefragt", anfrageAm=now().isoformat())

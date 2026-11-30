@@ -171,6 +171,10 @@ def tick(*, now=None):
             person = db.get(User, reminder.recipient_id)
             if not person or not person.active or not db.scalar(ts.visible_query(person).where(Task.id == row.id)):
                 continue
+            if row.source_type == "kita_be":
+                from .task_models import TaskParticipant
+                if person.id not in {row.assignee_id, row.creator_id} and not db.get(TaskParticipant, (row.id, person.id)):
+                    continue
             event_key = row.due_at.isoformat() + ':' + str(row.assignee_id)
             if reminder.sent_for == event_key or now < row.due_at + timedelta(minutes=reminder.offset_minutes):
                 continue

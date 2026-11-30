@@ -581,10 +581,9 @@ def _dms_nav(user: User | None) -> bool:
     """Ablage in der Navigation zeigen: nur mit Zugriff auf mindestens einen Bereich."""
     if user is None or "dms" not in enabled_modules():
         return False
-    from .db import DmsAccess, GroupMember
+    from . import dms
     with SessionLocal() as db:
-        groups = select(GroupMember.group_id).where(GroupMember.user_id == user.id)
-        return db.scalar(select(DmsAccess.id).where((DmsAccess.user_id == user.id) | DmsAccess.group_id.in_(groups)).limit(1)) is not None
+        return bool(dms.levels(db, user))
 
 
 def _res_nav(user: User | None) -> bool:

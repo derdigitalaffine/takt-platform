@@ -1,14 +1,33 @@
-# Kita-Betriebserlaubnisse (Erstintegration)
+# Kita-Betriebserlaubnisse
 
-Internes, standardmäßig deaktiviertes Fachmodul für Einrichtungen, Betriebserlaubnisse, Testate, Auflagen, Schulungen, Ansprechpartner und Nachweise. Zugriff ausschließlich über Portal-Sitzung und Rechte `kita_be_read` oder `kita_be_edit`; Administratoren haben beide Rechte. Fachrechte gelten für alle Einrichtungen. Keine öffentliche Modul-Domain, keine KI-Indexierung, kein E-Mail-Versand.
+**TAKT-Benutzeranleitung · Stand: November 2026**
 
-## Inbetriebnahme
-1. Datenbank sichern, Version aktualisieren und Modul unter Administration → Module einschalten.
-2. Fachrechte an die zuständigen Personen vergeben. Datenschutz- und Betriebskonzept prüfen; Dokumente liegen in der Portal-Datenbank und sind Teil ihrer Sicherung.
-3. Auf der Modulstartseite als Administrator das originale ZIP importieren. Nur leere Fachakte; Import vollständig oder gar nicht. Das ZIP wird nicht entpackt oder öffentlich gespeichert. Keine lokalen Benutzer, Hashes oder Logdateien werden importiert. Anschließend Anzahl, Fristen und alle Dokumente mit dem Original abgleichen.
-4. Signatur und Vorlauf unter Einstellungen konfigurieren; keine personenbezogenen Echtdaten sind im Repository enthalten.
+[Alle Anleitungen](../../BENUTZERHANDBUCH.md) · [Grundlagen und Anmeldung](../grundlagen.md) · [Aufgaben](aufgaben.md) · [Ablage (DMS)](ablage-dms.md) · [Vertretungen](abwesenheiten.md)
 
-Die Fristlogik basiert auf der Referenz vom 19.11.2026, keine Bestätigung der Rechtsgrundlagen oder Schulungsintervalle. Die Bauaufsichtsfrist wird manuell gepflegt. E-Mail-Vorlagen werden manuell übernommen; der Anfragevermerk ist ein separater Schritt.
+Interner Facharbeitsplatz für Betriebserlaubnisse, Testate, Auflagen, Schulungen, Ansprechpartner und die jährliche Anpassung zum 31.05.
 
-## Noch vor Produktionsfreigabe
-Integrationstests für die reale ZIP-Migration, Rechte, Upload- und Downloadpfade, konkurrierende Änderungen und UI durchführen. Die native Erstintegration übernimmt nicht das ursprüngliche Layout pixelgenau. Insbesondere fehlen eine direkte Einrichtungsfilterung innerhalb der Handlungsbedarfsliste, vollständige Übernahme der spezifischen E-Mail-Formulierungen, ein Export und die automatische Übernahme des Schulungsintervalls beim Wechsel des Typs. Löschung von Einrichtungen und Testaten ist bewusst gesperrt. Kein automatischer Versand.
+## Schnellstart
+
+1. **Kita-Betriebserlaubnisse** im Modulmenü öffnen. Das Dashboard zeigt den Handlungsbedarf und die Einrichtungen mit ausgeschriebenen Ampelzuständen.
+2. Einrichtung, Art und Dringlichkeit filtern oder in der Matrix direkt den Nachweis öffnen. Fachangaben über **Bearbeiten** ändern.
+3. Über **Aufgabe** die zuständige Person, Frist, Priorität und Arbeitsauftrag auswählen. Die echte TAKT-Aufgabe erscheint sowohl im Fachmodul als auch im gemeinsamen Aufgabenbereich.
+4. Über **E-Mail** die Vorlage für eine Anfrage oder Auflage öffnen, Empfänger, Betreff und Text anpassen und kopieren. Der optionale Vermerk entspricht dem Originalworkflow; es wird keine Fach-E-Mail automatisch gesendet.
+5. Dokumente im jeweiligen Fachdatensatz hochladen; sie liegen in der geschützten TAKT-Dokumentenablage. Frühere Fassungen bleiben erhalten.
+
+## Aufgaben und Vertretungen
+
+Die Registerkarte Aufgaben zeigt Status und Zuständigkeit; Filter für Einrichtung, eigene Aufgaben und Vertretung. Es existiert nur ein nativer Aufgabendatensatz. Personen mit aktiver Kita-Lese- oder Bearbeitungsberechtigung sind zuweisbar. Der Fachvorgang bleibt die Quelle; eine erledigte Aufgabe ersetzt nicht das fachliche Prüfen und Aktualisieren des Nachweises. Bearbeiter können Aufgaben zuweisen und planen; zugewiesene Leser können den Arbeitsstatus bearbeiten. Bestätigte, zeitlich aktive Vertretungen mit eigener Kita-Berechtigung dürfen vertretene Aufgaben bearbeiten und erhalten entsprechende Benachrichtigungen. Das Modul vergibt keine zusätzlichen Fachrechte an Vertretungen ohne eigene Modulberechtigung.
+
+Der administrative Vorlauf (Standard sechs Monate für Testate, drei für Schulungen; Nachreichung/Auflage 30 Tage) wird für zugewiesene Aufgaben mit Fälligkeit als native TAKT-Aufgabenerinnerung mit kalendermonatsgenauer Berechnung geführt. Änderung von Zuständigkeit, Aufgabenfrist und Vorlauf wird übernommen. Fälligkeit und Fachfrist bleiben bewusst unterscheidbar. Nicht zugewiesene Fachfristen erscheinen im Dashboard, lösen aber keine personenbezogenen E-Mails aus. SMTP muss eingerichtet sein.
+
+## E-Mail-Signatur
+
+Im eigenen Benutzerprofil unter **Persönliche E-Mail-Signatur** mehrzeiligen Klartext hinterlegen. Die Vorlagen verwenden die eigene Signatur; es wird keine feste Unterschrift einer anderen Person mitgeliefert. Direkt aus dem Fachmodul über Signatur erreichbar. Die Signatur ist getrennt von freiwilligen Formular-Vorbelegungen verschlüsselt gespeichert.
+
+## DMS und Datenübernahme
+
+Die Administration aktiviert Kita-Modul, Aufgaben und Ablage. Das originale ZIP kann einmalig auf einer leeren Fachakte importiert werden. Die PDFs werden direkt in den geschützten DMS-Bereich übernommen; das ZIP wird nicht entpackt und enthält keine übernommenen Nutzerkonten oder Passwörter. Bereits vorliegende lokale Bestandsnachweise können administrativ unter Dokumente in das DMS übertragen werden. Bei Fehlern bleiben die ursprünglichen Bytes erhalten. Im DMS sind die Fachnachweise über die Fachrechte lesbar, Upload und Versionierung erfolgen im Kita-Modul. Keine allgemeine DMS-Schreibfreigabe, keine KI-Indexierung, keine Löschung verknüpfter DMS-Nachweise über die normale Ablage.
+
+## Freigabe und Grenzen
+
+Standardmäßig deaktiviert. Alle Kita-Fachrechte gelten organisationsweit für die Einrichtungen dieses Moduls; Administratoren verfügen gemäß allgemeinem TAKT-Rechtemodell über beide Rechte. Fachliche Rhythmen und Rechtsgrundlagen sind intern zu bestätigen. Eine Erneuerungsaufgabe ändert den fachlichen Testatstatus nicht automatisch. Die konkrete Datenübernahme vor Produktivfreigabe mit dem Originalbestand vergleichen. Sichere Aufbewahrung und Löschkonzept organisatorisch festlegen.

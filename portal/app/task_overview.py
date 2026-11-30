@@ -14,6 +14,9 @@ def collect(db, user, modules, *, now=None):
     sources = {key: label for key, label in SOURCES.items() if key == 'all' or source_modules.get(key) in modules
                or (key == 'survey' and bool(modules & {'forms', 'polls'}))}
 
+    from .kita_be_tasks import eligible as kita_eligible
+    if "tasks" not in modules or not kita_eligible(user):
+        sources.pop("kita_be", None)
     resource_scopes = {}
 
     def resource_scope(resource):
@@ -115,7 +118,7 @@ def collect(db, user, modules, *, now=None):
                     waiting.append(item)
                 else:
                     ready.append(item)
-            elif own or task.creator_id == user.id or not native.manager(user):
+            elif own or task.creator_id == user.id or (task.source_type != "kita_be" and not native.manager(user)):
                 item['late'] = False
                 waiting.append(item)
     # Anliegen that are not represented by a native task remain actionable.

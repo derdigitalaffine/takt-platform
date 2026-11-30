@@ -130,11 +130,18 @@ def warnings(a):
     return result
 
 
+def adjustment(k, year):
+    saved = (k.get("anpassungen") or {}).get(str(year))
+    if saved is not None:
+        return saved
+    legacy = k.get("anpassung") or {}
+    return legacy if legacy.get("jahr") == year else {}
+
+
 def adjustments(k, now, lead):
     y = next_year(now)
     for year in (y - 1, y):
-        a = k.get("anpassung") or {}
-        actual = a if a.get("jahr") == year else {}
+        actual = adjustment(k, year)
         st = actual.get("status", "Offen")
         due = date(year, 5, 31)
         if st == "Erledigt":
@@ -167,7 +174,7 @@ def dashboard(data, now):
         if d.get("beGueltigBis"):
             add(k, "kitas", k, "Betriebserlaubnis", testat({"status": "Liegt vor", "gueltigBis": d["beGueltigBis"], "neuBeantragt": d.get("beNeuBeantragt")}, now, tl))
         for s in adjustments(d, now, tl):
-            add(k, "anpassung", k, "Anpassung zum 31.05.", s)
+            add(k, "anpassung", k, f"Anpassung zum 31.05.{s['due'].year}", s)
     for key, d in latest(data["schulungen"]).items():
         add(d["kita"], "schulungen", key, d.get("bezeichnung") or SCHULUNGEN.get(d.get("typ"), ("Schulung", 0))[0], schulung(d, now, sl))
     for key, d in data["auflagen"].items():
@@ -183,7 +190,7 @@ def field(key, label, kind="text", options=()):
 F = field
 FIELDS = {
     "kitas": [F("name", "Einrichtung"), F("strasse", "Straße"), F("ort", "PLZ und Ort"), F("nr", "Einrichtungsnummer"), F("traeger", "Träger"), F("aktenzeichen", "Aktenzeichen"), F("standortVon", "Übergeordneter Standort", "kita"), F("gesamtstatus", "Gesamtstatus", "select", GS), F("tr", "Träger-Ampel", "select", AMPEL), F("ja", "Jugendamt", "select", AMPEL), F("lja", "Landesjugendamt", "select", AMPEL), F("beGueltigAb", "Betriebserlaubnis ab", "date"), F("beGueltigBis", "Betriebserlaubnis bis", "date"), F("beNeuBeantragt", "Neuer Antrag am", "date"), F("antragZiel", "Antrag geplant am", "date"), F("fertigstellung", "Gebäude fertig bis", "date"), F("bemerkung", "Bemerkung", "textarea")],
-    "testate": [F("status", "Status", "select", STATUS), F("ausgestellt", "Ausgestellt am", "date"), F("gueltigBis", "Gültig bis", "date"), F("nachreichenBis", "Nachreichfrist", "date"), F("neuBeantragt", "Neuer Antrag am", "date"), F("anfrageAm", "Angefragt am", "date"), F("elternausschuss", "Elternausschuss"), F("bemerkung", "Bemerkung", "textarea")],
+    "testate": [F("status", "Status", "select", STATUS), F("ausgestellt", "Ausgestellt am", "date"), F("gueltigBis", "Gültig bis", "date"), F("nachreichenBis", "Nachreichfrist", "date"), F("neuBeantragt", "Neuer Antrag am", "date"), F("anfrageAm", "Angefragt am", "date"), F("elternausschuss", "Elternausschuss beteiligt", "select", ["Ja", "Nein"]), F("bemerkung", "Bemerkung", "textarea")],
     "auflagen": [F("stelle", "Stelle", "select", STELLEN), F("testat", "Testat", "select", TESTATE), F("text", "Auflage", "textarea"), F("status", "Status", "select", AUFLAGEN), F("frist", "Frist", "date"), F("verantwortlich", "Zuständig"), F("beteiligte", "Beteiligte (E-Mail)"), F("bemerkung", "Bemerkung", "textarea")],
     "schulungen": [F("typ", "Schulung", "select", {k: v[0] for k, v in SCHULUNGEN.items()}), F("bezeichnung", "Eigene Bezeichnung"), F("person", "Person / Einrichtung"), F("zuletzt", "Zuletzt absolviert", "date"), F("intervall", "Intervall (Monate, 0 = keine feste Frist)", "number"), F("bemerkung", "Bemerkung", "textarea")],
     "kontakte": [F("name", "Name"), F("stelle", "Stelle"), F("email", "E-Mail"), F("tel", "Telefon"), F("bemerkung", "Bemerkung", "textarea")],

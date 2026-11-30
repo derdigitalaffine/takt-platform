@@ -1,4 +1,6 @@
 (() => {
+  const schoolType = document.querySelector("[data-kita-school-type]");
+  if (schoolType) schoolType.addEventListener("change", () => { const selected = schoolType.selectedOptions[0]; const input = document.getElementById("field-intervall"); if (selected && input && selected.dataset.interval !== undefined) input.value = selected.dataset.interval; });
   const form = document.getElementById("kita-mail-form");
   const button = document.getElementById("kita-mail-copy");
   if (!form || !button) return;
