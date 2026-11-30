@@ -1,0 +1,33 @@
+from datetime import date
+from app import kita_be as be, kita_be_overview as ov
+from app.routes_kita_be import comparison_back
+
+def fixture():
+    data={c:{} for c in be.COLLECTIONS}
+    data["kitas"]={"a":{"name":"Kita A","ort":"12345 Ort","gesamtstatus":"Genehmigt","beGueltigBis":"2027-10-01","org_path":"Fachbereich A","org_active":True},
+                   "b":{"name":"Kita B","antragZiel":"2026-10-01","gesamtstatus":"Noch nicht beantragt","org_active":False}}
+    data["testate"]["a__schutzkonzept"]={"kita":"a","typ":"schutzkonzept","status":"Nicht erforderlich"}
+    data["testate"]["a__konzeption"]={"kita":"a","typ":"konzeption","status":"Liegt vor"}
+    today=date(2026,11,30)
+    items,matrix=be.dashboard(data,today)
+    return ov.build(data,items,matrix,today)
+
+def test_separate_procedure_completeness_and_deadline():
+    rows,summary=fixture()
+    a,b=rows
+    assert a["stage"]["label"]=="Genehmigt" and a["recorded"]==2 and a["missing"]==7
+    assert a["cells"]["schutzkonzept"]["category"]=="na"
+    assert a["cells"]["bauaufsicht"]["category"]=="missing" and not a["critical"]
+    assert b["critical"] and b["recorded"]==0
+    assert b["cells"]["bauaufsicht"]["state"]["color"]=="danger"
+    assert summary["missing"]==2 and summary["danger"]==1
+    assert [r["id"] for r in ov.filter_rows(rows)]==["b","a"]
+
+def test_filters_and_safe_return():
+    rows,_=fixture()
+    assert [r["id"] for r in ov.filter_rows(rows,q="fachbereich a")]==["a"]
+    assert [r["id"] for r in ov.filter_rows(rows,typ="schutzkonzept",cell_status="na")]==["a"]
+    assert [r["id"] for r in ov.filter_rows(rows,typ="bauaufsicht",cell_status="danger")]==["b"]
+    assert [r["id"] for r in ov.filter_rows(rows,risk="inactive")]==["b"]
+    assert comparison_back("/kita-betriebserlaubnisse?tab=einrichtungen&risk=missing")
+    assert not comparison_back("//evil.example/kita-betriebserlaubnisse?tab=einrichtungen")
