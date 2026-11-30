@@ -583,7 +583,7 @@ def _dms_nav(user: User | None) -> bool:
         return False
     from . import dms
     with SessionLocal() as db:
-        return bool(dms.levels(db, user))
+        return dms.can_use(db,user)
 
 
 def _res_nav(user: User | None) -> bool:

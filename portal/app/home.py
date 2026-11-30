@@ -128,7 +128,7 @@ def _dms(db, user):
     from .db import DmsRecord
     lv = dms.levels(db, user)
     q = select(DmsRecord).where(DmsRecord.archived_at.is_(None)).order_by(DmsRecord.updated_at.desc()).limit(6)
-    q = q.where(DmsRecord.area_id.in_(list(lv) or [-1]))
+    q = q.where(dms.record_visibility(db,user,lv))
     return {"items": db.scalars(q).all(), "can_write": any(v >= 2 for v in lv.values())}
 
 
@@ -249,7 +249,7 @@ def tiles(db, user: User, modules: set, ctx=None, cache: dict | None = None) -> 
         available.append("inbox")
         if user.can("forms"):
             available.append("responses")
-    if "dms" in modules and (user.is_admin or dms.levels(db, user)):
+    if "dms" in modules and dms.can_use(db,user):
         available.append("dms")
     if "resources" in modules:
         from . import resources as rs

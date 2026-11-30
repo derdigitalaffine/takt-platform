@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import (
     Boolean, Date, DateTime, Float, UniqueConstraint, ForeignKey, Integer, String, Text, create_engine, event, inspect, select, text,
 )
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker, object_session
 
 from .config import settings
 
@@ -97,7 +97,15 @@ class User(Base):
         return {p for p in (self.permissions or "").split(",") if p in PERMISSIONS}
 
     def can(self, perm: str) -> bool:
-        return bool(self.is_admin or perm in self.perms)
+        if self.is_admin or perm in self.perms:
+            return True
+        if perm in {"kita_be_read", "kita_be_edit"} and self.active and self.id is not None:
+            db = object_session(self)
+            if db is not None:
+                group = db.get(Setting, "kita_be_group_id")
+                if group and group.value.isdigit():
+                    return db.get(GroupMember, (int(group.value), self.id)) is not None
+        return False
 
 
 # Bereiche, die einzeln pro Benutzer freigeschaltet werden
@@ -2806,6 +2814,7 @@ def seed_orgs(db) -> None:
 
 
 DEFAULT_SETTINGS = {
+    "kita_be_group_id": "",  # Live module grant, never copied into personal permissions.
     "module_kita_be": "0",  # Explicit administrative activation.
     "module_verbandbuch": "0",  # Sensible Gesundheitsdaten: bis separate Betriebs-/Datenschutzfreigabe AUS.
     "module_anliegen": "0",
@@ -3291,6 +3300,8 @@ def init_db() -> None:
         ensure_organization_groups(db)
         from .kita_be_org import import_unlinked as import_kita_organizations
         import_kita_organizations(db)
+        from .kita_be_dms import migrate_legacy_area
+        migrate_legacy_area(db)
         from .anliegen import seed as seed_anliegen
         seed_anliegen(db)
         seed_map_layers(db)

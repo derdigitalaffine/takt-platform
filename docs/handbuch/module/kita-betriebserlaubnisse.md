@@ -28,8 +28,21 @@ Im eigenen Benutzerprofil unter **Persönliche E-Mail-Signatur** mehrzeiligen Kl
 
 ## DMS und Datenübernahme
 
-Die Administration aktiviert Kita-Modul, Aufgaben und Ablage. Das originale ZIP kann einmalig auf einer leeren Fachakte importiert werden. Die PDFs werden direkt in den geschützten DMS-Bereich übernommen; das ZIP wird nicht entpackt und enthält keine übernommenen Nutzerkonten oder Passwörter. Bereits vorliegende lokale Bestandsnachweise können administrativ unter Dokumente in das DMS übertragen werden. Bei Fehlern bleiben die ursprünglichen Bytes erhalten. Im DMS sind die Fachnachweise über die Fachrechte lesbar, Upload und Versionierung erfolgen im Kita-Modul. Keine allgemeine DMS-Schreibfreigabe, keine KI-Indexierung, keine Löschung verknüpfter DMS-Nachweise über die normale Ablage.
+Die Administration aktiviert Kita-Modul, Aufgaben und Ablage. Das originale ZIP kann einmalig auf einer leeren Fachakte importiert werden. Die PDFs werden direkt in den geschützten DMS-Bereich übernommen; das ZIP wird nicht entpackt und enthält keine übernommenen Nutzerkonten oder Passwörter. Bereits vorliegende lokale Bestandsnachweise können administrativ unter Dokumente in das DMS übertragen werden. Bei Fehlern bleiben die ursprünglichen Bytes erhalten. Im DMS sind die Fachnachweise über die Fachrechte lesbar und einsortierbar, Upload und Versionierung erfolgen im Kita-Modul. Keine allgemeine DMS-Schreibfreigabe, keine KI-Indexierung, keine Löschung verknüpfter DMS-Nachweise über die normale Ablage.
 
 ## Freigabe und Grenzen
 
 Standardmäßig deaktiviert. Alle Kita-Fachrechte gelten organisationsweit für die Einrichtungen dieses Moduls; Administratoren verfügen gemäß allgemeinem TAKT-Rechtemodell über beide Rechte. Fachliche Rhythmen und Rechtsgrundlagen sind intern zu bestätigen. Eine Erneuerungsaufgabe ändert den fachlichen Testatstatus nicht automatisch. Die konkrete Datenübernahme vor Produktivfreigabe mit dem Originalbestand vergleichen. Sichere Aufbewahrung und Löschkonzept organisatorisch festlegen.
+
+
+## Organisation und Einrichtungsvergleich
+
+Kita-Fachakten sind eindeutig mit Organisationseinheiten des Typs Kita verbunden. Bereits bestehende Fachakten werden einmalig unter „Importiert von – Kita-Betriebserlaubnisse“ als neue Knoten aufgenommen. Die Zuordnung wird beim Verschieben, Umbenennen oder Neustart nicht verändert. Neue Kitas im Organisationsbaum anlegen und dort „Kita-Fachakte anlegen“ wählen, oder im Fachmodul eine vorhandene aktive Kita auswählen. Stammdaten werden zentral gepflegt. Verknüpfte Knoten können nicht gelöscht oder in andere Typen umgewandelt werden; Inaktivierung bleibt möglich.
+
+Die Vergleichsansicht trennt Genehmigungsstand, Fachfristen, Erfassungsstand und Aufgaben. „9/9 erfasst“ bedeutet nicht, dass die Betriebserlaubnis erteilt ist. Die Ansichten Kompakt, Mit Details und Testate vergleichen, die Such-/Statusfilter sowie die mobile Kartenansicht verwenden dieselben Fachdaten.
+
+## Fachgruppe und Aktenplan
+
+Unter Einstellungen eine vorhandene Benutzergruppe koppeln. Aktive Mitglieder erhalten dynamisch Kita-Lese- und Bearbeitungsrechte, ohne die individuellen Rechte zu verändern. Die Gruppe unterliegt den vorhandenen Schutzregeln für berechtigungsrelevante Gruppen. Beim Austritt aus der Gruppe endet der zusätzliche Zugriff; individuelle Rechte bleiben unberührt.
+
+Neue Nachweise landen standardmäßig unter „Nicht einsortiert“. Optional Standard-Aktenplanbereich und ein Ersatz-Aktenzeichen einstellen. Ein eigenes Einrichtungsaktenzeichen hat Vorrang. Alte Einträge im bisherigen Kita-Sonderordner werden beim Update in die Standardablage überführt; manuell in gewöhnliche Ordner einsortierte Einträge bleiben unverändert. In der DMS-Detailansicht kann ein Kita-Bearbeiter nach „Nicht einsortiert“, zum konfigurierten Standardbereich oder in einen Ordner mit eigenen DMS-Schreibrechten verschieben und das Aktenzeichen ändern. Fachrechte bleiben an den einzelnen Nachweis gebunden; Gruppenmitglieder erhalten keine pauschalen Rechte für andere Einträge im Ordner. Löschung und inhaltliche Änderung im allgemeinen DMS bleiben gesperrt.

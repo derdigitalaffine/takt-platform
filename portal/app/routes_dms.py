@@ -28,7 +28,7 @@ def _module_on() -> None:
 def _user(db: Session, user: User) -> dict[int, int]:
     _module_on()
     lv = dms.levels(db, user)
-    if not lv and not user.is_admin and not user.can("dms_admin"):
+    if not dms.can_use(db,user):
         raise HTTPException(403, "Sie haben keinen Zugriff auf die Ablage. Bitte wenden Sie sich an die Verwaltung des Aktenplans.")
     return lv
 
@@ -49,7 +49,8 @@ def _filters(request: Request) -> dict:
 def dms_search(request: Request, page: int = 1, user: User = Depends(current_user), db: Session = Depends(get_db)):
     lv = _user(db, user)
     f = _filters(request)
-    visible = {a.id: a for a in dms.areas(db) if a.id in lv}
+    nav_lv = dms.folder_levels(db,user)
+    visible = {a.id: a for a in dms.areas(db) if a.id in nav_lv}
     selected = visible.get(int(f['area'])) if f['area'].isdigit() else None
     if f['area'] and selected is None:
         raise HTTPException(404, "Dieser Ordner ist nicht zugänglich.")
@@ -62,9 +63,9 @@ def dms_search(request: Request, page: int = 1, user: User = Depends(current_use
         return '/dms?' + urlencode({**({'area': a.id} if a else {}), **({'state':'archive'} if f.get('state') == 'archive' else {})})
     page = max(1, min(page, 1000))
     records, total = dms.search(db, user, f, limit=50, offset=(page - 1) * 50, root_ids=folder_ids)
-    tree = [(a, d) for a, d in dms.tree(db) if a.id in lv]
-    by_id = {a.id: a for a in dms.areas(db) if a.id in lv}
-    forms_titles = sorted({t for (t,) in db.execute(select(DmsRecord.form_title).where(DmsRecord.area_id.in_(list(lv))).distinct()) if t})
+    tree = [(a, d) for a, d in dms.tree(db) if a.id in nav_lv]
+    by_id = visible
+    forms_titles = sorted({t for (t,) in db.execute(select(DmsRecord.form_title).where(dms.record_visibility(db,user,lv)).distinct()) if t})
     active = {k: v for k, v in f.items() if v and k not in {"sort", "scope"}}
     qs = urlencode({k: v for k, v in f.items() if v})
     return render(request, "dms.html", user, records=records, total=total, page=page, pages=(total + 49) // 50, f=f,
@@ -172,6 +173,11 @@ def dms_record(request: Request, record_id: int, user: User = Depends(current_us
             q = q.where(or_(Person.name.ilike(like), Person.email.ilike(like), Person.city.ilike(like), Person.zip.ilike(like)))
         candidates = db.scalars(q.order_by(Person.name).limit(15)).all()
     ctx.update(person_q=person_q, candidates=candidates)
+    from .kita_be_dms import may_sort
+    kita_sort_areas = [(a,d) for a,d in dms.tree(db) if kita_link and may_sort(db,user,record,a)]
+    if kita_link:
+        by_id = {a.id:a for a in dms.areas(db) if a.id in dms.folder_levels(db,user)}
+    ctx.update(kita_sort_areas=kita_sort_areas)
     return render(request, "dms_record.html", user, record=record, level=level, by_id=by_id, label=dms.label,
                   may_remove=may_remove, kita_link=kita_link, protection=lifecycle.protection(db, record),
                   area_path=dms.path(record.area, by_id), statuses=apps.STATUSES, write_areas=[(a, d) for a, d in dms.tree(db) if lv.get(a.id, 0) >= dms.WRITE],
@@ -285,6 +291,26 @@ def _parse_day(value: str):
         return datetime.fromisoformat(value).replace(hour=12)
     except ValueError:
         return None
+
+
+@app.post("/dms/r/{record_id:int}/kita-sort", dependencies=[Depends(check_csrf)])
+async def dms_kita_sort(request: Request, record_id: int, user: User=Depends(current_user), db: Session=Depends(get_db)):
+    from .kita_be_dms import may_sort, record_link
+    record,_ = _record(db,user,record_id)
+    data = await request.form()
+    raw = str(data.get("area_id",""))
+    target = db.get(DmsArea,int(raw)) if raw.isdigit() else None
+    if not target or not record_link(db,record) or not may_sort(db,user,record,target):
+        raise HTTPException(403,"Keine Berechtigung für diese Ablagezuordnung.")
+    dms.move_record(db,record,target,user)
+    ref = " ".join(str(data.get("ref_no",record.ref_no)).split())[:60]
+    if ref != record.ref_no:
+        record.ref_no = ref
+        record.text = (record.text+" "+ref.lower())[:200000]
+        record.updated_at = utcnow()
+    db.commit()
+    flash(request,"Fachnachweis einsortiert.")
+    return redirect(f"/dms/r/{record.id}")
 
 
 @app.post("/dms/r/{record_id:int}/edit", dependencies=[Depends(check_csrf)])
@@ -551,7 +577,7 @@ async def dms_move(request: Request, user: User = Depends(current_user), db: Ses
     moved = skipped = 0
     for rid in data.getlist("ids"):
         record = db.get(DmsRecord, int(rid)) if str(rid).isdigit() else None
-        if record is None or record.archived_at or lv.get(record.area_id, 0) < dms.WRITE:
+        if record is None or record.archived_at or dms.record_level(db,user,record) < dms.WRITE:
             skipped += 1
             continue
         moved += dms.move_record(db, record, target, user)

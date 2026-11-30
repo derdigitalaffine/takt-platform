@@ -177,6 +177,7 @@ def view(request, user, db, unit=None, person=None, group=None, error="", form=N
         "organization.html",
         user,
         kita_link=kita_link,
+        kita_add=bool(selected and selected.kind=="kita" and selected.active and not kita_link and "kita_be" in enabled_modules() and user.can("kita_be_edit")),
         org_rows=rows,
         org_people_count=org_people_count,
         org_role_count=org_role_count,
@@ -285,7 +286,7 @@ def organization_page(
         person,
         group,
         form=(
-            {"action": "unit_create"}
+            {"action": "unit_create", "kind": request.query_params.get("kind","team")}
             if request.query_params.get("new") == "1"
             else None
         ),

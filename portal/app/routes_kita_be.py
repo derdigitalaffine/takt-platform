@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy.exc import IntegrityError
-from .db import User, LOCAL_TZ
+from .db import User, LOCAL_TZ, DmsArea, Group, Setting
 from .main import app, check_csrf, current_user, get_db, redirect, render, flash, enabled_modules
 from .kita_be_models import KitaRecord, KitaDocument, KitaAudit, KitaDmsLink, KitaOrgLink
 from . import kita_be_org as ko
@@ -116,7 +116,7 @@ def kita_be_home(request: Request, kita: str = "", kind: str = "", level: str = 
         return ROOT + "?" + urlencode({k:v for k,v in args.items() if v})
     dms_on = "dms" in enabled_modules()
     pending_docs = db.scalar(select(KitaDocument.id).where(~KitaDocument.id.in_(select(KitaDmsLink.asset_id))).limit(1)) is not None
-    return page(request, user, ov=ov, overview_rows=overview_filtered, overview_stats=overview_stats, overview_params=overview_params, overview_url=overview_url, dms_on=dms_on, dms_area=kd.area_id(db) if dms_on else None, pending_docs=pending_docs, mode="home", data=data, items=filtered, all_items=items, matrix=matrix, kita=kita, kind=kind, level=level, tab=tab, today=now(), latest=be.latest(data["schulungen"]), filter_kita=filter_kita, tasks_on=tasks_on, task_by_item=by_item, linked_tasks=selected_tasks, task_people=kt.people(db) if tasks_on else [], assignee=assignee, proxy_ids=proxy_ids, ts=ts)
+    return page(request, user, ov=ov, overview_rows=overview_filtered, overview_stats=overview_stats, overview_params=overview_params, overview_url=overview_url, dms_on=dms_on, dms_area=kd.default_area(db).id if dms_on and db.scalar(select(KitaDmsLink.asset_id).limit(1)) else None, pending_docs=pending_docs, mode="home", data=data, items=filtered, all_items=items, matrix=matrix, kita=kita, kind=kind, level=level, tab=tab, today=now(), latest=be.latest(data["schulungen"]), filter_kita=filter_kita, tasks_on=tasks_on, task_by_item=by_item, linked_tasks=selected_tasks, task_people=kt.people(db) if tasks_on else [], assignee=assignee, proxy_ids=proxy_ids, ts=ts)
 
 
 
@@ -255,7 +255,11 @@ def kita_be_edit(request: Request, collection: str, key: str, kita: str = "", ty
     data = data_for(db, user)
     if collection == "kitas":
         d = data["kitas"].get(key, d)
-    return page(request, user, mode="edit", collection=collection, key=key, d=d, version=row.version if row else 0, data=data, overview_back=comparison_back(request.query_params.get("back")), org_choices=ko.choices(db,user) if collection=="kitas" and not row else [], today=now(), dms_on="dms" in enabled_modules())
+    from . import dms
+    config_group = db.get(Setting,"kita_be_group_id") if collection=="config" else None
+    config_groups = list(db.scalars(select(Group).order_by(Group.name))) if collection=="config" else []
+    config_areas = [(a,depth) for a,depth in dms.tree(db) if a.id not in kd.protected_areas(db,dms.areas(db)) and a.system_key!=dms.UNSORTED] if collection=="config" else []
+    return page(request, user, config_group=config_group.value if config_group else "", config_groups=config_groups, config_areas=config_areas, selected_org=request.query_params.get("org_id",""), mode="edit", collection=collection, key=key, d=d, version=row.version if row else 0, data=data, overview_back=comparison_back(request.query_params.get("back")), org_choices=ko.choices(db,user) if collection=="kitas" and not row else [], today=now(), dms_on="dms" in enabled_modules())
 
 
 @app.post(ROOT + "/edit/{collection}/{key}", dependencies=[Depends(check_csrf)])
@@ -280,6 +284,20 @@ async def kita_be_save(request: Request, collection: str, key: str, user: User =
                 cleaned = be.clean(collection, {**dict(form), "name":node.name, "strasse":node.street or "", "ort":" ".join(x for x in (node.zip,node.city) if x), "standortVon":""})
         else:
             cleaned = be.clean(collection, form)
+        if collection == "config":
+            group_raw = str(form.get("kita_group_id",""))
+            area_raw = str(form.get("dms_area_id",""))
+            from . import dms
+            if group_raw and (not group_raw.isdigit() or not db.get(Group,int(group_raw))):
+                raise ValueError("Ungültige Benutzergruppe.")
+            if area_raw and (not area_raw.isdigit() or not db.get(DmsArea,int(area_raw)) or int(area_raw) in kd.protected_areas(db,dms.areas(db))):
+                raise ValueError("Ungültiger Aktenplanbereich.")
+            cleaned.update(dms_area_id=area_raw,dms_ref_no=" ".join(str(form.get("dms_ref_no","")).split())[:60])
+            setting = db.get(Setting,"kita_be_group_id")
+            if setting:
+                setting.value = group_raw
+            else:
+                db.add(Setting(key="kita_be_group_id",value=group_raw))
         if collection == "anpassung":
             payload = json.loads(row.payload)
             history = dict(payload.get("anpassungen") or {})
