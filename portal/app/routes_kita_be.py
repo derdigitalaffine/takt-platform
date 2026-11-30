@@ -89,8 +89,9 @@ def page(request, user, **kwargs):
     kwargs.setdefault("action_back",back)
     kwargs.setdefault("action_href",wf.action_href)
     kwargs.setdefault("facility_href",wf.facility_href)
+    kwargs.setdefault("context_back",wf.context_back)
+    kwargs.setdefault("list_back",wf.safe_back(request.query_params.get("back"),allow_origin=False) if kwargs.get("mode")=="home" else "")
     kwargs.setdefault("annual_matches",kt.annual_matches)
-    kwargs.setdefault("action_back",back)
     return private(render(request, "kita_be.html", user, root=ROOT, be=be, can_edit=user.can("kita_be_edit"), **kwargs))
 
 
@@ -146,7 +147,8 @@ def kita_be_home(request: Request, kita: str = "", kind: str = "", level: str = 
     legacy_dates=kj.legacy(db,data,kita) if kita else []
     from sqlalchemy import func
     pending_incoming=db.scalar(select(func.count(KitaIncoming.id)).where(KitaIncoming.status=="pending")) or 0
-    return page(request, user, history=history, history_more=history_more, legacy_dates=legacy_dates, pending_incoming=pending_incoming, ov=ov, overview_rows=overview_filtered, facility_row=next((r for r in overview_rows if r['id']==kita), None), overview_stats=overview_stats, overview_params=overview_params, overview_url=overview_url, dms_on=dms_on, dms_area=dms_on, linked_docs=linked_docs, pending_docs=pending_docs, documents=documents, document_counts=document_counts, doc_state=doc_state, doc_filter_kita=doc_filter_kita, search_q=q, task_state=task_state, mode="home", data=data, items=filtered, all_items=items, matrix=matrix, kita=kita, kind=kind, level=level, tab=tab, today=now(), latest=be.latest(data["schulungen"]), filter_kita=filter_kita, tasks_on=tasks_on, task_by_item=by_item, linked_tasks=selected_tasks, task_people=kt.people(db) if tasks_on else [], assignee=assignee, proxy_ids=proxy_ids, ts=ts)
+    facility_pending=db.scalar(select(func.count(KitaIncoming.id)).join(KitaUploadRequest,KitaIncoming.request_id==KitaUploadRequest.id).where(KitaIncoming.status=="pending",KitaUploadRequest.kita_id==kita)) or 0 if kita else 0
+    return page(request, user, history=history, history_more=history_more, legacy_dates=legacy_dates, pending_incoming=pending_incoming, facility_pending=facility_pending, ov=ov, overview_rows=overview_filtered, facility_row=next((r for r in overview_rows if r['id']==kita), None), overview_stats=overview_stats, overview_params=overview_params, overview_url=overview_url, dms_on=dms_on, dms_area=dms_on, linked_docs=linked_docs, pending_docs=pending_docs, documents=documents, document_counts=document_counts, doc_state=doc_state, doc_filter_kita=doc_filter_kita, search_q=q, task_state=task_state, mode="home", data=data, items=filtered, all_items=items, matrix=matrix, kita=kita, kind=kind, level=level, tab=tab, today=now(), latest=be.latest(data["schulungen"]), filter_kita=filter_kita, tasks_on=tasks_on, task_by_item=by_item, linked_tasks=selected_tasks, task_people=kt.people(db) if tasks_on else [], assignee=assignee, proxy_ids=proxy_ids, ts=ts)
 
 
 
@@ -786,9 +788,17 @@ def kita_inbox(request:Request,user:User=Depends(current_user),db:Session=Depend
     access(user)
     data=data_for(db,user)
     from sqlalchemy.orm import defer
-    rows=list(db.execute(select(KitaIncoming,KitaUploadRequest).join(KitaUploadRequest,KitaIncoming.request_id==KitaUploadRequest.id).options(defer(KitaIncoming.content)).order_by(KitaIncoming.at.desc()).limit(200)))
-    links=list(db.scalars(select(KitaUploadRequest).order_by(KitaUploadRequest.created_at.desc()).limit(200)))
-    return page(request,user,mode="inbox",incoming=rows,upload_links=links,data=data,dms_on="dms" in enabled_modules(),at=utcnow())
+    kid=request.query_params.get("kita","")
+    if kid and kid not in data["kitas"]:raise HTTPException(404)
+    state=request.query_params.get("state","pending")
+    state=state if state in ("pending","accepted","rejected","all") else "pending"
+    q=select(KitaIncoming,KitaUploadRequest).join(KitaUploadRequest,KitaIncoming.request_id==KitaUploadRequest.id).options(defer(KitaIncoming.content))
+    lq=select(KitaUploadRequest)
+    if kid:q=q.where(KitaUploadRequest.kita_id==kid);lq=lq.where(KitaUploadRequest.kita_id==kid)
+    if state!="all":q=q.where(KitaIncoming.status==state)
+    rows=list(db.execute(q.order_by(KitaIncoming.at.desc()).limit(200)))
+    links=list(db.scalars(lq.order_by(KitaUploadRequest.created_at.desc()).limit(200)))
+    return page(request,user,mode="inbox",incoming=rows,upload_links=links,data=data,dms_on="dms" in enabled_modules(),at=utcnow(),inbox_kita=kid,inbox_state=state)
 
 
 @app.get(ROOT+"/eingang/{key}/download")
@@ -881,3 +891,18 @@ def kita_revoke(request:Request,key:str,user:User=Depends(current_user),db:Sessi
         kj.record(db,user,"upload_revoke",row.collection,row.item_key,row.kita_id)
         commit(db)
     return redirect(ROOT+"/eingang")
+
+
+@app.post(ROOT+"/mail/{collection}/{key}/event",dependencies=[Depends(check_csrf)])
+async def kita_mail_event(request:Request,collection:str,key:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    from .main import rate_limit
+    access(user)
+    rate_limit(request,"kita_mail_event",60,600)
+    if collection not in ("testate","auflagen"):raise HTTPException(404)
+    _,row,d=target(db,collection,key)
+    form=await request.form()
+    action={"copied":"mail_copied","client":"mail_client_opened"}.get(form.get("event"))
+    if not action:raise HTTPException(422)
+    kj.record(db,user,action,collection,key,d["kita"])
+    commit(db)
+    return Response(status_code=204)

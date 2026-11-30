@@ -5,10 +5,15 @@
   if (!form) return;
   const result = document.getElementById("kita-mail-result");
   const field = id => document.getElementById(id).value;
+  const journal = event => {
+    const body = new URLSearchParams({csrf:form.querySelector('[name="csrf"]').value,event});
+    fetch(form.action+"/event",{method:"POST",body,credentials:"same-origin",keepalive:true}).catch(()=>{});
+  };
   document.getElementById("kita-mail-copy").addEventListener("click", async () => {
     const value = "An: " + field("mail-to") + "\nBetreff: " + field("mail-subject") + "\n\n" + field("mail-body");
     try {
       await navigator.clipboard.writeText(value);
+      journal("copied");
       result.textContent = "Text kopiert. Kein Versand und kein Fachvermerk ausgelöst.";
     } catch (error) {
       result.textContent = "Kopieren nicht möglich. Bitte den Text markieren und manuell kopieren.";
@@ -22,6 +27,7 @@
     }
     const uri = "mailto:" + addresses.map(a => encodeURIComponent(a)).join(",") + "?subject=" + encodeURIComponent(field("mail-subject")) + "&body=" + encodeURIComponent(field("mail-body").replace(/\r?\n/g,"\r\n"));
     if (uri.length > 8000) { result.textContent = "Der Entwurf ist für einen zuverlässigen Mailclient-Aufruf zu lang. Bitte kopieren oder direkt aus TAKT senden."; return; }
+    journal("client");
     window.location.href = uri;
     result.textContent = "Mailclient-Aufruf ausgelöst. Erst nach tatsächlichem Versand den Fachvermerk speichern.";
   });

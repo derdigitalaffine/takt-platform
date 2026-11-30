@@ -8,7 +8,7 @@ TABS={"start","einrichtungen","aufgaben","schulungen","dokumente","kontakte"}
 QUERY={"tab","kita","filter_kita","kind","level","assignee","q","risk","testat_type","cell_status","matrix_sort","matrix_view","task_state","doc_state"}
 SECTIONS={"kita-erlaubnis","kita-fristen","kita-anpassung","kita-testate","kita-auflagen","kita-schulungen"}
 
-def safe_back(value):
+def safe_back(value, allow_origin=True):
     """Only allow GET views of this module; never arbitrary paths or actions."""
     raw=str(value or "")
     if len(raw)>2048 or any(ord(c)<32 or c=="\\" for c in raw):
@@ -20,11 +20,16 @@ def safe_back(value):
         args=parse_qsl(p.query,keep_blank_values=False,max_num_fields=24)
     except ValueError:
         return ""
-    if any(k not in QUERY or len(v)>200 or any(ord(c)<32 for c in v) for k,v in args) or len({k for k,v in args})!=len(args):
+    if any((k not in QUERY and not (k=="back" and allow_origin)) or len(v)>(2048 if k=="back" else 200) or any(ord(c)<32 for c in v) for k,v in args) or len({k for k,v in args})!=len(args):
         return ""
     values=dict(args)
     if values.get("tab","start") not in TABS:
         return ""
+    if "back" in values:
+        origin=safe_back(values["back"],allow_origin=False)
+        if not origin or not values.get("kita") or values.get("tab","start")!="start" or dict(parse_qsl(urlsplit(origin).query)).get("kita"):
+            return ""
+        args=[(k,origin if k=="back" else v) for k,v in args]
     anchor=p.fragment
     if anchor and anchor not in SECTIONS and not any(anchor.startswith(prefix) and be.ID_RE.fullmatch(anchor[len(prefix):]) for prefix in ("testat-","auflage-","schulung-","task-")):
         return ""
@@ -40,6 +45,17 @@ def facility_href(kid,collection="",key=""):
     if collection in ("auflagen","schulungen") and be.ID_RE.fullmatch(key or ""):
         anchor=("auflage-" if collection=="auflagen" else "schulung-")+key
     return ROOT+"?kita="+quote(kid,safe="")+("#"+anchor if anchor else "")
+
+def context_back(back,kid,collection="",key=""):
+    back=safe_back(back)
+    if not back:
+        return facility_href(kid,collection,key) if kid else ""
+    p=urlsplit(back)
+    values=dict(parse_qsl(p.query))
+    if kid and values.get("kita")==kid and values.get("tab","start")=="start":
+        anchor=urlsplit(facility_href(kid,collection,key)).fragment
+        return p.path+("?" + p.query if p.query else "")+("#"+anchor if anchor else "")
+    return back
 
 def action_href(url,back=""):
     back=safe_back(back)

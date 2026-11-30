@@ -1,5 +1,5 @@
 {% macro facility(r) -%}
-<div class="kita-facility"><a class="kita-facility-name" href="{{ root }}?kita={{ r.id|urlencode }}" data-kita-tip title="Einrichtungsakte öffnen">{{ ki.icon('fa-school','me-1') }}{{ r.name }}</a>
+<div class="kita-facility"><a class="kita-facility-name" href="{{ action_href(root ~ '?kita=' ~ (r.id|urlencode),overview_url()) }}" data-kita-tip title="Einrichtungsakte öffnen">{{ ki.icon('fa-school','me-1') }}{{ r.name }}</a>
 {% if r.place %}<div class="small text-secondary">{{ r.place }}</div>{% endif %}
 {% if r.org_path %}<div class="kita-org-path" title="{{ r.org_path }}"><i class="fa-solid fa-sitemap me-1" aria-hidden="true"></i>{{ r.org_path }}</div>{% endif %}
 {% if not r.org_active %}<span class="small text-secondary"><i class="fa-solid fa-circle-pause me-1"></i>Inaktive Organisation</span>{% endif %}
