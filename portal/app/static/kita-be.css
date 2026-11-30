@@ -10,3 +10,9 @@
 .kita-workspace .form-control, .kita-workspace .form-select { min-height: 2.5rem; }
 .kita-workspace textarea { resize: vertical; }
 @media (max-width: 575px) { .kita-workspace nav > a { flex: 1 1 43%; font-size: .85rem; } .kita-workspace .card-body { padding: .85rem; } }
+
+.kita-task-grid { display:grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 22rem),1fr)); gap: .85rem; }
+.kita-task-grid .card { min-width:0; }
+.kita-matrix th:first-child, .kita-matrix td:first-child { position:sticky; left:0; background:var(--bs-body-bg); z-index:1; min-width: 10rem; box-shadow: 1px 0 0 var(--bs-border-color); }
+.kita-matrix td:not(:first-child) { min-width: 8rem; }
+.kita-workspace .table-responsive { scrollbar-width:thin; }

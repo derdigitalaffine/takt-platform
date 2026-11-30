@@ -17,6 +17,8 @@ from .db import User, LOCAL_TZ
 from .main import app, check_csrf, current_user, get_db, redirect, render, flash, enabled_modules
 from .kita_be_models import KitaRecord, KitaDocument, KitaAudit
 from . import kita_be as be
+from . import kita_be_tasks as kt, tasks as ts
+from .task_models import Task, TaskCheck
 
 ROOT = "/kita-betriebserlaubnisse"
 MAX_FILE = 20 * 1024 * 1024
@@ -78,14 +80,109 @@ def page(request, user, **kwargs):
 
 
 @app.get(ROOT)
-def kita_be_home(request: Request, kita: str = "", kind: str = "", level: str = "", tab: str = "start", user: User = Depends(current_user), db: Session = Depends(get_db)):
+def kita_be_home(request: Request, kita: str = "", kind: str = "", level: str = "", tab: str = "start", filter_kita: str = "", assignee: str = "", user: User = Depends(current_user), db: Session = Depends(get_db)):
     access(user)
     data = data_for(db)
     items, matrix = be.dashboard(data, now())
-    filtered = [i for i in items if (not kita or i["kita"] == kita) and (not kind or i["kind"] == kind) and (not level or i["color"] == level)]
+    filtered = [i for i in items if (not (filter_kita or kita) or i["kita"] == (filter_kita or kita)) and (not kind or i["kind"] == kind) and (not level or i["color"] == level)]
     if kita and kita not in data["kitas"]:
         raise HTTPException(404)
-    return page(request, user, mode="home", data=data, items=filtered, all_items=items, matrix=matrix, kita=kita, kind=kind, level=level, tab=tab, today=now(), latest=be.latest(data["schulungen"]))
+    tasks_on = "tasks" in enabled_modules()
+    links = kt.linked_tasks(db) if tasks_on else []
+    by_item = {}
+    for task, link in links:
+        by_item.setdefault((link.collection, link.item_key), []).append(task)
+    selected_tasks = [(task, link) for task, link in links if not (filter_kita or kita) or task.source_id == (filter_kita or kita)]
+    proxy_ids = kt.represented(db, user) if tasks_on else set()
+    if assignee == "mine":
+        selected_tasks = [(t, l) for t, l in selected_tasks if t.assignee_id == user.id]
+    elif assignee == "proxy":
+        selected_tasks = [(t, l) for t, l in selected_tasks if t.assignee_id in proxy_ids]
+    elif assignee.isdigit():
+        selected_tasks = [(t, l) for t, l in selected_tasks if t.assignee_id == int(assignee)]
+    return page(request, user, mode="home", data=data, items=filtered, all_items=items, matrix=matrix, kita=kita, kind=kind, level=level, tab=tab, today=now(), latest=be.latest(data["schulungen"]), filter_kita=filter_kita, tasks_on=tasks_on, task_by_item=by_item, linked_tasks=selected_tasks, task_people=kt.people(db) if tasks_on else [], assignee=assignee, proxy_ids=proxy_ids, ts=ts)
+
+
+
+@app.get(ROOT + "/aufgabe/{collection}/{key}")
+def kita_be_task_new(request: Request, collection: str, key: str, year: str = "", user: User = Depends(current_user), db: Session = Depends(get_db)):
+    access(user, edit=True)
+    if "tasks" not in enabled_modules():
+        raise HTTPException(409, "Bitte das TAKT-Aufgabenmodul aktivieren.")
+    data = data_for(db)
+    try:
+        kid, title, state, lead = kt.item(data, collection, key, now(), year)
+    except (ValueError, KeyError) as exc:
+        raise HTTPException(404, "Fachdatensatz nicht gefunden.") from None
+    existing = [t for t, link in kt.linked_tasks(db) if link.collection == collection and link.item_key == key and t.status not in {"done", "cancelled"} and not t.archived_at]
+    if existing:
+        return redirect(f"/aufgaben/{existing[0].id}")
+    due = state["due"]
+    return page(request, user, mode="task_new", collection=collection, key=key, year=year, kita=kid, data=data, title=f"Kita · {data['kitas'][kid]['name']} · {title}", due=due, priority="urgent" if state["color"] == "danger" else "high" if state["color"] == "warning" else "normal", task_people=kt.people(db), ts=ts)
+
+
+@app.post(ROOT + "/aufgabe/{collection}/{key}", dependencies=[Depends(check_csrf)])
+async def kita_be_task_save(request: Request, collection: str, key: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    access(user, edit=True)
+    if "tasks" not in enabled_modules():
+        raise HTTPException(409, "Bitte das TAKT-Aufgabenmodul aktivieren.")
+    form = await request.form()
+    try:
+        # Serialize creation even for different source deadlines of the same item.
+        from sqlalchemy import text
+        db.execute(text("UPDATE tasks SET version=version WHERE id=-1"))
+        task, created = kt.create(db, user, data_for(db), collection, key, now(), form)
+        commit(db)
+    except (ValueError, KeyError, ts.Invalid) as exc:
+        db.rollback()
+        raise HTTPException(422, str(exc)) from None
+    from .main import _badge_cache
+    _badge_cache.clear()
+    flash(request, "Aufgabe erstellt und zugewiesen." if created else "Bereits vorhandene TAKT-Aufgabe geöffnet.")
+    return redirect(ROOT + "?tab=aufgaben&filter_kita=" + quote(task.source_id, safe=""))
+
+
+@app.post(ROOT + "/aufgabe/{task_id:int}/status", dependencies=[Depends(check_csrf)])
+async def kita_be_task_status(request: Request, task_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    access(user)
+    if "tasks" not in enabled_modules():
+        raise HTTPException(404)
+    task = ts.get(db, user, task_id)
+    if task.source_type != "kita_be":
+        raise HTTPException(404)
+    form = await request.form()
+    try:
+        ts.check_version(task, form)
+        ts.transition(db, user, task, str(form.get("status", "")))
+        commit(db)
+    except ts.Invalid as exc:
+        db.rollback()
+        flash(request, str(exc), "error")
+    from .main import _badge_cache
+    _badge_cache.clear()
+    return redirect(ROOT + "?tab=aufgaben")
+
+
+@app.post(ROOT + "/aufgabe/{task_id:int}/zuweisen", dependencies=[Depends(check_csrf)])
+async def kita_be_task_assign(request: Request, task_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    access(user, edit=True)
+    if "tasks" not in enabled_modules():
+        raise HTTPException(404)
+    task = ts.get(db, user, task_id)
+    if task.source_type != "kita_be":
+        raise HTTPException(404)
+    form = await request.form()
+    try:
+        data = ts.form_values(task)
+        data.update(assignee_id=str(form.get("assignee_id", "")), version=form.get("version"), external="")
+        ts.update(db, user, task, data)
+        commit(db)
+    except ts.Invalid as exc:
+        db.rollback()
+        flash(request, str(exc), "error")
+    from .main import _badge_cache
+    _badge_cache.clear()
+    return redirect(ROOT + "?tab=aufgaben")
 
 
 def target(db, collection, key, kita="", typ=""):
