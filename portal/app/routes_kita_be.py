@@ -1,0 +1,317 @@
+"""Native, authenticated Kita module. No source data is shipped in Git."""
+import io
+import json
+import re
+import uuid
+import zipfile
+from datetime import datetime
+from urllib.parse import quote
+
+from fastapi import Depends, HTTPException, Request
+from fastapi.responses import Response
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
+from sqlalchemy.exc import IntegrityError
+from .db import User, LOCAL_TZ
+from .main import app, check_csrf, current_user, get_db, redirect, render, flash, enabled_modules
+from .kita_be_models import KitaRecord, KitaDocument, KitaAudit
+from . import kita_be as be
+
+ROOT = "/kita-betriebserlaubnisse"
+MAX_FILE = 20 * 1024 * 1024
+MAX_IMPORT = 60 * 1024 * 1024
+
+
+def access(user, edit=False, admin=False):
+    if "kita_be" not in enabled_modules():
+        raise HTTPException(404)
+    if admin and not user.is_admin:
+        raise HTTPException(403)
+    if not (user.can("kita_be_edit") or (not edit and user.can("kita_be_read"))):
+        raise HTTPException(403, "Keine Kita-Fachberechtigung")
+
+
+def now():
+    return datetime.now(LOCAL_TZ).date()
+
+
+def private(response):
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Robots-Tag"] = "noindex, nofollow"
+    return response
+
+
+def data_for(db):
+    result = {c: {} for c in be.COLLECTIONS}
+    for r in db.scalars(select(KitaRecord)):
+        if r.collection in result:
+            result[r.collection][r.key] = json.loads(r.payload)
+    return result
+
+
+def audit(db, user, action, target):
+    db.add(KitaAudit(actor_id=user.id, action=action, target=target))
+
+
+def commit(db):
+    try:
+        db.commit()
+    except (IntegrityError, StaleDataError):
+        db.rollback()
+        raise HTTPException(409, "Der Eintrag wurde zwischenzeitlich geändert. Bitte neu laden.") from None
+
+
+def media(content):
+    if content.startswith(b"%PDF-"):
+        return "application/pdf"
+    if content.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if content.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    raise ValueError("Nur PDF, PNG und JPG sind zulässig.")
+
+
+def page(request, user, **kwargs):
+    return private(render(request, "kita_be.html", user, root=ROOT, be=be, can_edit=user.can("kita_be_edit"), **kwargs))
+
+
+@app.get(ROOT)
+def kita_be_home(request: Request, kita: str = "", kind: str = "", level: str = "", tab: str = "start", user: User = Depends(current_user), db: Session = Depends(get_db)):
+    access(user)
+    data = data_for(db)
+    items, matrix = be.dashboard(data, now())
+    filtered = [i for i in items if (not kita or i["kita"] == kita) and (not kind or i["kind"] == kind) and (not level or i["color"] == level)]
+    if kita and kita not in data["kitas"]:
+        raise HTTPException(404)
+    return page(request, user, mode="home", data=data, items=filtered, all_items=items, matrix=matrix, kita=kita, kind=kind, level=level, tab=tab, today=now(), latest=be.latest(data["schulungen"]))
+
+
+def target(db, collection, key, kita="", typ=""):
+    if collection not in be.FIELDS or not be.ID_RE.fullmatch(key):
+        raise HTTPException(404)
+    real = "kitas" if collection == "anpassung" else collection
+    row = db.get(KitaRecord, (real, key))
+    d = json.loads(row.payload) if row else {}
+    if collection == "anpassung":
+        if not row:
+            raise HTTPException(404)
+        year = be.next_year(now())
+        d = d.get("anpassung", {}) if (d.get("anpassung") or {}).get("jahr") == year else {}
+    elif collection == "config":
+        if key != "settings":
+            raise HTTPException(404)
+        d = {"vorlaufTestate": 6, "vorlaufSchulungen": 3, **d}
+    elif collection == "testate":
+        parts = key.split("__")
+        if len(parts) != 2 or parts[1] not in be.TESTATE or not db.get(KitaRecord, ("kitas", parts[0])):
+            raise HTTPException(404)
+        d = {"kita": parts[0], "typ": parts[1], **d}
+    elif collection in ("auflagen", "schulungen"):
+        if not row:
+            if not db.get(KitaRecord, ("kitas", kita)):
+                raise HTTPException(404)
+            d = {"kita": kita, "status": "offen"} if collection == "auflagen" else {"kita": kita, "typ": typ if typ in be.SCHULUNGEN else "brandschutzhelfer", "intervall": be.SCHULUNGEN.get(typ, ("", 36))[1]}
+    elif collection == "kitas" and not row:
+        d = {"gesamtstatus": be.GS[0], "tr": "Offen", "ja": "Offen", "lja": "Offen"}
+    return real, row, d
+
+
+@app.get(ROOT + "/edit/{collection}/{key}")
+def kita_be_edit(request: Request, collection: str, key: str, kita: str = "", typ: str = "", user: User = Depends(current_user), db: Session = Depends(get_db)):
+    access(user, edit=True, admin=collection == "config")
+    if key == "neu":
+        if collection not in ("kitas", "auflagen", "schulungen", "kontakte"):
+            raise HTTPException(404)
+        key = uuid.uuid4().hex
+    _, row, d = target(db, collection, key, kita, typ)
+    return page(request, user, mode="edit", collection=collection, key=key, d=d, version=row.version if row else 0, data=data_for(db), today=now())
+
+
+@app.post(ROOT + "/edit/{collection}/{key}", dependencies=[Depends(check_csrf)])
+async def kita_be_save(request: Request, collection: str, key: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    access(user, edit=True, admin=collection == "config")
+    form = await request.form()
+    real, row, d = target(db, collection, key, str(form.get("kita", "")))
+    if str(row.version if row else 0) != form.get("version"):
+        raise HTTPException(409, "Der Eintrag wurde inzwischen geändert.")
+    try:
+        cleaned = be.clean(collection, form)
+        if collection == "kitas" and cleaned.get("standortVon"):
+            if cleaned["standortVon"] == key or not db.get(KitaRecord, ("kitas", cleaned["standortVon"])):
+                raise ValueError("Ungültiger Hauptstandort")
+        if collection == "anpassung":
+            payload = json.loads(row.payload)
+            payload["anpassung"] = dict(cleaned, jahr=be.next_year(now()))
+        else:
+            payload = {**d, **cleaned}
+        if collection in ("testate", "schulungen", "auflagen"):
+            file = form.get("datei")
+            if file and getattr(file, "filename", ""):
+                content = await file.read(MAX_FILE + 1)
+                if len(content) > MAX_FILE:
+                    raise ValueError("Datei zu groß (maximal 20 MB).")
+                doc = KitaDocument(id=uuid.uuid4().hex, name=str(file.filename).replace("\\", "/").split("/")[-1][:255], media_type=media(content), content=content)
+                if collection == "testate" and d.get("assetId"):
+                    payload["historie"] = list(d.get("historie", [])) + [{k: d.get(k, "") for k in ("assetId", "assetName", "ausgestellt", "gueltigBis")}]
+                payload.update(assetId=doc.id, assetName=doc.name)
+                db.add(doc)
+        payload["geaendert"] = now().isoformat()
+        encoded = json.dumps(payload, ensure_ascii=False, allow_nan=False)
+    except (ValueError, TypeError, OverflowError) as exc:
+        db.rollback()
+        raise HTTPException(422, str(exc)) from None
+    if row:
+        row.payload = encoded
+    else:
+        db.add(KitaRecord(collection=real, key=key, payload=encoded))
+    audit(db, user, "save", collection + "/" + key)
+    commit(db)
+    flash(request, "Eintrag gespeichert.")
+    kid = key if real == "kitas" else payload.get("kita")
+    return redirect(ROOT + ("?kita=" + quote(kid) if kid else "?tab=" + ("kontakte" if real == "kontakte" else "start")))
+
+
+@app.post(ROOT + "/delete/{collection}/{key}", dependencies=[Depends(check_csrf)])
+async def kita_be_delete(request: Request, collection: str, key: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    access(user, edit=True)
+    if collection not in ("kontakte", "auflagen", "schulungen"):
+        raise HTTPException(403, "Einrichtungen und Testathistorien werden nicht gelöscht.")
+    row = db.get(KitaRecord, (collection, key))
+    if not row:
+        raise HTTPException(404)
+    form = await request.form()
+    if str(row.version) != form.get("version"):
+        raise HTTPException(409)
+    d = json.loads(row.payload)
+    db.delete(row)
+    if d.get("assetId"):
+        doc = db.get(KitaDocument, d["assetId"])
+        if doc:
+            # Do not delete shared legacy assets.
+            refs = [r for r in db.scalars(select(KitaRecord)) if r is not row and d["assetId"] in r.payload]
+            if not refs:
+                db.delete(doc)
+    audit(db, user, "delete", collection + "/" + key)
+    commit(db)
+    return redirect(ROOT)
+
+
+@app.get(ROOT + "/dokument/{key}")
+def kita_be_document(key: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    access(user)
+    doc = db.get(KitaDocument, key)
+    if not doc:
+        raise HTTPException(404)
+    audit(db, user, "download", key)
+    commit(db)
+    response = Response(doc.content, media_type=doc.media_type, headers={"Content-Disposition": "attachment; filename*=UTF-8''" + quote(doc.name, safe=""), "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox"})
+    return private(response)
+
+
+@app.get(ROOT + "/mail/{collection}/{key}")
+def kita_be_mail(request: Request, collection: str, key: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    access(user)
+    data = data_for(db)
+    if collection == "testate":
+        parts = key.split("__")
+        if len(parts) != 2 or parts[0] not in data["kitas"] or parts[1] not in be.TESTATE:
+            raise HTTPException(404)
+        mail = be.mail_text(data, *parts)
+    elif collection == "auflagen" and key in data["auflagen"]:
+        d = data["auflagen"][key]
+        mail = {"to": d.get("beteiligte", ""), "subject": "Erinnerung an offene Auflage", "body": "Hallo,\n\nder folgende Punkt ist noch offen: " + d.get("text", "") + "\nBitte melde dich, wenn er erledigt ist.\n\n" + str(data["config"].get("settings", {}).get("signatur", ""))}
+    else:
+        raise HTTPException(404)
+    return page(request, user, mode="mail", mail=mail, collection=collection, key=key)
+
+
+@app.post(ROOT + "/mail/testate/{key}", dependencies=[Depends(check_csrf)])
+def kita_be_mark(key: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    access(user, edit=True)
+    _, row, d = target(db, "testate", key)
+    if d.get("status") == "Liegt vor":
+        d["neuBeantragt"] = now().isoformat()
+    else:
+        d.update(status="Angefragt", anfrageAm=now().isoformat())
+    if row:
+        row.payload = json.dumps(d, ensure_ascii=False)
+    else:
+        db.add(KitaRecord(collection="testate", key=key, payload=json.dumps(d, ensure_ascii=False)))
+    audit(db, user, "mark_requested", key)
+    commit(db)
+    return redirect(ROOT)
+
+
+@app.post(ROOT + "/import", dependencies=[Depends(check_csrf)])
+async def kita_be_import(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    access(user, edit=True, admin=True)
+    if db.scalar(select(KitaRecord).limit(1)) or db.scalar(select(KitaDocument).limit(1)):
+        raise HTTPException(409, "Import nur in eine leere Fachakte möglich.")
+    form = await request.form()
+    upload = form.get("archive")
+    if not getattr(upload, "filename", ""):
+        raise HTTPException(422, "ZIP-Datei auswählen.")
+    raw = await upload.read(MAX_IMPORT + 1)
+    if len(raw) > MAX_IMPORT:
+        raise HTTPException(413)
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            infos = z.infolist()
+            if len(infos) > 1000 or sum(i.file_size for i in infos) > MAX_IMPORT or len({i.filename for i in infos}) != len(infos):
+                raise ValueError("Archiv zu groß oder nicht eindeutig.")
+            names = [i.filename for i in infos if i.filename in ("seed.json", "kita-betriebserlaubnis/seed.json")]
+            if len(names) != 1:
+                raise ValueError("seed.json fehlt oder ist nicht eindeutig.")
+            prefix = names[0][:-len("seed.json")]
+            source = json.loads(z.read(names[0]))
+            if not isinstance(source, dict) or set(source) != set(be.COLLECTIONS):
+                raise ValueError("Unbekanntes Datenformat.")
+            docs = {}
+            for c, records in source.items():
+                if not isinstance(records, dict):
+                    raise ValueError("Ungültige Sammlung.")
+                for key, d in records.items():
+                    if not be.ID_RE.fullmatch(key) or not isinstance(d, dict):
+                        raise ValueError("Ungültiger Datensatz.")
+                    be.clean(c, {**({"vorlaufTestate": 6, "vorlaufSchulungen": 3} if c == "config" else {}), **d})
+                    if c in ("testate", "auflagen", "schulungen") and d.get("kita") not in source["kitas"]:
+                        raise ValueError("Unbekannte Einrichtung.")
+                    if c == "testate" and (d.get("typ") not in be.TESTATE or key != d["kita"] + "__" + d["typ"]):
+                        raise ValueError("Ungültiges Testat.")
+                    if c == "config" and key != "settings":
+                        raise ValueError("Unbekannte Konfiguration.")
+                    history = d.get("historie", [])
+                    if not isinstance(history, list):
+                        raise ValueError("Ungültige Historie.")
+                    for ref in [d, *history]:
+                        if not isinstance(ref, dict):
+                            raise ValueError("Ungültige Dokumentreferenz.")
+                        asset = ref.get("assetId")
+                        if not asset:
+                            continue
+                        if not isinstance(asset, str) or not re.fullmatch(r"[a-f0-9]{32}", asset):
+                            raise ValueError("Ungültige Dokument-ID.")
+                        if asset not in docs:
+                            content = z.read(prefix + "seed-uploads/" + asset)
+                            if len(content) > MAX_FILE:
+                                raise ValueError("Dokument zu groß.")
+                            name = str(ref.get("assetName") or "Nachweis")[:255]
+                            docs[asset] = KitaDocument(id=asset, name=name, media_type=media(content), content=content)
+                    db.add(KitaRecord(collection=c, key=key, payload=json.dumps(d, ensure_ascii=False, allow_nan=False)))
+            db.add_all(docs.values())
+        audit(db, user, "import", "legacy_seed")
+        commit(db)
+    except (zipfile.BadZipFile, KeyError, ValueError, TypeError, OverflowError, RuntimeError) as exc:
+        db.rollback()
+        raise HTTPException(422, "Import fehlgeschlagen: Archiv oder Fachdaten ungültig.") from None
+    flash(request, "Fachdaten und Dokumente importiert.")
+    return redirect(ROOT)
+
+
+@app.get(ROOT + "/audit")
+def kita_be_audit(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    access(user, admin=True)
+    rows = db.scalars(select(KitaAudit).order_by(KitaAudit.id.desc()).limit(500)).all()
+    return page(request, user, mode="audit", rows=rows)

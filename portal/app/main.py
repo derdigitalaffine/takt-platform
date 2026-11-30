@@ -152,7 +152,7 @@ templates.env.filters["geoinput"] = lambda v: _forms_mod().geo_input(v)
 templates.env.globals["geo_position"] = lambda v, raw="": _forms_mod().geo_position(v, raw)
 templates.env.globals["form_constraints"] = lambda item: _forms_mod().validation_constraints(item)
 templates.env.globals["form_rule_hint"] = lambda item: _forms_mod().validation_hint(item)
-templates.env.globals["perm_modules"] = {"processes": "applications", "app_create": "applications", "formblocks": "forms",
+templates.env.globals["perm_modules"] = {"kita_be_read": "kita_be", "kita_be_edit": "kita_be", "processes": "applications", "app_create": "applications", "formblocks": "forms",
                                          "dms_admin": "dms", "seminars_manage": "seminars", "votes": "polls", "resources": "resources", "signage_manage": "signage",
                                          "krank": "krank", "krank_admin": "krank", "verbandbuch_capture": "verbandbuch", "verbandbuch_review": "verbandbuch", "tasks_manage": "tasks", "ai_chat": "ai", "ai_knowledge": "ai", "ai_vision": "ai", "ai_web": "ai", "anliegen_submit": "anliegen", "anliegen_manage": "anliegen",
                                          "knowledge_read": "knowledge", "knowledge_edit": "knowledge",
@@ -217,6 +217,7 @@ MODULES = {
     "prwahl": ("Personalratswahl", "module_prwahl", ("/personalratswahl",)),
     "signage": ("Digital Signage", "module_signage", ("/signage",)),
     "krank": ("BlueOtter Krankmelder", "module_krank", ("/krank", "/krankmelder")),
+    "kita_be": ("Kita-Betriebserlaubnisse", "module_kita_be", ("/kita-betriebserlaubnisse",)),
     "verbandbuch": ("Digitales Verbandbuch", "module_verbandbuch", ("/verbandbuch",)),
 }
 _module_cache: dict = {"at": 0.0, "enabled": set(MODULES)}
@@ -3186,6 +3187,7 @@ from . import routes_internal_assets  # noqa: E402,F401
 from . import routes_signage  # noqa: E402,F401
 from . import routes_caretakers  # noqa: E402,F401
 from . import routes_qr  # noqa: E402,F401
+from . import routes_kita_be  # noqa: E402,F401
 from . import routes_verbandbuch  # noqa: E402,F401  (medizinische Fachdaten isoliert)
 from . import routes_trash  # noqa: E402,F401
 from . import routes_krank  # noqa: E402,F401
