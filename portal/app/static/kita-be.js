@@ -37,6 +37,8 @@
       if (sending || !window.confirm("Diese E-Mail jetzt über TAKT versenden?")) {event.preventDefault();return;}
       sending=true;
       result.textContent="Versand wird ausgeführt …";
+    } else if (event.submitter && event.submitter.id==="kita-mail-upload") {
+      result.textContent="Uploadfreigabe wird erstellt …";
     } else if (!event.submitter || event.submitter.id!=="kita-mail-mark-external" || !external || !external.checked) {
       event.preventDefault();
     }

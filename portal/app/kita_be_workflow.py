@@ -62,8 +62,8 @@ def document_inventory(db,data,dms_on=True):
                 ref=dict(kid=d.get("kita",""),collection=c,key=key,title=title or "Nachweis",historical=old)
                 row=rows.setdefault(aid,dict(id=aid,name=version.get("assetName") or "Nachweis",refs=[]))
                 row["refs"].append(ref)
-    query=select(KitaDocument.id,KitaDocument.name,func.length(KitaDocument.content),KitaDmsLink.kita_id,KitaDmsLink.collection,KitaDmsLink.item_key,DmsFile.id,DmsFile.record_id,DmsFile.file,DmsRecord.kind,DmsRecord.ref_no,DmsArea.name,DmsArea.system_key).outerjoin(KitaDmsLink,KitaDmsLink.asset_id==KitaDocument.id).outerjoin(DmsFile,DmsFile.id==KitaDmsLink.file_id).outerjoin(DmsRecord,DmsRecord.id==DmsFile.record_id).outerjoin(DmsArea,DmsArea.id==DmsRecord.area_id)
-    for aid,name,size,kid,c,key,fid,rid,stored,kind,ref,area,system_key in db.execute(query):
+    query=select(KitaDocument.id,KitaDocument.name,func.length(KitaDocument.content),KitaDmsLink.kita_id,KitaDmsLink.collection,KitaDmsLink.item_key,DmsFile.id,DmsFile.record_id,DmsFile.file,DmsRecord.kind,DmsRecord.ref_no,DmsArea.name,DmsArea.system_key,KitaDmsLink.asset_id).select_from(KitaDocument).outerjoin(KitaDmsLink,KitaDmsLink.asset_id==KitaDocument.id).outerjoin(DmsFile,DmsFile.id==KitaDmsLink.file_id).outerjoin(DmsRecord,DmsRecord.id==DmsFile.record_id).outerjoin(DmsArea,DmsArea.id==DmsRecord.area_id)
+    for aid,name,size,kid,c,key,fid,rid,stored,kind,ref,area,system_key,linked_asset in db.execute(query):
         row=rows.setdefault(aid,dict(id=aid,name=name,refs=[]))
         row["name"]=name
         row.update(legacy_size=size or 0,record_id=rid if kind=="kita_be" else None,ref_no=ref or "",area=area or "",unsorted=system_key==dms.UNSORTED)
@@ -74,7 +74,7 @@ def document_inventory(db,data,dms_on=True):
             except OSError: exists=False
             row["state"]="linked" if exists else "missing"
         else:
-            row["state"]="pending" if size else "missing"
+            row["state"]="pending" if size and not linked_asset else "missing"
     for row in rows.values():
         row.setdefault("state","missing")
         row["kids"]=sorted({r["kid"] for r in row["refs"] if r["kid"]})
