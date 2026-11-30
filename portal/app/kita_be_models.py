@@ -81,3 +81,48 @@ class KitaMailAttempt(Base):
     item_key: Mapped[str] = mapped_column(String(100))
     status: Mapped[str] = mapped_column(String(16),default="sending")
     at: Mapped[datetime] = mapped_column(DateTime,default=utcnow,index=True)
+
+
+class KitaJournal(Base):
+    """Append-only Fachchronik; separate from old technical audit schema."""
+    __tablename__ = "kita_be_journal"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime,default=utcnow,index=True)
+    actor_id: Mapped[int | None] = mapped_column(Integer,nullable=True)
+    actor_name: Mapped[str] = mapped_column(String(255),default="")
+    kita_id: Mapped[str] = mapped_column(String(100),default="",index=True)
+    collection: Mapped[str] = mapped_column(String(24),default="")
+    item_key: Mapped[str] = mapped_column(String(100),default="")
+    action: Mapped[str] = mapped_column(String(40),index=True)
+    detail: Mapped[str] = mapped_column(Text,default="")
+
+
+class KitaUploadRequest(Base):
+    __tablename__ = "kita_be_upload_requests"
+    id: Mapped[str] = mapped_column(String(32),primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64),unique=True,index=True)
+    kita_id: Mapped[str] = mapped_column(String(100),index=True)
+    collection: Mapped[str] = mapped_column(String(24))
+    item_key: Mapped[str] = mapped_column(String(100))
+    recipient: Mapped[str] = mapped_column(Text)
+    created_by: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime,default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime,nullable=True)
+
+
+class KitaIncoming(Base):
+    __tablename__ = "kita_be_incoming"
+    id: Mapped[str] = mapped_column(String(32),primary_key=True)
+    request_id: Mapped[str] = mapped_column(ForeignKey("kita_be_upload_requests.id",ondelete="RESTRICT"),index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    media_type: Mapped[str] = mapped_column(String(100))
+    size: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    at: Mapped[datetime] = mapped_column(DateTime,default=utcnow)
+    status: Mapped[str] = mapped_column(String(16),default="pending",index=True)
+    reviewed_by: Mapped[int | None] = mapped_column(Integer,nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime,nullable=True)
+    reason: Mapped[str] = mapped_column(Text,default="")
+    asset_id: Mapped[str] = mapped_column(String(64),default="")

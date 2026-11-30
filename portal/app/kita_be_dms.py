@@ -128,7 +128,7 @@ def store(db, user, doc, data, ref, paths):
                        text=(" ".join([name, title, doc.name, reference])).lower()[:200000])
     db.add(record)
     db.flush()
-    file = dms._store(record, doc.name, doc.content, "dokument", actor_name, mime=doc.media_type, written_paths=paths)
+    file = dms._store(record, doc.name, doc.content, "dokument", actor_name, mime=("application/vnd.openxmlformats-officedocument.wordprocessingml.document" if doc.media_type=="application/docx" else doc.media_type), written_paths=paths)
     file.uploaded_by_id = actor_id
     db.flush()
     link = KitaDmsLink(asset_id=doc.id, file_id=file.id, kita_id=kid, collection=collection, item_key=key)
