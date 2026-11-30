@@ -119,7 +119,7 @@ def kita_be_home(request: Request, kita: str = "", kind: str = "", level: str = 
     from sqlalchemy import func
     pending_docs = db.scalar(select(func.count(KitaDocument.id)).where(~KitaDocument.id.in_(select(KitaDmsLink.asset_id)))) or 0
     linked_docs = db.scalar(select(func.count(KitaDmsLink.asset_id))) or 0
-    return page(request, user, ov=ov, overview_rows=overview_filtered, overview_stats=overview_stats, overview_params=overview_params, overview_url=overview_url, dms_on=dms_on, dms_area=dms_on, linked_docs=linked_docs, pending_docs=pending_docs, mode="home", data=data, items=filtered, all_items=items, matrix=matrix, kita=kita, kind=kind, level=level, tab=tab, today=now(), latest=be.latest(data["schulungen"]), filter_kita=filter_kita, tasks_on=tasks_on, task_by_item=by_item, linked_tasks=selected_tasks, task_people=kt.people(db) if tasks_on else [], assignee=assignee, proxy_ids=proxy_ids, ts=ts)
+    return page(request, user, ov=ov, overview_rows=overview_filtered, facility_row=next((r for r in overview_rows if r['id']==kita), None), overview_stats=overview_stats, overview_params=overview_params, overview_url=overview_url, dms_on=dms_on, dms_area=dms_on, linked_docs=linked_docs, pending_docs=pending_docs, mode="home", data=data, items=filtered, all_items=items, matrix=matrix, kita=kita, kind=kind, level=level, tab=tab, today=now(), latest=be.latest(data["schulungen"]), filter_kita=filter_kita, tasks_on=tasks_on, task_by_item=by_item, linked_tasks=selected_tasks, task_people=kt.people(db) if tasks_on else [], assignee=assignee, proxy_ids=proxy_ids, ts=ts)
 
 
 

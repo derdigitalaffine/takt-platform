@@ -42,3 +42,57 @@
     }
   });
 })();
+
+
+/* Single delegated tooltip, outside scroll containers. Native title remains a
+   no-JS fallback. Explicit help buttons also work by touch and keyboard. */
+(() => {
+  const workspace=document.querySelector(".kita-workspace");
+  if (!workspace) return;
+  const tip=document.createElement("div");
+  tip.id="kita-context-tooltip";
+  tip.className="kita-tooltip";
+  tip.setAttribute("role","tooltip");
+  tip.hidden=true;
+  document.body.append(tip);
+  const selector="[data-kita-tip], [data-kita-tip-text], a[title], button[title]";
+  let current=null, previousDescription=null;
+  function hide() {
+    if(current) {
+      if(previousDescription===null) current.removeAttribute("aria-describedby");
+      else current.setAttribute("aria-describedby",previousDescription);
+    }
+    current=null; previousDescription=null; tip.hidden=true;
+  }
+  function position() {
+    if(!current || !current.isConnected) {hide();return;}
+    const r=current.getBoundingClientRect();
+    if(r.bottom<0 || r.top>window.innerHeight) {hide();return;}
+    const w=tip.offsetWidth,h=tip.offsetHeight;
+    tip.style.left=Math.max(8,Math.min(window.innerWidth-w-8,r.left+(r.width-w)/2))+"px";
+    tip.style.top=Math.max(8,r.top-h-8>=8?r.top-h-8:Math.min(window.innerHeight-h-8,r.bottom+8))+"px";
+  }
+  function show(el) {
+    if(!el || !workspace.contains(el)) return;
+    const message=el.dataset.kitaTipText || el.getAttribute("title");
+    if(!message) return;
+    if(current===el) {position();return;}
+    hide();
+    el.dataset.kitaTipText=message;
+    el.removeAttribute("title");
+    current=el; previousDescription=el.getAttribute("aria-describedby");
+    el.setAttribute("aria-describedby",[previousDescription,tip.id].filter(Boolean).join(" "));
+    tip.textContent=message;
+    tip.hidden=false;
+    position();
+  }
+  workspace.addEventListener("pointerover",e=>{if(e.pointerType!=="touch")show(e.target.closest(selector));});
+  workspace.addEventListener("pointerout",e=>{if(current && current.contains(e.target) && !current.contains(e.relatedTarget) && !current.matches(":focus"))hide();});
+  workspace.addEventListener("focusin",e=>show(e.target.closest(selector)));
+  workspace.addEventListener("focusout",e=>{if(current&&!current.contains(e.relatedTarget))hide();});
+  workspace.addEventListener("click",e=>{const el=e.target.closest(".kita-help");if(el)show(el);});
+  document.addEventListener("pointerdown",e=>{if(current&&!current.contains(e.target))hide();});
+  document.addEventListener("keydown",e=>{if(e.key==="Escape")hide();});
+  window.addEventListener("resize",hide);
+  window.addEventListener("scroll",hide,true);
+})();

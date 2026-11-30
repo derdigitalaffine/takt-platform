@@ -53,6 +53,13 @@ def test_render_comparison_and_organization_picker(db):
             r=c.get("/kita-betriebserlaubnisse?tab=einrichtungen&matrix_view="+view)
             assert r.status_code==200
             assert "Regression Kita Matrix" in r.text and "Nicht erfasst" in r.text
+        r=c.get("/kita-betriebserlaubnisse?kita=regression-matrix")
+        assert r.status_code==200 and "Einrichtungsakte" in r.text
+        assert 'id="kita-erlaubnis"' in r.text and 'id="kita-anpassung"' in r.text
+        assert 'data-kita-tip' in r.text and 'fa-fire-extinguisher' in r.text
+        for typ in be.TESTATE:
+            assert f'id="testat-{typ}"' in r.text
+            assert f'/mail/testate/regression-matrix__{typ}' in r.text
         r=c.get("/kita-betriebserlaubnisse/edit/kitas/neu?org_id="+str(unused.id))
         assert r.status_code==200 and "Regression Kita Auswahl" in r.text
         assert 'name="org_id"' in r.text

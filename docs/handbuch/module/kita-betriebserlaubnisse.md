@@ -51,3 +51,8 @@ Neue Nachweise landen standardmäßig unter „Nicht einsortiert“. Optional St
 ### E-Mail-Versand
 
 Der E-Mail-Dialog bietet nach Prüfung des bearbeitbaren Entwurfs Direktversand über die zentrale SMTP-Konfiguration, Öffnen eines Entwurfs im lokalen Standard-Mailprogramm und Kopieren. Optional kann für den Direktversand die Konto-E-Mail oder zusätzliche Kontakt-E-Mail aus dem eigenen Profil als Reply-To gewählt werden. Der zentrale Absender bleibt unverändert. Bei bestätigter SMTP-Annahme wird auf Wunsch der Fachvermerk gesetzt; Teilannahme oder unklarer Versandstatus führen nicht automatisch zur Markierung oder Wiederholung. Beim lokalen Mailprogramm oder Kopieren ist nach tatsächlich erfolgtem Versand eine ausdrückliche Bestätigung erforderlich. Der lokale Client unterstützt Reply-To nicht zuverlässig per mailto; bei Bedarf dort einstellen.
+
+
+### Einrichtungsakte
+
+Die Einzelansicht zeigt die Stammdaten aus der Organisation, den Genehmigungsstand, die Erfassungsquote, offene Fachfristen und aktive TAKT-Aufgaben. Die Abschnittsnavigation führt zur Betriebserlaubnis, zum Handlungsbedarf, zur Jahresanpassung, zu den neun Testatkarten, den Auflagen und Schulungen. Symbole unterscheiden Facharten und Status; Text bleibt auch bei eingeschränkter Farbwahrnehmung sichtbar. Kontextinformationen erscheinen per Maus, Tastaturfokus oder Antippen des Fragezeichens. Dokumente, frühere Fassungen, Aufgaben und E-Mail-Entwürfe sind direkt erreichbar. Die fachliche Fristenlogik bleibt unverändert.
