@@ -14,6 +14,8 @@ Interner Facharbeitsplatz für Betriebserlaubnisse, Testate, Auflagen, Schulunge
 4. Über **E-Mail** die Vorlage für eine Anfrage oder Auflage öffnen, Empfänger, Betreff und Text anpassen und kopieren. Der optionale Vermerk entspricht dem Originalworkflow; es wird keine Fach-E-Mail automatisch gesendet.
 5. Dokumente im jeweiligen Fachdatensatz hochladen; sie liegen in der geschützten TAKT-Dokumentenablage. Frühere Fassungen bleiben erhalten.
 
+Auf der TAKT-Startseite steht zusätzlich eine ein- und ausblendbare Kita-Kachel mit überfälligen Nachweisen, Handlungsbedarf und Direktlinks bereit.
+
 ## Aufgaben und Vertretungen
 
 Die Registerkarte Aufgaben zeigt Status und Zuständigkeit; Filter für Einrichtung, eigene Aufgaben und Vertretung. Es existiert nur ein nativer Aufgabendatensatz. Personen mit aktiver Kita-Lese- oder Bearbeitungsberechtigung sind zuweisbar. Der Fachvorgang bleibt die Quelle; eine erledigte Aufgabe ersetzt nicht das fachliche Prüfen und Aktualisieren des Nachweises. Bearbeiter können Aufgaben zuweisen und planen; zugewiesene Leser können den Arbeitsstatus bearbeiten. Bestätigte, zeitlich aktive Vertretungen mit eigener Kita-Berechtigung dürfen vertretene Aufgaben bearbeiten und erhalten entsprechende Benachrichtigungen. Das Modul vergibt keine zusätzlichen Fachrechte an Vertretungen ohne eigene Modulberechtigung.

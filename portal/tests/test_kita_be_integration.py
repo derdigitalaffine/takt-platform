@@ -62,7 +62,7 @@ def test_native_assignment_permission_reminder_and_revocation(local_db):
         ts.get(db, other, task.id)
     assert not ts.may_work(proxy, task)
     from app.absence import today
-    db.add(Absence(user_id=reader.id, substitute_id=proxy.id, creator_id=reader.id, starts_on=today(), ends_on=today(), status="confirmed"))
+    db.add(Absence(user_id=reader.id, substitute_id=proxy.id, created_by=reader.id, starts_on=today(), ends_on=today(), status="confirmed"))
     db.flush()
     assert ts.may_work(proxy, task)
     ts.transition(db, proxy, task, "in_progress")
