@@ -26,7 +26,7 @@ def source_info(db, user, kind, source_id, *, required=False):
         if kind == 'dms' and 'dms' in enabled_modules():
             from . import dms
             row = db.get(DmsRecord, int(raw))
-            if row and not row.archived_at and dms.record_level(db, user, row):
+            if row and row.kind != "kita_be" and not row.archived_at and dms.record_level(db, user, row):
                 info.update(row=row, href=f'/dms/r/{row.id}')
         elif kind == 'anliegen' and 'anliegen' in enabled_modules():
             from . import anliegen

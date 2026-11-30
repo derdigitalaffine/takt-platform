@@ -15,9 +15,9 @@ from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy.exc import IntegrityError
 from .db import User, LOCAL_TZ
 from .main import app, check_csrf, current_user, get_db, redirect, render, flash, enabled_modules
-from .kita_be_models import KitaRecord, KitaDocument, KitaAudit
+from .kita_be_models import KitaRecord, KitaDocument, KitaAudit, KitaDmsLink
 from . import kita_be as be
-from . import kita_be_tasks as kt, tasks as ts
+from . import kita_be_tasks as kt, tasks as ts, kita_be_dms as kd
 from .task_models import Task, TaskCheck
 
 ROOT = "/kita-betriebserlaubnisse"
@@ -100,7 +100,9 @@ def kita_be_home(request: Request, kita: str = "", kind: str = "", level: str = 
         selected_tasks = [(t, l) for t, l in selected_tasks if t.assignee_id in proxy_ids]
     elif assignee.isdigit():
         selected_tasks = [(t, l) for t, l in selected_tasks if t.assignee_id == int(assignee)]
-    return page(request, user, mode="home", data=data, items=filtered, all_items=items, matrix=matrix, kita=kita, kind=kind, level=level, tab=tab, today=now(), latest=be.latest(data["schulungen"]), filter_kita=filter_kita, tasks_on=tasks_on, task_by_item=by_item, linked_tasks=selected_tasks, task_people=kt.people(db) if tasks_on else [], assignee=assignee, proxy_ids=proxy_ids, ts=ts)
+    dms_on = "dms" in enabled_modules()
+    pending_docs = db.scalar(select(KitaDocument.id).where(~KitaDocument.id.in_(select(KitaDmsLink.asset_id))).limit(1)) is not None
+    return page(request, user, dms_on=dms_on, dms_area=kd.area_id(db) if dms_on else None, pending_docs=pending_docs, mode="home", data=data, items=filtered, all_items=items, matrix=matrix, kita=kita, kind=kind, level=level, tab=tab, today=now(), latest=be.latest(data["schulungen"]), filter_kita=filter_kita, tasks_on=tasks_on, task_by_item=by_item, linked_tasks=selected_tasks, task_people=kt.people(db) if tasks_on else [], assignee=assignee, proxy_ids=proxy_ids, ts=ts)
 
 
 
@@ -142,7 +144,7 @@ async def kita_be_task_save(request: Request, collection: str, key: str, user: U
     return redirect(ROOT + "?tab=aufgaben&filter_kita=" + quote(task.source_id, safe=""))
 
 
-@app.post(ROOT + "/aufgabe/{task_id:int}/status", dependencies=[Depends(check_csrf)])
+@app.post(ROOT + "/aufgaben/{task_id:int}/status", dependencies=[Depends(check_csrf)])
 async def kita_be_task_status(request: Request, task_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     access(user)
     if "tasks" not in enabled_modules():
@@ -163,7 +165,7 @@ async def kita_be_task_status(request: Request, task_id: int, user: User = Depen
     return redirect(ROOT + "?tab=aufgaben")
 
 
-@app.post(ROOT + "/aufgabe/{task_id:int}/zuweisen", dependencies=[Depends(check_csrf)])
+@app.post(ROOT + "/aufgaben/{task_id:int}/zuweisen", dependencies=[Depends(check_csrf)])
 async def kita_be_task_assign(request: Request, task_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     access(user, edit=True)
     if "tasks" not in enabled_modules():
@@ -233,6 +235,7 @@ async def kita_be_save(request: Request, collection: str, key: str, user: User =
     real, row, d = target(db, collection, key, str(form.get("kita", "")))
     if str(row.version if row else 0) != form.get("version"):
         raise HTTPException(409, "Der Eintrag wurde inzwischen geändert.")
+    paths = []
     try:
         cleaned = be.clean(collection, form)
         if collection == "kitas" and cleaned.get("standortVon"):
@@ -250,21 +253,33 @@ async def kita_be_save(request: Request, collection: str, key: str, user: User =
                 if len(content) > MAX_FILE:
                     raise ValueError("Datei zu groß (maximal 20 MB).")
                 doc = KitaDocument(id=uuid.uuid4().hex, name=str(file.filename).replace("\\", "/").split("/")[-1][:255], media_type=media(content), content=content)
-                if collection == "testate" and d.get("assetId"):
+                if d.get("assetId"):
                     payload["historie"] = list(d.get("historie", [])) + [{k: d.get(k, "") for k in ("assetId", "assetName", "ausgestellt", "gueltigBis")}]
                 payload.update(assetId=doc.id, assetName=doc.name)
                 db.add(doc)
+                db.flush()
+                kd.store(db, user, doc, data_for(db), (payload["kita"], collection, key), paths)
         payload["geaendert"] = now().isoformat()
         encoded = json.dumps(payload, ensure_ascii=False, allow_nan=False)
-    except (ValueError, TypeError, OverflowError) as exc:
+    except (ValueError, TypeError, OverflowError, OSError) as exc:
         db.rollback()
-        raise HTTPException(422, str(exc)) from None
+        kd.cleanup(paths)
+        raise HTTPException(422, "Dokument konnte nicht abgelegt werden." if isinstance(exc, OSError) else str(exc)) from None
+    except Exception:
+        db.rollback()
+        kd.cleanup(paths)
+        raise
     if row:
         row.payload = encoded
     else:
         db.add(KitaRecord(collection=real, key=key, payload=encoded))
     audit(db, user, "save", collection + "/" + key)
-    commit(db)
+    try:
+        commit(db)
+    except Exception:
+        db.rollback()
+        kd.cleanup(paths)
+        raise
     flash(request, "Eintrag gespeichert.")
     kid = key if real == "kitas" else payload.get("kita")
     return redirect(ROOT + ("?kita=" + quote(kid) if kid else "?tab=" + ("kontakte" if real == "kontakte" else "start")))
@@ -288,7 +303,7 @@ async def kita_be_delete(request: Request, collection: str, key: str, user: User
         if doc:
             # Do not delete shared legacy assets.
             refs = [r for r in db.scalars(select(KitaRecord)) if r is not row and d["assetId"] in r.payload]
-            if not refs:
+            if not refs and not db.get(KitaDmsLink, doc.id):
                 db.delete(doc)
     audit(db, user, "delete", collection + "/" + key)
     commit(db)
@@ -303,8 +318,52 @@ def kita_be_document(key: str, user: User = Depends(current_user), db: Session =
         raise HTTPException(404)
     audit(db, user, "download", key)
     commit(db)
+    file = kd.destination(db, key)
+    if file:
+        if "dms" not in enabled_modules():
+            raise HTTPException(409, "Die Dokumentenablage ist deaktiviert.")
+        return private(redirect(f"/dms/r/{file.record_id}/files/{file.id}"))
+    if db.get(KitaDmsLink, key) or not doc.content:
+        raise HTTPException(404, "Verknüpfter Nachweis nicht verfügbar.")
     response = Response(doc.content, media_type=doc.media_type, headers={"Content-Disposition": "attachment; filename*=UTF-8''" + quote(doc.name, safe=""), "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox"})
     return private(response)
+
+
+@app.get(ROOT + "/akte/{key}")
+def kita_be_dms_record(key: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    access(user)
+    file = kd.destination(db, key)
+    if file and "dms" in enabled_modules():
+        return private(redirect(f"/dms/r/{file.record_id}"))
+    if db.get(KitaDmsLink, key):
+        raise HTTPException(409, "Die Dokumentenablage oder der Nachweis ist nicht verfügbar.")
+    return private(redirect(ROOT + "/dokument/" + quote(key, safe="")))
+
+
+@app.post(ROOT + "/dms-migration", dependencies=[Depends(check_csrf)])
+def kita_be_dms_migration(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    access(user, edit=True, admin=True)
+    paths = []
+    try:
+        from sqlalchemy import text
+        db.execute(text("UPDATE kita_be_documents SET name=name WHERE id=''"))
+        data = data_for(db)
+        refs = kd.refs(data)
+        documents = list(db.scalars(select(KitaDocument).where(~KitaDocument.id.in_(select(KitaDmsLink.asset_id)))))
+        for doc in documents:
+            kd.store(db, user, doc, data, refs.get(doc.id, ("", "", "")), paths)
+        audit(db, user, "dms_migration", str(len(documents)))
+        commit(db)
+    except (OSError, ValueError):
+        db.rollback()
+        kd.cleanup(paths)
+        raise HTTPException(422, "DMS-Migration fehlgeschlagen. Die Originaldaten bleiben erhalten.") from None
+    except Exception:
+        db.rollback()
+        kd.cleanup(paths)
+        raise
+    flash(request, f"{len(documents)} Bestandsnachweise in der TAKT-Ablage abgelegt.")
+    return redirect(ROOT + "?tab=dokumente")
 
 
 @app.get(ROOT + "/mail/{collection}/{key}")
@@ -363,7 +422,7 @@ async def kita_be_mark(request: Request, collection: str, key: str, user: User =
 @app.post(ROOT + "/import", dependencies=[Depends(check_csrf)])
 async def kita_be_import(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
     access(user, edit=True, admin=True)
-    if db.scalar(select(KitaRecord).limit(1)) or db.scalar(select(KitaDocument).limit(1)):
+    if db.scalar(select(KitaRecord).where(KitaRecord.collection != "config").limit(1)) or db.scalar(select(KitaDocument).limit(1)):
         raise HTTPException(409, "Import nur in eine leere Fachakte möglich.")
     form = await request.form()
     upload = form.get("archive")
@@ -372,7 +431,12 @@ async def kita_be_import(request: Request, user: User = Depends(current_user), d
     raw = await upload.read(MAX_IMPORT + 1)
     if len(raw) > MAX_IMPORT:
         raise HTTPException(413)
+    paths = []
     try:
+        from sqlalchemy import text
+        db.execute(text("UPDATE kita_be_records SET version=version WHERE collection=''"))
+        if db.scalar(select(KitaRecord).where(KitaRecord.collection != "config").limit(1)) or db.scalar(select(KitaDocument).limit(1)):
+            raise HTTPException(409, "Import nur in eine leere Fachakte möglich.")
         with zipfile.ZipFile(io.BytesIO(raw)) as z:
             infos = z.infolist()
             if len(infos) > 1000 or sum(i.file_size for i in infos) > MAX_IMPORT or len({i.filename for i in infos}) != len(infos):
@@ -415,13 +479,27 @@ async def kita_be_import(request: Request, user: User = Depends(current_user), d
                                 raise ValueError("Dokument zu groß.")
                             name = str(ref.get("assetName") or "Nachweis")[:255]
                             docs[asset] = KitaDocument(id=asset, name=name, media_type=media(content), content=content)
+                    # Existing settings are preserved; never import a hard-coded signature.
+                    if c == "config":
+                        d.pop("signatur", None)
+                        if db.get(KitaRecord, (c, key)):
+                            continue
                     db.add(KitaRecord(collection=c, key=key, payload=json.dumps(d, ensure_ascii=False, allow_nan=False)))
             db.add_all(docs.values())
+            db.flush()
+            refs = kd.refs(source)
+            for asset, doc in docs.items():
+                kd.store(db, user, doc, source, refs.get(asset, ("", "", "")), paths)
         audit(db, user, "import", "legacy_seed")
         commit(db)
-    except (zipfile.BadZipFile, KeyError, ValueError, TypeError, OverflowError, RuntimeError) as exc:
+    except (zipfile.BadZipFile, KeyError, ValueError, TypeError, OverflowError, RuntimeError, OSError) as exc:
         db.rollback()
-        raise HTTPException(422, "Import fehlgeschlagen: Archiv oder Fachdaten ungültig.") from None
+        kd.cleanup(paths)
+        raise HTTPException(422, "Import fehlgeschlagen: Archiv, Fachdaten oder DMS prüfen. Originaldaten bleiben erhalten.") from None
+    except Exception:
+        db.rollback()
+        kd.cleanup(paths)
+        raise
     flash(request, "Fachdaten und Dokumente importiert.")
     return redirect(ROOT)
 

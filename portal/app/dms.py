@@ -88,7 +88,8 @@ def target_area_id(db, resp: FormResponse) -> int:
     """Ablagebereich eines Antrags: Prozess → Formular → „Nicht einsortiert“."""
     process = resp.process_version.process if resp.process_version is not None else resp.form.process
     for aid in ((process.dms_area_id if process is not None else None), resp.form.dms_area_id):
-        if aid and db.get(DmsArea, aid) is not None:
+        area = db.get(DmsArea, aid) if aid else None
+        if area is not None and area.system_key != "kita_be":
             return aid
     return unsorted(db).id
 
@@ -104,7 +105,8 @@ def levels(db, user: User) -> dict[int, int]:
         if other is not None:
             for area_id in _own_levels(db, other):
                 result[area_id] = max(result.get(area_id, 0), READ)
-    return result
+    from .kita_be_dms import constrain_levels
+    return constrain_levels(db, user, result, areas(db))
 
 
 def _own_levels(db, user: User) -> dict[int, int]:
@@ -251,11 +253,13 @@ def sync(db, resp: FormResponse) -> DmsRecord | None:
     return record
 
 
-def _store(record: DmsRecord, name: str, data: bytes, kind: str, by: str, note: str = "", mime: str = "") -> DmsFile:
+def _store(record: DmsRecord, name: str, data: bytes, kind: str, by: str, note: str = "", mime: str = "", written_paths=None) -> DmsFile:
     target = files_dir(record.id)
     target.mkdir(parents=True, exist_ok=True)
     ext = re.sub(r"[^a-z0-9.]", "", ("." + name.rsplit(".", 1)[-1].lower()) if "." in name else "")[:11]
     stored = secrets.token_hex(10) + ext
+    if written_paths is not None:
+        written_paths.append(target / stored)
     (target / stored).write_bytes(data)
     f = DmsFile(name=name[:255], file=stored, size=len(data), kind=kind, uploaded_by=by[:255], note=note[:500],
                 mime=(mime or mimetypes.guess_type(name)[0] or "application/octet-stream")[:100],
@@ -337,8 +341,7 @@ FILTERS = ("q", "applicant", "ref", "area", "form", "status", "from", "to", "pla
 def search(db, user: User, f: dict, limit: int = 50, offset: int = 0, root_ids=None) -> tuple[list[DmsRecord], int]:
     lv = levels(db, user)
     q = select(DmsRecord).where(DmsRecord.archived_at.is_not(None) if f.get("state") == "archive" else DmsRecord.archived_at.is_(None))
-    if not user.is_admin:
-        q = q.where(DmsRecord.area_id.in_(list(lv) or [-1]))
+    q = q.where(DmsRecord.area_id.in_(list(lv) or [-1]))
     if f.get("area", "").isdigit():
         ids = [int(f['area'])] if f.get('scope') == 'folder' else subtree_ids(db, int(f['area']))
         q = q.where(DmsRecord.area_id.in_(ids))
@@ -384,7 +387,11 @@ def search(db, user: User, f: dict, limit: int = 50, offset: int = 0, root_ids=N
 
 
 def record_level(db, user: User, record: DmsRecord) -> int:
-    return levels(db, user).get(record.area_id, 0)
+    level = levels(db, user).get(record.area_id, 0)
+    if record.kind == "kita_be":
+        from .kita_be_tasks import visible
+        return READ if level and visible(db, user) else 0
+    return level
 
 
 def log(db, user: User | None, action: str, text: str) -> None:
@@ -395,6 +402,9 @@ def move_record(db, record: DmsRecord, area: DmsArea, user: User) -> bool:
     """Eintrag in einen anderen Bereich verschieben (bleibt danach dort, auch wenn der Prozess anders ablegt)."""
     if area.id == record.area_id:
         return False
+    if record.kind == "kita_be" or area.system_key == "kita_be":
+        from fastapi import HTTPException
+        raise HTTPException(403, "Kita-Fachnachweise werden ausschließlich im Fachmodul verwaltet.")
     old = record.area.name if record.area else "?"
     record.area_id, record.area_manual, record.updated_at = area.id, True, utcnow()
     db.flush()

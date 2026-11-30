@@ -39,3 +39,13 @@ class KitaTaskLink(Base):
     item_key: Mapped[str] = mapped_column(String(100))
     lead_kind: Mapped[str] = mapped_column(String(16))
     reminder_id: Mapped[int | None] = mapped_column(ForeignKey("task_reminders.id", ondelete="SET NULL"), nullable=True)
+
+
+class KitaDmsLink(Base):
+    """Stable asset ID mapped to the canonical DMS file. No duplicate file body."""
+    __tablename__ = "kita_be_dms_links"
+    asset_id: Mapped[str] = mapped_column(ForeignKey("kita_be_documents.id", ondelete="RESTRICT"), primary_key=True)
+    file_id: Mapped[int] = mapped_column(ForeignKey("dms_files.id", ondelete="RESTRICT"), unique=True)
+    kita_id: Mapped[str] = mapped_column(String(100), default="")
+    collection: Mapped[str] = mapped_column(String(24), default="")
+    item_key: Mapped[str] = mapped_column(String(100), default="")

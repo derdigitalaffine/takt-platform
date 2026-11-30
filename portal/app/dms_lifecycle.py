@@ -49,6 +49,8 @@ def references(db, files):
 
 def protection(db, record):
     reasons = references(db, record.files)
+    if record.kind == "kita_be":
+        reasons.append("Verknüpfter Kita-Fachnachweis; Fassungen bleiben erhalten.")
     if record.retention_until and record.retention_until > utcnow():
         reasons.append('Aufbewahrungsfrist läuft noch')
     if record.response and record.response.status not in {'done', 'approved', 'rejected', 'withdrawn'}:
