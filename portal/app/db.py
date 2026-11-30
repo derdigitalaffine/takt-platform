@@ -3289,6 +3289,8 @@ def init_db() -> None:
         # moves and edits never get reset by migrations or app restarts.
         from .organization_groups import ensure_all as ensure_organization_groups
         ensure_organization_groups(db)
+        from .kita_be_org import import_unlinked as import_kita_organizations
+        import_kita_organizations(db)
         from .anliegen import seed as seed_anliegen
         seed_anliegen(db)
         seed_map_layers(db)

@@ -15,7 +15,8 @@ from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy.exc import IntegrityError
 from .db import User, LOCAL_TZ
 from .main import app, check_csrf, current_user, get_db, redirect, render, flash, enabled_modules
-from .kita_be_models import KitaRecord, KitaDocument, KitaAudit, KitaDmsLink
+from .kita_be_models import KitaRecord, KitaDocument, KitaAudit, KitaDmsLink, KitaOrgLink
+from . import kita_be_org as ko
 from . import kita_be as be
 from . import kita_be_tasks as kt, tasks as ts, kita_be_dms as kd
 from .task_models import Task, TaskCheck
@@ -45,12 +46,12 @@ def private(response):
     return response
 
 
-def data_for(db):
+def data_for(db, user=None):
     result = {c: {} for c in be.COLLECTIONS}
     for r in db.scalars(select(KitaRecord)):
         if r.collection in result:
             result[r.collection][r.key] = json.loads(r.payload)
-    return result
+    return ko.apply_master_data(db, result, user)
 
 
 def audit(db, user, action, target):
@@ -82,7 +83,7 @@ def page(request, user, **kwargs):
 @app.get(ROOT)
 def kita_be_home(request: Request, kita: str = "", kind: str = "", level: str = "", tab: str = "start", filter_kita: str = "", assignee: str = "", user: User = Depends(current_user), db: Session = Depends(get_db)):
     access(user)
-    data = data_for(db)
+    data = data_for(db, user)
     items, matrix = be.dashboard(data, now())
     filtered = [i for i in items if (not (filter_kita or kita) or i["kita"] == (filter_kita or kita)) and (not kind or i["kind"] == kind) and (not level or i["color"] == level)]
     if kita and kita not in data["kitas"]:
@@ -230,7 +231,10 @@ def kita_be_edit(request: Request, collection: str, key: str, kita: str = "", ty
             raise HTTPException(404)
         key = uuid.uuid4().hex
     _, row, d = target(db, collection, key, kita, typ, year)
-    return page(request, user, mode="edit", collection=collection, key=key, d=d, version=row.version if row else 0, data=data_for(db), today=now(), dms_on="dms" in enabled_modules())
+    data = data_for(db, user)
+    if collection == "kitas":
+        d = data["kitas"].get(key, d)
+    return page(request, user, mode="edit", collection=collection, key=key, d=d, version=row.version if row else 0, data=data, org_choices=ko.choices(db,user) if collection=="kitas" and not row else [], today=now(), dms_on="dms" in enabled_modules())
 
 
 @app.post(ROOT + "/edit/{collection}/{key}", dependencies=[Depends(check_csrf)])
@@ -242,10 +246,19 @@ async def kita_be_save(request: Request, collection: str, key: str, user: User =
         raise HTTPException(409, "Der Eintrag wurde inzwischen geändert.")
     paths = []
     try:
-        cleaned = be.clean(collection, form)
-        if collection == "kitas" and cleaned.get("standortVon"):
-            if cleaned["standortVon"] == key or not db.get(KitaRecord, ("kitas", cleaned["standortVon"])):
-                raise ValueError("Ungültiger Hauptstandort")
+        node = None
+        if collection == "kitas":
+            if row:
+                master = data_for(db,user)["kitas"][key]
+                if not master.get("org_id"):
+                    raise HTTPException(409,"Die Einrichtung muss zuerst mit der Organisation verknüpft werden.")
+                # Master data are edited only in the organization workspace.
+                cleaned = be.clean(collection, {**dict(form), **{f: master.get(f,"") for f in ko.MASTER_FIELDS}})
+            else:
+                node = ko.select_node(db,user,form.get("org_id"))
+                cleaned = be.clean(collection, {**dict(form), "name":node.name, "strasse":node.street or "", "ort":" ".join(x for x in (node.zip,node.city) if x), "standortVon":""})
+        else:
+            cleaned = be.clean(collection, form)
         if collection == "anpassung":
             payload = json.loads(row.payload)
             history = dict(payload.get("anpassungen") or {})
@@ -292,6 +305,9 @@ async def kita_be_save(request: Request, collection: str, key: str, user: User =
         db.add(KitaRecord(collection=real, key=key, payload=encoded))
     audit(db, user, "save", collection + "/" + key)
     try:
+        if collection == "kitas" and node is not None:
+            db.flush()
+            db.add(KitaOrgLink(kita_key=key, org_id=node.id))
         commit(db)
     except Exception:
         db.rollback()
@@ -507,6 +523,7 @@ async def kita_be_import(request: Request, user: User = Depends(current_user), d
             refs = kd.refs(source)
             for asset, doc in docs.items():
                 kd.store(db, user, doc, source, refs.get(asset, ("", "", "")), paths)
+        ko.import_unlinked(db, user)
         audit(db, user, "import", "legacy_seed")
         commit(db)
     except (zipfile.BadZipFile, KeyError, ValueError, TypeError, OverflowError, RuntimeError, OSError) as exc:

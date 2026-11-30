@@ -139,6 +139,8 @@ def _kita_be(db, user):
     for record in db.scalars(select(KitaRecord)):
         if record.collection in data:
             data[record.collection][record.key] = json.loads(record.payload)
+    from .kita_be_org import apply_master_data
+    apply_master_data(db, data, user)
     items, _ = be.dashboard(data, to_local(utcnow()).date())
     return {"count": len(data["kitas"]), "overdue": sum(i["color"] == "danger" for i in items),
             "open": len(items), "items": [dict(i, facility=data["kitas"].get(i["kita"], {}).get("name", ""), date_label=be.fmt(i["due"])) for i in items[:4]]}

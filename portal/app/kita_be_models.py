@@ -1,5 +1,5 @@
 """Isolated specialist data; never part of general portal search or AI indexing."""
-from sqlalchemy import DateTime, ForeignKey, Integer, LargeBinary, String, Text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Integer, LargeBinary, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 from .db import Base, utcnow
 from datetime import datetime
@@ -49,3 +49,15 @@ class KitaDmsLink(Base):
     kita_id: Mapped[str] = mapped_column(String(100), default="")
     collection: Mapped[str] = mapped_column(String(24), default="")
     item_key: Mapped[str] = mapped_column(String(100), default="")
+
+
+class KitaOrgLink(Base):
+    """Stable specialist identity; organization supplies the current master data."""
+    __tablename__ = "kita_be_org_links"
+    kita_key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    collection: Mapped[str] = mapped_column(String(24), default="kitas")
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="RESTRICT"), unique=True, nullable=False)
+    __table_args__ = (
+        ForeignKeyConstraint(["collection", "kita_key"], ["kita_be_records.collection", "kita_be_records.key"], ondelete="RESTRICT"),
+        CheckConstraint("collection = 'kitas'"),
+    )
