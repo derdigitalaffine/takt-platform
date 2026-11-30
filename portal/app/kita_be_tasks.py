@@ -150,4 +150,6 @@ def create(db, user, data, kind, key, now, values):
         db.add(KitaTaskLink(task_id=row.id, collection=kind, item_key=key, lead_kind=lead))
         db.flush()
         sync_reminder(db, row)
+        from .kita_be_journal import record
+        record(db,user,"task_create",kind,key,kid,f"Aufgabe #{row.id} · {row.responsible_name}")
     return row, True

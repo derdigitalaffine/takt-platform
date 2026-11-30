@@ -475,7 +475,10 @@ def kita_be_dms_migration(request: Request, user: User = Depends(current_user), 
 
 @app.get(ROOT + "/mail/{collection}/{key}")
 def kita_be_mail(request: Request, collection: str, key: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    return mail_page(request,user,db,collection,key)
+    response=mail_page(request,user,db,collection,key)
+    kj.record(db,user,"mail_draft",collection,key)
+    commit(db)
+    return response
 
 
 def mail_page(request,user,db,collection,key,values=None,error="",attempted=False):
@@ -723,6 +726,8 @@ async def kita_upload_link(request:Request,collection:str,key:str,user:User=Depe
         if not 1<=days<=30:raise ValueError("Gültigkeit: 1 bis 30 Tage.")
     except ValueError as exc:
         return mail_page(request,user,db,collection,key,form,str(exc))
+    if ROOT+"/upload/" in body:
+        return mail_page(request,user,db,collection,key,form,"Im Entwurf befindet sich bereits ein Uploadlink. Bestehende Freigaben können im Prüfeingang widerrufen werden.")
     link,raw=ku.issue(db,user,d["kita"],collection,key,recipient,days)
     commit(db)
     url=settings.portal_base_url.rstrip("/")+ROOT+"/upload/"+raw

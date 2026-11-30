@@ -173,7 +173,10 @@ def migrate_pending(db, user=None):
             if doc is None or db.get(KitaDmsLink,key):
                 db.rollback()
                 continue
-            store(db,user,doc,data,references.get(key, ("","","")),paths)
+            ref=references.get(key, ("","",""))
+            store(db,user,doc,data,ref,paths)
+            from .kita_be_journal import record
+            record(db,user,"dms_migration",ref[1],ref[2],ref[0],doc.name)
             db.commit()
             moved += 1
         except Exception:

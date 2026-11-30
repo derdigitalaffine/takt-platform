@@ -309,6 +309,9 @@ async def dms_kita_sort(request: Request, record_id: int, user: User=Depends(cur
         record.ref_no = ref
         record.text = (record.text+" "+ref.lower())[:200000]
         record.updated_at = utcnow()
+    link=record_link(db,record)
+    from .kita_be_journal import record as journal_record
+    journal_record(db,user,"dms_sort",link.collection,link.item_key,link.kita_id,target.name+" · "+ref)
     db.commit()
     flash(request,"Fachnachweis einsortiert.")
     return redirect(f"/dms/r/{record.id}")
