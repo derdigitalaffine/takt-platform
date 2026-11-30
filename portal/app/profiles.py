@@ -18,6 +18,18 @@ GROUPS = [
 FIELDS = {f[0]: f for _, fields in GROUPS for f in fields}
 
 
+def email_signature(user):
+    """Private, user-controlled plain-text signature, not a form-prefill field."""
+    return decrypt(getattr(user, "email_signature_enc", None)) or ""
+
+
+def store_email_signature(value):
+    value = str(value or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if len(value) > 4000 or any(ord(c) < 32 and c not in "\n\t" for c in value):
+        raise ValueError("Die Signatur darf höchstens 4000 Zeichen enthalten.")
+    return encrypt(value) if value else None
+
+
 def read(user):
     try:
         value = json.loads(decrypt(getattr(user, 'profile_data_enc', None)) or '{}')

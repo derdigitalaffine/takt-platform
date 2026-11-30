@@ -1,0 +1,12 @@
+.kita-workspace { --kita-radius: var(--mantine-radius-md, .75rem); }
+.kita-workspace .card { border-radius: var(--kita-radius); overflow: hidden; }
+.kita-workspace .card-body { padding: clamp(1rem, 2vw, 1.5rem); }
+.kita-workspace .table { margin-bottom: 0; }
+.kita-workspace .table th { font-size: .79rem; white-space: nowrap; font-weight: 650; color: var(--bs-secondary-color); }
+.kita-workspace .table td { vertical-align: middle; }
+.kita-workspace .table td .btn { margin: .15rem 0; }
+.kita-workspace nav { padding: .5rem; border: 1px solid var(--bs-border-color); border-radius: var(--kita-radius); background: var(--bs-tertiary-bg); }
+.kita-workspace .badge { font-weight: 600; white-space: normal; text-align: left; }
+.kita-workspace .form-control, .kita-workspace .form-select { min-height: 2.5rem; }
+.kita-workspace textarea { resize: vertical; }
+@media (max-width: 575px) { .kita-workspace nav > a { flex: 1 1 43%; font-size: .85rem; } .kita-workspace .card-body { padding: .85rem; } }

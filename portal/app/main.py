@@ -1924,6 +1924,7 @@ def _profile_page(request, user, db, details=None, profile_error=""):
                   signage_room_choices=signage_room_choices,
                   allow_user_keys=cfg.get("allow_user_keys") == "1",
                   own_key_mask=mask_secret(decrypt(user.sm_api_key_enc)),
+                  email_signature=profiles.email_signature(user),
                   profile_groups=profiles.GROUPS,
                   details=profiles.read(user) if details is None else details,
                   profile_error=profile_error)
@@ -1932,6 +1933,20 @@ def _profile_page(request, user, db, details=None, profile_error=""):
 @app.get("/profile")
 def profile(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
     return _profile_page(request, user, db)
+
+
+@app.post("/profile/email-signature", dependencies=[Depends(check_csrf)])
+async def profile_email_signature(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    from . import profiles
+    form = await request.form()
+    try:
+        user.email_signature_enc = profiles.store_email_signature(form.get("signature"))
+    except ValueError as exc:
+        flash(request, str(exc), "error")
+        return redirect("/profile#email-signature")
+    db.commit()
+    flash(request, "E-Mail-Signatur gespeichert.")
+    return redirect("/profile#email-signature")
 
 
 @app.post("/profile/details", dependencies=[Depends(check_csrf)])

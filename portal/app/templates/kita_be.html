@@ -4,12 +4,14 @@
 {% macro badge(s) %}<span class="badge text-bg-{{ s.color }}">{{ s.label }}</span>{% endmacro %}
 {% macro linkedit(c,key,kid='') %}{% if can_edit %}<a class="btn btn-sm btn-outline-primary" href="{{ root }}/edit/{{ c }}/{{ key }}{% if kid %}?kita={{ kid|urlencode }}{% endif %}">Bearbeiten</a>{% endif %}{% endmacro %}
 {% macro document(d) %}{% if d.assetId %}<a class="btn btn-sm btn-outline-secondary" href="{{ root }}/dokument/{{ d.assetId }}">Dokument: {{ d.assetName or 'Nachweis' }}</a>{% endif %}{% endmacro %}
-{% block content %}
+{% block head %}<link rel="stylesheet" href="/static/kita-be.css">{% endblock %}
+{% block scripts %}<script src="/static/kita-be.js" defer></script>{% endblock %}
+{% block content %}<div class="kita-workspace">
 {{ m.page_head('Kita-Betriebserlaubnisse', 'Fachverwaltung · Testate, Betriebserlaubnisse, Auflagen und Schulungsnachweise') }}
 <nav class="d-flex flex-wrap gap-2 mb-4" aria-label="Kita-Fachnavigation">
 <a class="btn btn-outline-primary" href="{{ root }}">Handlungsbedarf</a><a class="btn btn-outline-primary" href="{{ root }}?tab=schulungen">Schulungen</a><a class="btn btn-outline-primary" href="{{ root }}?tab=dokumente">Dokumente</a><a class="btn btn-outline-primary" href="{{ root }}?tab=kontakte">Ansprechpartner</a>
 {% if user.is_admin %}<a class="btn btn-outline-secondary" href="{{ root }}/edit/config/settings">Einstellungen</a><a class="btn btn-outline-secondary" href="{{ root }}/audit">Protokoll</a>{% endif %}
-</nav>
+<a class="btn btn-outline-secondary" href="/profile#email-signature"><i class="fa-solid fa-signature me-1"></i>Signatur</a></nav>
 {% if mode == 'edit' %}
 <div class="card"><div class="card-body">
 <h2 class="h5">{{ {'kitas':'Einrichtung','testate':'Testat','auflagen':'Auflage','schulungen':'Schulungsnachweis','kontakte':'Ansprechpartner','config':'Einstellungen','anpassung':'Anpassung zum 31.05.'}[collection] }} bearbeiten</h2>
@@ -33,10 +35,19 @@
 {% if version and collection in ['kontakte','auflagen','schulungen'] %}<form method="post" action="{{ root }}/delete/{{ collection }}/{{ key }}" class="mt-4"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ version }}"><button class="btn btn-outline-danger" data-confirm="Eintrag endgültig löschen?">Eintrag löschen</button></form>{% endif %}
 </div></div>
 {% elif mode == 'mail' %}
-<div class="card"><div class="card-body"><h2 class="h5">E-Mail-Vorlage</h2><p>Es wird keine E-Mail versendet. Text prüfen, bearbeiten und manuell übernehmen.</p>
-<label class="form-label" for="mail-to">An</label><input class="form-control mb-3" id="mail-to" value="{{ mail.to }}"><label class="form-label" for="mail-subject">Betreff</label><input class="form-control mb-3" id="mail-subject" value="{{ mail.subject }}"><label class="form-label" for="mail-body">Text</label><textarea class="form-control mb-3" id="mail-body" rows="14">{{ mail.body }}</textarea>
-<button type="button" class="btn btn-outline-primary" data-copy-text="{{ 'An: ' ~ mail.to ~ '\nBetreff: ' ~ mail.subject ~ '\n\n' ~ mail.body }}">Originalvorlage kopieren</button>
-{% if can_edit and collection == 'testate' %}<form class="mt-3" method="post" action="{{ root }}/mail/testate/{{ key }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn btn-primary" type="submit">Anfrage / Neuantrag vermerken</button></form>{% endif %}</div></div>
+<div class="card"><div class="card-body"><div class="d-flex flex-wrap justify-content-between align-items-center gap-2"><h2 class="h5 mb-0">E-Mail vorbereiten</h2><a href="/profile#email-signature" class="btn btn-sm btn-outline-secondary"><i class="fa-solid fa-signature me-1"></i>Meine Signatur</a></div>
+<p class="text-secondary mt-2">Empfänger, Betreff und Text vor dem Kopieren bearbeiten. Es wird keine E-Mail automatisch verschickt.</p>
+{% if not signature_present %}<p class="alert alert-info py-2">Noch keine persönliche Signatur eingerichtet. <a href="/profile#email-signature">Im Benutzerprofil ergänzen</a>.</p>{% endif %}
+{% if mail.missing_contact %}<p class="alert alert-warning py-2">Für diese Stelle fehlt ein Ansprechpartner. <a href="{{ root }}?tab=kontakte">Ansprechpartner pflegen</a>.</p>{% endif %}
+<form id="kita-mail-form" method="post" action="{{ root }}/mail/{{ collection }}/{{ key }}" data-editable="{{ '1' if can_edit else '0' }}">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ version }}">
+<label class="form-label" for="mail-to">An</label><input class="form-control mb-3" id="mail-to" name="recipient" maxlength="2000" value="{{ mail.to }}">
+<label class="form-label" for="mail-subject">Betreff</label><input class="form-control mb-3" id="mail-subject" value="{{ mail.subject }}">
+<label class="form-label" for="mail-body">Text</label><textarea class="form-control mb-3" id="mail-body" rows="17">{{ mail.body }}</textarea>
+{% if can_edit and collection == 'testate' %}<div class="form-check mb-3"><input type="checkbox" class="form-check-input" id="mail-mark" name="mark" value="1" {% if mail.mark %}checked{% endif %}><label for="mail-mark" class="form-check-label">{{ 'Als Erneuerung beantragt vermerken' if mail.settled else 'Testat danach auf Angefragt setzen' }}</label></div>{% elif can_edit and collection == 'auflagen' %}<p class="small text-secondary">Beim Kopieren wird der geänderte Empfänger gespeichert und „Informiert am“ vermerkt.</p>{% endif %}
+<div class="d-flex flex-wrap gap-2"><button type="button" class="btn btn-primary" id="kita-mail-copy"><i class="fa-regular fa-copy me-1"></i>Text kopieren</button>{% if can_edit %}<button type="submit" class="btn btn-outline-secondary">Nur Vermerk speichern</button>{% endif %}</div>
+<p id="kita-mail-result" role="status" class="small mt-2"></p>
+</form></div></div>
 {% elif mode == 'audit' %}
 <div class="card"><div class="table-responsive"><table class="table"><thead><tr><th>Zeit</th><th>Benutzer-ID</th><th>Aktion</th><th>Datensatz</th></tr></thead><tbody>{% for r in rows %}<tr><td>{{ r.at|local('%d.%m.%Y %H:%M') }}</td><td>{{ r.actor_id }}</td><td>{{ r.action }}</td><td>{{ r.target }}</td></tr>{% endfor %}</tbody></table></div></div>
 {% elif tab == 'kontakte' %}
@@ -61,4 +72,5 @@
 <div class="table-responsive"><table class="table align-middle"><thead><tr><th>Einrichtung</th><th>Aufgabe</th><th>Status</th><th>Frist</th><th></th></tr></thead><tbody>{% for i in items %}<tr><td><a href="{{ root }}?kita={{ i.kita }}">{{ data.kitas[i.kita].name }}</a></td><td>{{ i.title }}</td><td>{{ badge(i) }}</td><td>{{ be.fmt(i.due) }}</td><td>{{ linkedit(i.kind,i.key) }}{% if i.kind in ['testate','auflagen'] %} <a class="btn btn-sm btn-outline-secondary" href="{{ root }}/mail/{{ i.kind }}/{{ i.key }}">E-Mail</a>{% endif %}</td></tr>{% else %}<tr><td colspan="5">Kein Handlungsbedarf im gewählten Filter.</td></tr>{% endfor %}</tbody></table></div></div></div>
 <div class="card"><div class="card-body"><div class="d-flex flex-wrap justify-content-between gap-2"><h2 class="h5">Einrichtungen im Überblick</h2>{% if can_edit %}<a class="btn btn-primary" href="{{ root }}/edit/kitas/neu">Einrichtung hinzufügen</a>{% endif %}</div><div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Einrichtung</th><th>Gesamtstatus</th><th>Träger / JA / LJA</th>{% for typ,label in be.TESTATE.items() %}<th>{{ label }}</th>{% endfor %}</tr></thead><tbody>{% for kid,k in data.kitas.items() %}<tr><td><a href="{{ root }}?kita={{ kid }}">{{ k.name }}</a></td><td>{{ k.gesamtstatus }}</td><td>{{ k.tr }} / {{ k.ja }} / {{ k.lja }}</td>{% for typ,label in be.TESTATE.items() %}{% set d=data.testate.get(kid ~ '__' ~ typ,{}) %}<td><a href="{{ root }}/mail/testate/{{ kid }}__{{ typ }}">{{ badge(matrix[kid][typ]) }}</a><div class="small">{{ be.fmt(d.ausgestellt) }} / {{ be.fmt(d.gueltigBis) }}</div></td>{% endfor %}</tr>{% endfor %}</tbody></table></div></div></div>
 {% endif %}
+</div>
 {% endblock %}

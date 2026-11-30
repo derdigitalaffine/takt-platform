@@ -212,36 +212,55 @@ def kita_be_document(key: str, user: User = Depends(current_user), db: Session =
 
 @app.get(ROOT + "/mail/{collection}/{key}")
 def kita_be_mail(request: Request, collection: str, key: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    from .profiles import email_signature
     access(user)
     data = data_for(db)
+    signature = email_signature(user)
     if collection == "testate":
         parts = key.split("__")
         if len(parts) != 2 or parts[0] not in data["kitas"] or parts[1] not in be.TESTATE:
             raise HTTPException(404)
-        mail = be.mail_text(data, *parts)
+        mail = be.mail_text(data, *parts, signature=signature)
     elif collection == "auflagen" and key in data["auflagen"]:
-        d = data["auflagen"][key]
-        mail = {"to": d.get("beteiligte", ""), "subject": "Erinnerung an offene Auflage", "body": "Hallo,\n\nder folgende Punkt ist noch offen: " + d.get("text", "") + "\nBitte melde dich, wenn er erledigt ist.\n\n" + str(data["config"].get("settings", {}).get("signatur", ""))}
+        mail = be.auflage_mail(data, key, signature)
     else:
         raise HTTPException(404)
-    return page(request, user, mode="mail", mail=mail, collection=collection, key=key)
+    row = db.get(KitaRecord, (collection, key))
+    return page(request, user, mode="mail", mail=mail, collection=collection, key=key, version=row.version if row else 0, signature_present=bool(signature))
 
 
-@app.post(ROOT + "/mail/testate/{key}", dependencies=[Depends(check_csrf)])
-def kita_be_mark(key: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+@app.post(ROOT + "/mail/{collection}/{key}", dependencies=[Depends(check_csrf)])
+async def kita_be_mark(request: Request, collection: str, key: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
     access(user, edit=True)
-    _, row, d = target(db, "testate", key)
-    if d.get("status") == "Liegt vor":
-        d["neuBeantragt"] = now().isoformat()
+    if collection not in ("testate", "auflagen"):
+        raise HTTPException(404)
+    form = await request.form()
+    _, row, d = target(db, collection, key)
+    if collection == "auflagen" and not row:
+        raise HTTPException(404)
+    if str(row.version if row else 0) != form.get("version"):
+        raise HTTPException(409, "Der Fachdatensatz wurde inzwischen geändert.")
+    if collection == "auflagen":
+        recipient = str(form.get("recipient", "")).strip()
+        if len(recipient) > 2000 or any(ord(c) < 32 for c in recipient):
+            raise HTTPException(422, "Ungültige Empfängerangabe.")
+        d.update(beteiligte=recipient, informiert=now().isoformat())
+    elif form.get("mark") == "1":
+        if d.get("status") == "Liegt vor":
+            d["neuBeantragt"] = now().isoformat()
+        else:
+            d.update(status="Angefragt", anfrageAm=now().isoformat())
     else:
-        d.update(status="Angefragt", anfrageAm=now().isoformat())
+        return redirect(ROOT + "?kita=" + quote(d["kita"]))
+    d["geaendert"] = now().isoformat()
     if row:
         row.payload = json.dumps(d, ensure_ascii=False)
     else:
-        db.add(KitaRecord(collection="testate", key=key, payload=json.dumps(d, ensure_ascii=False)))
-    audit(db, user, "mark_requested", key)
+        db.add(KitaRecord(collection=collection, key=key, payload=json.dumps(d, ensure_ascii=False)))
+    audit(db, user, "mail_vermerk", collection + "/" + key)
     commit(db)
-    return redirect(ROOT)
+    flash(request, "E-Mail-Vorbereitung vermerkt. Es wurde keine E-Mail versendet.")
+    return redirect(ROOT + "?kita=" + quote(d["kita"]))
 
 
 @app.post(ROOT + "/import", dependencies=[Depends(check_csrf)])
