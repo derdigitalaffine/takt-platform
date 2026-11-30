@@ -55,7 +55,7 @@
   tip.setAttribute("role","tooltip");
   tip.hidden=true;
   document.body.append(tip);
-  const selector="[data-kita-tip], a[title], button[title]";
+  const selector="[data-kita-tip], [data-kita-tip-text], a[title], button[title]";
   let current=null, previousDescription=null;
   function hide() {
     if(current) {
