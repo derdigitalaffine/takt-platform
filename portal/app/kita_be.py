@@ -130,11 +130,18 @@ def warnings(a):
     return result
 
 
+def adjustment(k, year):
+    saved = (k.get("anpassungen") or {}).get(str(year))
+    if saved is not None:
+        return saved
+    legacy = k.get("anpassung") or {}
+    return legacy if legacy.get("jahr") == year else {}
+
+
 def adjustments(k, now, lead):
     y = next_year(now)
     for year in (y - 1, y):
-        a = k.get("anpassung") or {}
-        actual = a if a.get("jahr") == year else {}
+        actual = adjustment(k, year)
         st = actual.get("status", "Offen")
         due = date(year, 5, 31)
         if st == "Erledigt":
@@ -167,7 +174,7 @@ def dashboard(data, now):
         if d.get("beGueltigBis"):
             add(k, "kitas", k, "Betriebserlaubnis", testat({"status": "Liegt vor", "gueltigBis": d["beGueltigBis"], "neuBeantragt": d.get("beNeuBeantragt")}, now, tl))
         for s in adjustments(d, now, tl):
-            add(k, "anpassung", k, "Anpassung zum 31.05.", s)
+            add(k, "anpassung", k, f"Anpassung zum 31.05.{s['due'].year}", s)
     for key, d in latest(data["schulungen"]).items():
         add(d["kita"], "schulungen", key, d.get("bezeichnung") or SCHULUNGEN.get(d.get("typ"), ("Schulung", 0))[0], schulung(d, now, sl))
     for key, d in data["auflagen"].items():
@@ -183,11 +190,11 @@ def field(key, label, kind="text", options=()):
 F = field
 FIELDS = {
     "kitas": [F("name", "Einrichtung"), F("strasse", "Straße"), F("ort", "PLZ und Ort"), F("nr", "Einrichtungsnummer"), F("traeger", "Träger"), F("aktenzeichen", "Aktenzeichen"), F("standortVon", "Übergeordneter Standort", "kita"), F("gesamtstatus", "Gesamtstatus", "select", GS), F("tr", "Träger-Ampel", "select", AMPEL), F("ja", "Jugendamt", "select", AMPEL), F("lja", "Landesjugendamt", "select", AMPEL), F("beGueltigAb", "Betriebserlaubnis ab", "date"), F("beGueltigBis", "Betriebserlaubnis bis", "date"), F("beNeuBeantragt", "Neuer Antrag am", "date"), F("antragZiel", "Antrag geplant am", "date"), F("fertigstellung", "Gebäude fertig bis", "date"), F("bemerkung", "Bemerkung", "textarea")],
-    "testate": [F("status", "Status", "select", STATUS), F("ausgestellt", "Ausgestellt am", "date"), F("gueltigBis", "Gültig bis", "date"), F("nachreichenBis", "Nachreichfrist", "date"), F("neuBeantragt", "Neuer Antrag am", "date"), F("anfrageAm", "Angefragt am", "date"), F("elternausschuss", "Elternausschuss"), F("bemerkung", "Bemerkung", "textarea")],
+    "testate": [F("status", "Status", "select", STATUS), F("ausgestellt", "Ausgestellt am", "date"), F("gueltigBis", "Gültig bis", "date"), F("nachreichenBis", "Nachreichfrist", "date"), F("neuBeantragt", "Neuer Antrag am", "date"), F("anfrageAm", "Angefragt am", "date"), F("elternausschuss", "Elternausschuss beteiligt", "select", ["Ja", "Nein"]), F("bemerkung", "Bemerkung", "textarea")],
     "auflagen": [F("stelle", "Stelle", "select", STELLEN), F("testat", "Testat", "select", TESTATE), F("text", "Auflage", "textarea"), F("status", "Status", "select", AUFLAGEN), F("frist", "Frist", "date"), F("verantwortlich", "Zuständig"), F("beteiligte", "Beteiligte (E-Mail)"), F("bemerkung", "Bemerkung", "textarea")],
     "schulungen": [F("typ", "Schulung", "select", {k: v[0] for k, v in SCHULUNGEN.items()}), F("bezeichnung", "Eigene Bezeichnung"), F("person", "Person / Einrichtung"), F("zuletzt", "Zuletzt absolviert", "date"), F("intervall", "Intervall (Monate, 0 = keine feste Frist)", "number"), F("bemerkung", "Bemerkung", "textarea")],
     "kontakte": [F("name", "Name"), F("stelle", "Stelle"), F("email", "E-Mail"), F("tel", "Telefon"), F("bemerkung", "Bemerkung", "textarea")],
-    "config": [F("vorlaufTestate", "Vorlauf Testate (Monate)", "number"), F("vorlaufSchulungen", "Vorlauf Schulungen (Monate)", "number"), F("signatur", "E-Mail-Signatur", "textarea")],
+    "config": [F("vorlaufTestate", "Vorlauf Testate (Monate)", "number"), F("vorlaufSchulungen", "Vorlauf Schulungen (Monate)", "number")],
     "anpassung": [F("status", "Stand", "select", ["Offen", "In Vorbereitung", "Beantragt", "Erledigt"]), F("plaetze", "Genehmigte Plätze", "decimal"), F("kinder", "Voraussichtliche Kinder", "decimal"), F("personalSoll", "Personal Soll", "decimal"), F("personalIst", "Personal Ist", "decimal"), F("beantragtAm", "Beantragt am", "date"), F("bemerkung", "Bemerkung", "textarea")],
 }
 
@@ -222,20 +229,61 @@ def clean(collection, raw):
     return result
 
 
-def mail_text(data, kid, typ):
+def mail_text(data, kid, typ, signature=""):
+    """Wording and contact selection from the supplied original mailTestat."""
     k = data["kitas"][kid]
-    cfg = data["config"].get("settings", {})
     label = TESTATE[typ]
-    target = day(k.get("antragZiel"))
-    new = target and not k.get("beGueltigBis")
+    prefixes = {"bauaufsicht": "Bauaufsicht", "brandschutz": "Brandschutz (", "lebensmittel": "Lebensmittel", "unfallkasse": "Unfallkasse", "gesundheitsamt": "Gesundheitsamt"}
+    contacts = [c for c in data["kontakte"].values() if typ in prefixes and str(c.get("stelle", "")).startswith(prefixes[typ])]
     internal = typ in {"schutzkonzept", "konzeption", "massnahmenplan", "bauzeichnung"}
-    recipients = [c.get("email", "") for c in data["kontakte"].values() if not internal and str(c.get("stelle", "")).startswith(label)]
-    greeting = "Hallo," if internal else "Sehr geehrte Damen und Herren,"
+    names = []
+    for c in contacts:
+        n = str(c.get("name", ""))
+        if n.startswith("Frau "):
+            names.append("Sehr geehrte " + n)
+        elif n.startswith("Herr "):
+            names.append("Sehr geehrter " + n)
+    greeting = "Hallo," if internal else (", ".join(n if i == 0 else n[0].lower() + n[1:] for i, n in enumerate(names)) + "," if names and len(names) == len(contacts) else "Sehr geehrte Damen und Herren,")
+    target = day(k.get("antragZiel"))
+    new = bool(target and not k.get("beGueltigBis"))
+    place = re.sub(r"^\d+\s*", "", k.get("ort") or "") or re.sub(r"^(Kindertagesstätte|Kita)\s+", "", k["name"])
     deadline = fmt(target - timedelta(days=14)) if target else "[Datum]"
-    body = f"{greeting}\n\nfür die Betriebserlaubnis der Einrichtung {k['name']} benötigen wir die Unterlage „{label}“."
+    finish = day(k.get("fertigstellung"))
+    what = {"bauaufsicht": "die Baugenehmigung beziehungsweise den Abnahmeschein (Bescheinigung über die Bauzustandsbesichtigung nach Fertigstellung)", "brandschutz": "die Brandschutzabnahme beziehungsweise die Stellungnahme zum Brandschutz", "lebensmittel": "das Testat der Lebensmittelüberwachung für den Verpflegungsbereich", "gesundheitsamt": "das Testat des Gesundheitsamtes (Hygiene und Infektionsschutz)", "unfallkasse": "das Testat der Unfallkasse"}.get(typ, f"die Unterlage „{label}“")
     if new:
-        body += f" Der Antrag ist zum {fmt(target)} geplant."
-        if not internal:
-            body += f" Bitte nennen Sie uns zwei Begehungstermine Anfang Januar {target.year} (einen festen und einen Ausweichtermin)."
-    body += f"\n\nBitte stellen Sie uns die Unterlage bis zum {deadline} bereit.\n\nVielen Dank und freundliche Grüße\n" + str(cfg.get("signatur", ""))
-    return {"to": ", ".join(filter(None, recipients)), "subject": f"{k['name']}: {label} für die Betriebserlaubnis", "body": body}
+        intro = f"für die neue Kindertagesstätte in {place} stellen wir den Antrag auf Betriebserlaubnis zum {fmt(target)}. Dafür benötigen wir {what}."
+        if finish and not internal:
+            intro += f" Die Fertigstellung des Gebäudes ist bis {fmt(finish)} vorgesehen."
+    else:
+        intro = f"für die Betriebserlaubnis der {k['name']} benötigen wir {what}."
+    if internal:
+        request = f"Bitte stellen Sie die Unterlage bis zum {deadline} bereit."
+    elif new:
+        request = f"Für die Begehung bitten wir um zwei Termine Anfang Januar {target.year}: einen festen Termin und einen Ausweichtermin für den Fall, dass der erste kurzfristig nicht stattfinden kann. Nach der Begehung benötigen wir das Testat spätestens bis zum {deadline}, damit wir den Antrag fristgerecht stellen können."
+    else:
+        request = f"Wir bitten um Rückmeldung, wann ein Termin möglich ist, und um Zusendung der Unterlage spätestens bis zum {deadline}."
+    body = f"{greeting}\n\n{intro}\n\n{request}\n\nBei Rückfragen erreichen Sie mich unter der unten stehenden Telefonnummer.\n\nVielen Dank und freundliche Grüße\n{signature}"
+    subject = f"Neue Kita {place}: Terminanfrage Begehung ({label})" if new and not internal else (f"Neue Kita {place}: " if new else f"{k['name']}: ") + label + " für die Betriebserlaubnis"
+    settled = data["testate"].get(kid + "__" + typ, {}).get("status") in {"Liegt vor", "In Konzeption enthalten", "Nicht erforderlich"}
+    return {"to": ", ".join(str(c["email"]) for c in contacts if c.get("email")), "subject": subject, "body": body, "settled": settled, "mark": not settled, "missing_contact": not contacts and not internal}
+
+
+def auflage_mail(data, key, signature=""):
+    a = data["auflagen"][key]
+    k = data["kitas"][a["kita"]]
+    frist = f"Bitte erledigen Sie den Punkt bis zum {fmt(a['frist'])}.\n\n" if a.get("frist") else ""
+    point = (a["stelle"] + ": " if a.get("stelle") else "") + a["text"]
+    body = f"Sehr geehrte Damen und Herren,\n\nim Rahmen des Betriebserlaubnisverfahrens für die {k['name']} ist folgender Punkt noch offen:\n\n{point}\n\n{frist}Bitte geben Sie mir Bescheid, sobald der Punkt erledigt ist, und senden Sie mir gegebenenfalls einen Nachweis.\n\nMit freundlichen Grüßen\n{signature}"
+    return {"to": a.get("beteiligte", ""), "subject": "Offener Punkt Betriebserlaubnis: " + k["name"], "body": body, "mark": True}
+
+
+def reminder_date(due, lead_kind, cfg):
+    if lead_kind == "days30":
+        return due - timedelta(days=30)
+    lead = int(cfg.get("vorlaufSchulungen", 3) if lead_kind == "school" else cfg.get("vorlaufTestate", 6))
+    nominal = months(due, -lead)
+    while months(nominal, lead) < due:
+        nominal += timedelta(days=1)
+    while months(nominal - timedelta(days=1), lead) >= due:
+        nominal -= timedelta(days=1)
+    return nominal

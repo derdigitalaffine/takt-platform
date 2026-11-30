@@ -13,6 +13,7 @@ from .db import (
 )
 
 TILES = {
+    "kita_be": ("Kita-Betriebserlaubnisse", "fa-school"),
     "seminars": ("Meine Seminare", "fa-chalkboard-user"),
     "circulations": ("Umläufe & Kenntnisnahmen", "fa-bullhorn"),
     "tasks": ("Meine Aufgaben", "fa-list-check"),
@@ -127,9 +128,20 @@ def _dms(db, user):
     from .db import DmsRecord
     lv = dms.levels(db, user)
     q = select(DmsRecord).where(DmsRecord.archived_at.is_(None)).order_by(DmsRecord.updated_at.desc()).limit(6)
-    if not user.is_admin:
-        q = q.where(DmsRecord.area_id.in_(list(lv) or [-1]))
+    q = q.where(DmsRecord.area_id.in_(list(lv) or [-1]))
     return {"items": db.scalars(q).all(), "can_write": any(v >= 2 for v in lv.values())}
+
+
+def _kita_be(db, user):
+    from . import kita_be as be
+    from .kita_be_models import KitaRecord
+    data = {c: {} for c in be.COLLECTIONS}
+    for record in db.scalars(select(KitaRecord)):
+        if record.collection in data:
+            data[record.collection][record.key] = json.loads(record.payload)
+    items, _ = be.dashboard(data, to_local(utcnow()).date())
+    return {"count": len(data["kitas"]), "overdue": sum(i["color"] == "danger" for i in items),
+            "open": len(items), "items": [dict(i, facility=data["kitas"].get(i["kita"], {}).get("name", ""), date_label=be.fmt(i["due"])) for i in items[:4]]}
 
 
 def _resources(db, user):
@@ -197,6 +209,7 @@ def _quick(user, modules):
     add("krank" in modules, "/krank", "fa-notes-medical", "Krank melden")
     add("laws" in modules, "/recht", "fa-scale-balanced", "Ortsrecht")
     add("maps" in modules, "/karte", "fa-map-location-dot", "Karte")
+    add("kita_be" in modules and (user.can("kita_be_read") or user.can("kita_be_edit")), "/kita-betriebserlaubnisse", "fa-school", "Kita-Facharbeitsplatz")
     return {"items": links}
 
 
@@ -214,6 +227,8 @@ def tiles(db, user: User, modules: set, ctx=None, cache: dict | None = None) -> 
     cache = cache if cache is not None else {}
     from . import dms
     available = []
+    if "kita_be" in modules and (user.can("kita_be_read") or user.can("kita_be_edit")):
+        available.append("kita_be")
     if "seminars" in modules:
         available.append("seminars")
     if "circulations" in modules:
@@ -254,7 +269,7 @@ def tiles(db, user: User, modules: set, ctx=None, cache: dict | None = None) -> 
     order = [k for k in p.get("order", []) if k in available] + [k for k in available if k not in p.get("order", [])]
     hidden = set(p.get("hidden", []))
     from . import circulations, seminars
-    loaders = {"seminars": seminars.overview, "circulations": _circulations,"tasks": _tasks, "applications": _applications, "meetings": _meetings, "polls": _polls,
+    loaders = {"kita_be": _kita_be, "seminars": seminars.overview, "circulations": _circulations,"tasks": _tasks, "applications": _applications, "meetings": _meetings, "polls": _polls,
                "bookings": _bookings, "inbox": _inbox, "responses": _responses, "dms": _dms,
                "resources": _resources, "krank": _krank, "votes": _votes, "laws": _laws, "shortlinks": _shortlinks,
                "favorites": lambda d, u: _favorites(d, u, ctx), "absence": _absence}

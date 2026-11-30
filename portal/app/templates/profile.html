@@ -9,6 +9,11 @@
 {% if user.must_change_password %}
 <div class="alert alert-warning"><i class="fa-solid fa-key me-2"></i><strong>Bitte vergeben Sie jetzt ein eigenes Passwort.</strong> Erst danach sind die anderen Seiten erreichbar.</div>
 {% endif %}
+<section class="card mb-4" id="email-signature" aria-labelledby="email-signature-title"><div class="card-body">
+<h2 class="h5" id="email-signature-title">Persönliche E-Mail-Signatur</h2>
+<p class="text-secondary">Wird in Fachmodulen beim Erstellen von E-Mail-Vorlagen verwendet. Sie ist nur für Sie sichtbar; es werden keine E-Mails automatisch versandt.</p>
+<form method="post" action="/profile/email-signature"><input type="hidden" name="csrf" value="{{ csrf }}"><label for="profile-signature" class="form-label">Signatur (mehrzeiliger Klartext)</label><textarea class="form-control mb-3" id="profile-signature" name="signature" rows="7" maxlength="4000" placeholder="Im Auftrag&#10;Name&#10;Fachbereich&#10;Verwaltung&#10;Telefon">{{ email_signature }}</textarea><button class="btn btn-primary" type="submit">Signatur speichern</button></form>
+</div></section>
 <section id="details" class="mb-5" aria-labelledby="details-title">
   <div class="d-flex flex-wrap justify-content-between gap-2 align-items-center mb-2">
     <h2 class="h4 mb-0" id="details-title">Freiwillige Angaben</h2>

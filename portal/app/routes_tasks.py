@@ -32,8 +32,9 @@ def groups(db, user):
 
 
 def editor(request, db, user, data, error='', notices=(), *, row=None, back='/tasks', original=''):
+    from .kita_be_tasks import people as kita_people
     response = render(request, 'task_editor.html', user, data=data, error=error, notices=notices, task=row,
-                  people=ts.users(db), groups=groups(db, user), statuses=ts.STATUSES, priorities=ts.PRIORITIES,
+                  people=kita_people(db) if row and row.source_type == "kita_be" else ts.users(db), groups=groups(db, user), statuses=ts.STATUSES, priorities=ts.PRIORITIES,
                   back=back_path(back), original=original)
     response.status_code = 422 if error else 200
     return response
@@ -103,7 +104,8 @@ def detail(request, db, user, row, *, error='', data=None):
     from .task_models import TaskExternal
     external = db.get(TaskExternal, row.id)
     members = list(db.scalars(select(TaskParticipant).where(TaskParticipant.task_id == row.id)))
-    people = ts.users(db)
+    from .kita_be_tasks import people as kita_people
+    people = kita_people(db) if row.source_type == "kita_be" else ts.users(db)
     eligible = [u for u in people if u.id not in {row.creator_id, row.assignee_id, *(p.user_id for p in members)}]
     checks = list(db.scalars(select(TaskCheck).where(TaskCheck.task_id == row.id).order_by(TaskCheck.position, TaskCheck.id)))
     blockers = ts.blockers(db, row)
@@ -241,6 +243,10 @@ async def task_action(request: Request, task_id: int, user: User = Depends(curre
             person = db.get(User, int(data.get('user_id', 0)))
             if not person or not person.active:
                 raise ts.Invalid('Wählen Sie eine aktive Person.')
+            if row.source_type == "kita_be":
+                from .kita_be_tasks import eligible
+                if not eligible(person):
+                    raise ts.Invalid("Die Person benötigt die Kita-Modulberechtigung.")
             member = db.get(TaskParticipant, (row.id, person.id))
             if action == 'participant_add' and not member:
                 db.add(TaskParticipant(task_id=row.id, user_id=person.id))

@@ -53,7 +53,7 @@ def source_items(db,user):
     work=collect(db,user,enabled_modules());result={}
     for key in ('ready','pool','waiting','delegated','history'):
         for item in work[key]:
-            if item['source']!='native':result[item['source']+':'+item['href']]=item
+            if not item.get('native_id') and item['source']!='native':result[item['source']+':'+item['href']]=item
     # Reuse the survey hub's visibility checks and live status, never public tokens.
     if 'polls' in enabled_modules():
         from . import surveys
@@ -80,7 +80,7 @@ def visible_cards(db,user,board):
     mapping={col.id:col for col in cols}
     board_cards=list(db.scalars(select(TaskBoardCard).where(TaskBoardCard.board_id==board.id).order_by(TaskBoardCard.position,TaskBoardCard.id)))
     native_ids=[card.task_id for card in board_cards if card.task_id]
-    native={task.id:task for task in db.scalars(select(Task).options(selectinload(Task.assignee)).where(Task.id.in_(native_ids)))} if native_ids else {}
+    native={task.id:task for task in db.scalars(ts.visible_query(user).options(selectinload(Task.assignee)).where(Task.id.in_(native_ids)))} if native_ids else {}
     for card in board_cards:
         task=native.get(card.task_id)
         if task:

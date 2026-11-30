@@ -2,7 +2,7 @@
 {% import "_macros.html" as m with context %}
 {% block title %}Ablage{% endblock %}
 {% macro status_badge(r) -%}
-{% if r.kind=='manuell' %}{{ m.status_chip('Abgelegt','neutral','fa-box-archive') }}{% elif r.kind=='buchung' %}{{ m.status_chip('Buchung · ' ~ r.status,'info','fa-building') }}{% else %}{% set st=statuses.get(r.status,(r.status,'secondary','fa-circle')) %}{{ m.status_chip(st[0], {'success':'success','danger':'error','warning':'warning','info':'info','primary':'info'}.get(st[1],'neutral'), st[2]) }}{% endif %}
+{% if r.kind=='kita_be' %}{{ m.status_chip('Kita-Fachnachweis','info','fa-school') }}{% elif r.kind=='manuell' %}{{ m.status_chip('Abgelegt','neutral','fa-box-archive') }}{% elif r.kind=='buchung' %}{{ m.status_chip('Buchung · ' ~ r.status,'info','fa-building') }}{% else %}{% set st=statuses.get(r.status,(r.status,'secondary','fa-circle')) %}{{ m.status_chip(st[0], {'success':'success','danger':'error','warning':'warning','info':'info','primary':'info'}.get(st[1],'neutral'), st[2]) }}{% endif %}
 {%- endmacro %}
 {% block head %}<link rel="stylesheet" href="/static/dms-browser.css">{% endblock %}
 {% block content %}
@@ -39,7 +39,7 @@
           <select class="form-select form-select-sm" id="d-status" name="status"><option value="">alle</option><option value="open" {% if f.status == 'open' %}selected{% endif %}>laufend</option><option value="closed" {% if f.status == 'closed' %}selected{% endif %}>abgeschlossen</option>
             <optgroup label="Status">{% for k, st in statuses.items() %}<option value="{{ k }}" {% if f.status == k %}selected{% endif %}>{{ st[0] }}</option>{% endfor %}</optgroup></select></div>
         <div class="col-6"><label class="form-label small mb-1" for="d-kind">Art</label>
-          <select class="form-select form-select-sm" id="d-kind" name="kind"><option value="">alle</option><option value="antrag" {% if f.kind == 'antrag' %}selected{% endif %}>Online-Anträge</option><option value="manuell" {% if f.kind == 'manuell' %}selected{% endif %}>manuell abgelegt</option><option value="buchung" {% if f.kind == 'buchung' %}selected{% endif %}>Ressourcenbuchungen</option></select></div>
+          <select class="form-select form-select-sm" id="d-kind" name="kind"><option value="">alle</option><option value="antrag" {% if f.kind == 'antrag' %}selected{% endif %}>Online-Anträge</option><option value="manuell" {% if f.kind == 'manuell' %}selected{% endif %}>manuell abgelegt</option><option value="buchung" {% if f.kind == 'buchung' %}selected{% endif %}>Ressourcenbuchungen</option><option value="kita_be" {% if f.kind == 'kita_be' %}selected{% endif %}>Kita-Fachnachweise</option></select></div>
       </div>
       <div class="row g-2 mb-3">
         <div class="col-6"><label class="form-label small mb-1" for="d-from">Eingang ab</label><input class="form-control form-control-sm" type="date" id="d-from" name="from" value="{{ f['from'] }}"></div>

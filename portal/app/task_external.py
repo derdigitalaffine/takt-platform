@@ -11,6 +11,8 @@ from .task_models import Task, TaskExternal
 
 
 def issue(db, user, row, *, days=14, comments=False):
+    if row.source_type == "kita_be":
+        raise HTTPException(403, "Kita-Fachaufgaben sind ausschließlich intern.")
     if not ts.may_edit(user, row):
         raise HTTPException(403)
     if not row.external_email:
@@ -36,7 +38,7 @@ def resolve(db, token):
     digest = hashlib.sha256(token.encode()).hexdigest()
     link = db.scalar(select(TaskExternal).where(TaskExternal.token_hash == digest))
     row = db.get(Task, link.task_id) if link else None
-    if not link or link.revoked_at or link.expires_at <= utcnow() or not row or row.archived_at or row.assignee_id is not None or row.external_email != link.email:
+    if not link or link.revoked_at or link.expires_at <= utcnow() or not row or row.source_type == "kita_be" or row.archived_at or row.assignee_id is not None or row.external_email != link.email:
         raise HTTPException(404, 'Dieser Aufgabenlink ist ungültig, widerrufen oder abgelaufen. Bitte bitten Sie die beauftragende Person um einen neuen Link.')
     return row, link
 

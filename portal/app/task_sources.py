@@ -7,18 +7,26 @@ from . import tasks as ts
 from .db import DmsRecord, Recording
 from .task_models import Task
 
-LABELS = {'dms': 'Ablage', 'recording': 'Aufzeichnung', 'anliegen': 'Interne Anliegen'}
+LABELS = {"kita_be": "Kita-Betriebserlaubnisse", 'dms': 'Ablage', 'recording': 'Aufzeichnung', 'anliegen': 'Interne Anliegen'}
 
 
 def source_info(db, user, kind, source_id, *, required=False):
     from .main import enabled_modules, own_recording
     info = dict(label=LABELS.get(kind, 'Verknüpfte Quelle'), href='', row=None)
     raw = str(source_id)
+    if kind == "kita_be":
+        from .kita_be_tasks import visible
+        from .kita_be_models import KitaRecord
+        from urllib.parse import quote
+        if visible(db, user):
+            row = db.get(KitaRecord, ("kitas", raw))
+            if row:
+                info.update(row=row, href="/kita-betriebserlaubnisse?kita=" + quote(raw, safe=""))
     if raw.isdigit():
         if kind == 'dms' and 'dms' in enabled_modules():
             from . import dms
             row = db.get(DmsRecord, int(raw))
-            if row and not row.archived_at and dms.record_level(db, user, row):
+            if row and row.kind != "kita_be" and not row.archived_at and dms.record_level(db, user, row):
                 info.update(row=row, href=f'/dms/r/{row.id}')
         elif kind == 'anliegen' and 'anliegen' in enabled_modules():
             from . import anliegen
@@ -43,6 +51,8 @@ def create_from_source(db, user, kind, source_id, data, *, idempotency_key=None)
     from .main import enabled_modules
     if 'tasks' not in enabled_modules():
         raise HTTPException(404)
+    if kind == "kita_be":
+        raise HTTPException(403, "Kita-Aufgaben werden im Fachmodul angelegt.")
     source_info(db, user, kind, source_id, required=True)
     key = None
     if idempotency_key:

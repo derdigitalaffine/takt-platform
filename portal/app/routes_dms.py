@@ -62,7 +62,7 @@ def dms_search(request: Request, page: int = 1, user: User = Depends(current_use
         return '/dms?' + urlencode({**({'area': a.id} if a else {}), **({'state':'archive'} if f.get('state') == 'archive' else {})})
     page = max(1, min(page, 1000))
     records, total = dms.search(db, user, f, limit=50, offset=(page - 1) * 50, root_ids=folder_ids)
-    tree = [(a, d) for a, d in dms.tree(db) if user.is_admin or a.id in lv]
+    tree = [(a, d) for a, d in dms.tree(db) if a.id in lv]
     by_id = {a.id: a for a in dms.areas(db) if a.id in lv}
     forms_titles = sorted({t for (t,) in db.execute(select(DmsRecord.form_title).where(DmsRecord.area_id.in_(list(lv))).distinct()) if t})
     active = {k: v for k, v in f.items() if v and k not in {"sort", "scope"}}
@@ -150,6 +150,8 @@ def dms_record(request: Request, record_id: int, user: User = Depends(current_us
     from . import workflow
     record, level = _record(db, user, record_id)
     may_remove = lifecycle.owns(user, record) and level >= dms.WRITE
+    from .kita_be_dms import record_link
+    kita_link = record_link(db, record)
     if record.archived_at:
         level = dms.READ
     resp = record.response
@@ -171,7 +173,7 @@ def dms_record(request: Request, record_id: int, user: User = Depends(current_us
         candidates = db.scalars(q.order_by(Person.name).limit(15)).all()
     ctx.update(person_q=person_q, candidates=candidates)
     return render(request, "dms_record.html", user, record=record, level=level, by_id=by_id, label=dms.label,
-                  may_remove=may_remove, protection=lifecycle.protection(db, record),
+                  may_remove=may_remove, kita_link=kita_link, protection=lifecycle.protection(db, record),
                   area_path=dms.path(record.area, by_id), statuses=apps.STATUSES, write_areas=[(a, d) for a, d in dms.tree(db) if lv.get(a.id, 0) >= dms.WRITE],
                   **ctx)
 
@@ -416,6 +418,10 @@ async def dms_area_save(request: Request, user: User = Depends(current_user), db
         return redirect("/dms/areas")
     parent = str(data.get("parent_id", ""))
     parent_id = int(parent) if parent.isdigit() and db.get(DmsArea, int(parent)) else None
+    from .kita_be_dms import protected_areas
+    protected = protected_areas(db, dms.areas(db))
+    if (area and area.id in protected) or parent_id in protected:
+        raise HTTPException(403, "Der Kita-Fachaktenbereich wird durch das Fachmodul verwaltet.")
     if area is not None and parent_id and parent_id in dms.subtree_ids(db, area.id):
         flash(request, "Ein Bereich kann nicht unter sich selbst eingeordnet werden.", "error")
         return redirect("/dms/areas")
@@ -471,6 +477,8 @@ async def dms_access_add(request: Request, area_id: int, user: User = Depends(cu
     area = db.get(DmsArea, area_id)
     if area is None:
         raise HTTPException(404)
+    if area.system_key == "kita_be":
+        raise HTTPException(403, "Kita-Fachrechte werden in der Benutzerverwaltung vergeben.")
     data = await request.form()
     level = dms.WRITE if data.get("level") == "2" else dms.READ
     added = 0

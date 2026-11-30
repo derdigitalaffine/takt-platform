@@ -122,6 +122,14 @@
       <button class="btn btn-sm btn-link p-0 text-secondary dash-toggle d-none" type="button" title="Aus-/einblenden" aria-label="Kachel aus- oder einblenden"><i class="fa-regular {{ 'fa-eye' if t.hidden else 'fa-eye-slash' }}"></i></button>
     </div>
     {% if t.hidden %}<div class="card-body small text-secondary">Ausgeblendet.</div>
+    {% elif t.key == 'kita_be' %}
+      <div class="card-body pb-2"><div class="d-flex gap-3 mb-2">
+        <a class="dash-num" href="/kita-betriebserlaubnisse"><span>{{ d.count }}</span>Einrichtungen</a>
+        <a class="dash-num {{ 'text-danger' if d.overdue }}" href="/kita-betriebserlaubnisse?level=danger"><span>{{ d.overdue }}</span>überfällig</a>
+        <a class="dash-num" href="/kita-betriebserlaubnisse"><span>{{ d.open }}</span>Handlungsbedarf</a>
+      </div></div>
+      <ul class="list-group list-group-flush small">{% for item in d['items'] %}<li class="list-group-item d-flex gap-2"><div class="flex-grow-1"><a class="fw-semibold" href="/kita-betriebserlaubnisse?kita={{ item.kita|urlencode }}">{{ item.title }}</a><div class="text-secondary">{{ item.facility }} · {{ item.label }}</div></div><span class="text-nowrap {{ 'text-danger' if item.color=='danger' else 'text-secondary' }}">{{ item.date_label }}</span></li>{% else %}<li class="list-group-item text-secondary">Kein Handlungsbedarf.</li>{% endfor %}</ul>
+      <div class="card-footer small d-flex flex-wrap gap-3"><a href="/kita-betriebserlaubnisse">Facharbeitsplatz öffnen <i class="fa-solid fa-arrow-right"></i></a>{% if 'tasks' in modules %}<a href="/kita-betriebserlaubnisse?tab=aufgaben&assignee=mine">Meine Fachaufgaben</a>{% endif %}</div>
     {% elif t.key == 'tasks' %}
       <div class="card-body pb-2"><div class="d-flex gap-3 mb-2">
         <a class="dash-num" href="/tasks"><span>{{ d.count }}</span>offen</a>

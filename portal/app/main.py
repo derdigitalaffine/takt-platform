@@ -581,10 +581,9 @@ def _dms_nav(user: User | None) -> bool:
     """Ablage in der Navigation zeigen: nur mit Zugriff auf mindestens einen Bereich."""
     if user is None or "dms" not in enabled_modules():
         return False
-    from .db import DmsAccess, GroupMember
+    from . import dms
     with SessionLocal() as db:
-        groups = select(GroupMember.group_id).where(GroupMember.user_id == user.id)
-        return db.scalar(select(DmsAccess.id).where((DmsAccess.user_id == user.id) | DmsAccess.group_id.in_(groups)).limit(1)) is not None
+        return bool(dms.levels(db, user))
 
 
 def _res_nav(user: User | None) -> bool:
@@ -1924,6 +1923,7 @@ def _profile_page(request, user, db, details=None, profile_error=""):
                   signage_room_choices=signage_room_choices,
                   allow_user_keys=cfg.get("allow_user_keys") == "1",
                   own_key_mask=mask_secret(decrypt(user.sm_api_key_enc)),
+                  email_signature=profiles.email_signature(user),
                   profile_groups=profiles.GROUPS,
                   details=profiles.read(user) if details is None else details,
                   profile_error=profile_error)
@@ -1932,6 +1932,20 @@ def _profile_page(request, user, db, details=None, profile_error=""):
 @app.get("/profile")
 def profile(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
     return _profile_page(request, user, db)
+
+
+@app.post("/profile/email-signature", dependencies=[Depends(check_csrf)])
+async def profile_email_signature(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    from . import profiles
+    form = await request.form()
+    try:
+        user.email_signature_enc = profiles.store_email_signature(form.get("signature"))
+    except ValueError as exc:
+        flash(request, str(exc), "error")
+        return redirect("/profile#email-signature")
+    db.commit()
+    flash(request, "E-Mail-Signatur gespeichert.")
+    return redirect("/profile#email-signature")
 
 
 @app.post("/profile/details", dependencies=[Depends(check_csrf)])

@@ -1,7 +1,8 @@
 """Isolated specialist data; never part of general portal search or AI indexing."""
-from sqlalchemy import DateTime, Integer, LargeBinary, String, Text
+from sqlalchemy import DateTime, ForeignKey, Integer, LargeBinary, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 from .db import Base, utcnow
+from datetime import datetime
 
 
 class KitaRecord(Base):
@@ -24,7 +25,27 @@ class KitaDocument(Base):
 class KitaAudit(Base):
     __tablename__ = "kita_be_audit"
     id: Mapped[int] = mapped_column(primary_key=True)
-    at: Mapped[object] = mapped_column(DateTime, default=utcnow)
+    at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     actor_id: Mapped[int] = mapped_column(Integer)
     action: Mapped[str] = mapped_column(String(32))
     target: Mapped[str] = mapped_column(String(150))
+
+
+class KitaTaskLink(Base):
+    """Native task linkage; the status, owner and due date live only in Task."""
+    __tablename__ = "kita_be_task_links"
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True)
+    collection: Mapped[str] = mapped_column(String(24))
+    item_key: Mapped[str] = mapped_column(String(100))
+    lead_kind: Mapped[str] = mapped_column(String(16))
+    reminder_id: Mapped[int | None] = mapped_column(ForeignKey("task_reminders.id", ondelete="SET NULL"), nullable=True)
+
+
+class KitaDmsLink(Base):
+    """Stable asset ID mapped to the canonical DMS file. No duplicate file body."""
+    __tablename__ = "kita_be_dms_links"
+    asset_id: Mapped[str] = mapped_column(ForeignKey("kita_be_documents.id", ondelete="RESTRICT"), primary_key=True)
+    file_id: Mapped[int] = mapped_column(ForeignKey("dms_files.id", ondelete="RESTRICT"), unique=True)
+    kita_id: Mapped[str] = mapped_column(String(100), default="")
+    collection: Mapped[str] = mapped_column(String(24), default="")
+    item_key: Mapped[str] = mapped_column(String(100), default="")
