@@ -89,7 +89,7 @@
     <div class="card"><div class="list-group list-group-flush">
       {% for r in records %}
       <div class="list-group-item list-group-item-action py-2 d-flex gap-2 align-items-start position-relative">
-        {% if write_areas %}<input class="form-check-input mt-1 position-relative js-bulk" style="z-index: 2" type="checkbox" name="ids" value="{{ r.id }}" form="bulk" aria-label="{{ r.ref_no or r.title }} auswählen">{% endif %}
+        {% if write_areas and r.kind!="kita_be" and levels.get(r.area_id,0)>=2 %}<input class="form-check-input mt-1 position-relative js-bulk" style="z-index: 2" type="checkbox" name="ids" value="{{ r.id }}" form="bulk" aria-label="{{ r.ref_no or r.title }} auswählen">{% endif %}
         <div class="flex-grow-1">
         <div class="d-flex flex-wrap align-items-center gap-2">
           <a class="font-monospace fw-semibold stretched-link" href="/dms/r/{{ r.id }}">{{ r.ref_no or '—' }}</a>

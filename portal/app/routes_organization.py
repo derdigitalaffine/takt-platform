@@ -169,10 +169,15 @@ def view(request, user, db, unit=None, person=None, group=None, error="", form=N
     org_role_count = {}
     for grant in all_grants:
         org_role_count[grant.org_id] = org_role_count.get(grant.org_id, 0) + 1
+    from .kita_be_org import link_for
+    from .main import enabled_modules
+    kita_link = link_for(db, selected.id) if selected and "kita_be" in enabled_modules() and (user.can("kita_be_read") or user.can("kita_be_edit")) else None
     return render(
         request,
         "organization.html",
         user,
+        kita_link=kita_link,
+        kita_add=bool(selected and selected.kind=="kita" and selected.active and not kita_link and "kita_be" in enabled_modules() and user.can("kita_be_edit")),
         org_rows=rows,
         org_people_count=org_people_count,
         org_role_count=org_role_count,
@@ -281,7 +286,7 @@ def organization_page(
         person,
         group,
         form=(
-            {"action": "unit_create"}
+            {"action":"unit_create","kind":request.query_params.get("kind","team"),"kita_flow":request.query_params.get("kita_flow","")}
             if request.query_params.get("new") == "1"
             else None
         ),
@@ -577,6 +582,9 @@ async def handle_action(request, user, db, data):
             if errors:
                 raise HTTPException(422, " ".join(errors))
             requested_kind = values["kind"]
+            from .kita_be_org import link_for
+            if existing and requested_kind != "kita" and link_for(db, existing.id):
+                raise HTTPException(422, "Mit einer Kita-Fachakte verknüpfte Einheiten müssen den Typ Kita behalten.")
             if existing:
                 if (existing.kind == og.KIND) != (requested_kind == og.KIND):
                     raise HTTPException(422, "Ein Gruppenknoten kann nicht in einen anderen Typ "
@@ -766,4 +774,8 @@ async def handle_action(request, user, db, data):
             else "Organisation gespeichert."
         ),
     )
+    if action=="unit_create" and data.get("kita_flow")=="1" and oid and row.kind=="kita":
+        from .main import enabled_modules
+        if "kita_be" in enabled_modules() and user.can("kita_be_edit"):
+            return redirect(f"/kita-betriebserlaubnisse/edit/kitas/neu?org_id={oid}")
     return redirect("/admin/organization" + (f"?unit={oid}" if oid else ""))

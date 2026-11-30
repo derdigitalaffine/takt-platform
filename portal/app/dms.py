@@ -131,8 +131,28 @@ def _own_levels(db, user: User) -> dict[int, int]:
     return result
 
 
+def record_visibility(db,user,lv=None):
+    """Record ACL, independent of folder navigation. Special records stay
+    protected even in ordinary folders; membership never grants unrelated records."""
+    from .kita_be_tasks import visible
+    lv = levels(db,user) if lv is None else lv
+    ordinary = (DmsRecord.kind != "kita_be") & DmsRecord.area_id.in_(list(lv) or [-1])
+    return or_(ordinary, DmsRecord.kind == "kita_be") if visible(db,user) else ordinary
+
+
+def folder_levels(db,user):
+    """Read-only navigation affordances, never use these for generic write/read ACL."""
+    from .kita_be_tasks import visible
+    lv = levels(db,user)
+    if visible(db,user):
+        for aid in db.scalars(select(DmsRecord.area_id).where(DmsRecord.kind=="kita_be").distinct()):
+            lv.setdefault(aid,READ)
+    return lv
+
+
 def can_use(db, user: User) -> bool:
-    return user.is_admin or user.can("dms_admin") or bool(levels(db, user))
+    from .kita_be_tasks import visible
+    return user.is_admin or user.can("dms_admin") or bool(levels(db, user)) or visible(db,user)
 
 
 def subtree_ids(db, area_id: int) -> set[int]:
@@ -341,7 +361,7 @@ FILTERS = ("q", "applicant", "ref", "area", "form", "status", "from", "to", "pla
 def search(db, user: User, f: dict, limit: int = 50, offset: int = 0, root_ids=None) -> tuple[list[DmsRecord], int]:
     lv = levels(db, user)
     q = select(DmsRecord).where(DmsRecord.archived_at.is_not(None) if f.get("state") == "archive" else DmsRecord.archived_at.is_(None))
-    q = q.where(DmsRecord.area_id.in_(list(lv) or [-1]))
+    q = q.where(record_visibility(db,user,lv))
     if f.get("area", "").isdigit():
         ids = [int(f['area'])] if f.get('scope') == 'folder' else subtree_ids(db, int(f['area']))
         q = q.where(DmsRecord.area_id.in_(ids))
@@ -358,13 +378,13 @@ def search(db, user: User, f: dict, limit: int = 50, offset: int = 0, root_ids=N
         q = q.where(DmsRecord.ref_no.ilike(f"%{f['ref'].strip()}%"))
     if f.get("form"):
         q = q.where(DmsRecord.form_title == f["form"])
-    if f.get("kind") in ("antrag", "manuell", "buchung"):
+    if f.get("kind") in ("antrag", "manuell", "buchung", "kita_be"):
         q = q.where(DmsRecord.kind == f["kind"])
     status = f.get("status", "")
     if status == "open":
         q = q.where(DmsRecord.closed_at.is_(None), DmsRecord.kind == "antrag")
     elif status == "closed":
-        q = q.where(or_(DmsRecord.closed_at.is_not(None), DmsRecord.kind == "manuell"))
+        q = q.where(or_(DmsRecord.closed_at.is_not(None), DmsRecord.kind.in_(("manuell","kita_be"))))
     elif status in apps.STATUSES:
         q = q.where(DmsRecord.status == status)
     if f.get("place"):
@@ -390,7 +410,7 @@ def record_level(db, user: User, record: DmsRecord) -> int:
     level = levels(db, user).get(record.area_id, 0)
     if record.kind == "kita_be":
         from .kita_be_tasks import visible
-        return READ if level and visible(db, user) else 0
+        return READ if visible(db, user) else 0
     return level
 
 
@@ -402,9 +422,10 @@ def move_record(db, record: DmsRecord, area: DmsArea, user: User) -> bool:
     """Eintrag in einen anderen Bereich verschieben (bleibt danach dort, auch wenn der Prozess anders ablegt)."""
     if area.id == record.area_id:
         return False
-    if record.kind == "kita_be" or area.system_key == "kita_be":
+    from .kita_be_dms import may_sort, protected_areas
+    if (record.kind == "kita_be" and not may_sort(db,user,record,area)) or area.id in protected_areas(db,areas(db)):
         from fastapi import HTTPException
-        raise HTTPException(403, "Kita-Fachnachweise werden ausschließlich im Fachmodul verwaltet.")
+        raise HTTPException(403, "Keine Berechtigung für diese Ablagezuordnung.")
     old = record.area.name if record.area else "?"
     record.area_id, record.area_manual, record.updated_at = area.id, True, utcnow()
     db.flush()
@@ -412,7 +433,7 @@ def move_record(db, record: DmsRecord, area: DmsArea, user: User) -> bool:
     if record.closed_at:
         by_id = {a.id: a for a in areas(db)}
         record.retention_until = retention_date(record.closed_at, retention_years(area, by_id))
-    log(db, user, "verschoben", f"{record.ref_no or '#' + str(record.id)} „{record.title}“ von „{old}“ nach „{area.name}“")
+    log(db, user, "verschoben", "Kita-Fachnachweis neu einsortiert." if record.kind=="kita_be" else f"{record.ref_no or '#' + str(record.id)} „{record.title}“ von „{old}“ nach „{area.name}“")
     return True
 
 

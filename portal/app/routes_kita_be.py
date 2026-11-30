@@ -5,7 +5,7 @@ import re
 import uuid
 import zipfile
 from datetime import datetime
-from urllib.parse import quote
+from urllib.parse import quote, urlencode, urlsplit, parse_qs
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import Response
@@ -13,10 +13,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy.exc import IntegrityError
-from .db import User, LOCAL_TZ
+from .db import User, LOCAL_TZ, DmsArea, Group
 from .main import app, check_csrf, current_user, get_db, redirect, render, flash, enabled_modules
-from .kita_be_models import KitaRecord, KitaDocument, KitaAudit, KitaDmsLink
+from .kita_be_models import KitaRecord, KitaDocument, KitaAudit, KitaDmsLink, KitaOrgLink, KitaModuleBinding
+from . import kita_be_org as ko
 from . import kita_be as be
+from . import kita_be_overview as ov
 from . import kita_be_tasks as kt, tasks as ts, kita_be_dms as kd
 from .task_models import Task, TaskCheck
 
@@ -45,12 +47,12 @@ def private(response):
     return response
 
 
-def data_for(db):
+def data_for(db, user=None):
     result = {c: {} for c in be.COLLECTIONS}
     for r in db.scalars(select(KitaRecord)):
         if r.collection in result:
             result[r.collection][r.key] = json.loads(r.payload)
-    return result
+    return ko.apply_master_data(db, result, user)
 
 
 def audit(db, user, action, target):
@@ -80,9 +82,9 @@ def page(request, user, **kwargs):
 
 
 @app.get(ROOT)
-def kita_be_home(request: Request, kita: str = "", kind: str = "", level: str = "", tab: str = "start", filter_kita: str = "", assignee: str = "", user: User = Depends(current_user), db: Session = Depends(get_db)):
+def kita_be_home(request: Request, kita: str = "", kind: str = "", level: str = "", tab: str = "start", filter_kita: str = "", assignee: str = "", q: str = "", risk: str = "", testat_type: str = "", cell_status: str = "", matrix_sort: str = "priority", matrix_view: str = "matrix", user: User = Depends(current_user), db: Session = Depends(get_db)):
     access(user)
-    data = data_for(db)
+    data = data_for(db, user)
     items, matrix = be.dashboard(data, now())
     filtered = [i for i in items if (not (filter_kita or kita) or i["kita"] == (filter_kita or kita)) and (not kind or i["kind"] == kind) and (not level or i["color"] == level)]
     if kita and kita not in data["kitas"]:
@@ -100,9 +102,21 @@ def kita_be_home(request: Request, kita: str = "", kind: str = "", level: str = 
         selected_tasks = [(t, l) for t, l in selected_tasks if t.assignee_id in proxy_ids]
     elif assignee.isdigit():
         selected_tasks = [(t, l) for t, l in selected_tasks if t.assignee_id == int(assignee)]
+    q = q.strip()[:200]
+    risk = risk if risk in ov.FILTERS and (risk != "unassigned" or tasks_on) else ""
+    testat_type = testat_type if testat_type in be.TESTATE else ""
+    cell_status = cell_status if cell_status in ov.TESTAT_FILTERS else ""
+    matrix_sort = matrix_sort if matrix_sort in ov.SORTS else "priority"
+    matrix_view = matrix_view if matrix_view in ov.VIEWS else "matrix"
+    overview_rows, overview_stats = ov.build(data, items, matrix, now(), by_item, tasks_on)
+    overview_filtered = ov.filter_rows(overview_rows, q, risk, testat_type, cell_status, matrix_sort)
+    overview_params = dict(q=q, risk=risk, testat_type=testat_type, cell_status=cell_status, matrix_sort=matrix_sort, matrix_view=matrix_view)
+    def overview_url(**changes):
+        args = {"tab":"einrichtungen", **overview_params, **changes}
+        return ROOT + "?" + urlencode({k:v for k,v in args.items() if v})
     dms_on = "dms" in enabled_modules()
     pending_docs = db.scalar(select(KitaDocument.id).where(~KitaDocument.id.in_(select(KitaDmsLink.asset_id))).limit(1)) is not None
-    return page(request, user, dms_on=dms_on, dms_area=kd.area_id(db) if dms_on else None, pending_docs=pending_docs, mode="home", data=data, items=filtered, all_items=items, matrix=matrix, kita=kita, kind=kind, level=level, tab=tab, today=now(), latest=be.latest(data["schulungen"]), filter_kita=filter_kita, tasks_on=tasks_on, task_by_item=by_item, linked_tasks=selected_tasks, task_people=kt.people(db) if tasks_on else [], assignee=assignee, proxy_ids=proxy_ids, ts=ts)
+    return page(request, user, ov=ov, overview_rows=overview_filtered, overview_stats=overview_stats, overview_params=overview_params, overview_url=overview_url, dms_on=dms_on, dms_area=bool(dms_on and db.scalar(select(KitaDmsLink.asset_id).limit(1))), pending_docs=pending_docs, mode="home", data=data, items=filtered, all_items=items, matrix=matrix, kita=kita, kind=kind, level=level, tab=tab, today=now(), latest=be.latest(data["schulungen"]), filter_kita=filter_kita, tasks_on=tasks_on, task_by_item=by_item, linked_tasks=selected_tasks, task_people=kt.people(db) if tasks_on else [], assignee=assignee, proxy_ids=proxy_ids, ts=ts)
 
 
 
@@ -222,6 +236,17 @@ def target(db, collection, key, kita="", typ="", year=""):
     return real, row, d
 
 
+def comparison_back(value):
+    value = str(value or "")[:2048]
+    try:
+        parsed = urlsplit(value)
+    except ValueError:
+        return ""
+    if not parsed.scheme and not parsed.netloc and parsed.path == ROOT and parse_qs(parsed.query).get("tab") == ["einrichtungen"] and not any(ord(c)<32 for c in value):
+        return value
+    return ""
+
+
 @app.get(ROOT + "/edit/{collection}/{key}")
 def kita_be_edit(request: Request, collection: str, key: str, kita: str = "", typ: str = "", year: str = "", user: User = Depends(current_user), db: Session = Depends(get_db)):
     access(user, edit=True, admin=collection == "config")
@@ -230,7 +255,16 @@ def kita_be_edit(request: Request, collection: str, key: str, kita: str = "", ty
             raise HTTPException(404)
         key = uuid.uuid4().hex
     _, row, d = target(db, collection, key, kita, typ, year)
-    return page(request, user, mode="edit", collection=collection, key=key, d=d, version=row.version if row else 0, data=data_for(db), today=now(), dms_on="dms" in enabled_modules())
+    data = data_for(db, user)
+    if collection == "kitas":
+        d = data["kitas"].get(key, d)
+    from . import dms
+    binding = db.get(KitaModuleBinding,1) if collection=="config" else None
+    if collection=="config":
+        d = {**d, "dms_area_id":binding.area_id if binding and binding.area_id else "", "dms_ref_no":binding.ref_no if binding else ""}
+    config_groups = list(db.scalars(select(Group).order_by(Group.name))) if collection=="config" else []
+    config_areas = [(a,depth) for a,depth in dms.tree(db) if a.id not in kd.protected_areas(db,dms.areas(db)) and a.system_key!=dms.UNSORTED] if collection=="config" else []
+    return page(request, user, config_group=str(binding.group_id) if binding and binding.group_id else "", config_groups=config_groups, config_areas=config_areas, selected_org=request.query_params.get("org_id",""), mode="edit", collection=collection, key=key, d=d, version=row.version if row else 0, data=data, overview_back=comparison_back(request.query_params.get("back")), org_choices=ko.choices(db,user) if collection=="kitas" and not row else [], today=now(), dms_on="dms" in enabled_modules())
 
 
 @app.post(ROOT + "/edit/{collection}/{key}", dependencies=[Depends(check_csrf)])
@@ -242,10 +276,36 @@ async def kita_be_save(request: Request, collection: str, key: str, user: User =
         raise HTTPException(409, "Der Eintrag wurde inzwischen geändert.")
     paths = []
     try:
-        cleaned = be.clean(collection, form)
-        if collection == "kitas" and cleaned.get("standortVon"):
-            if cleaned["standortVon"] == key or not db.get(KitaRecord, ("kitas", cleaned["standortVon"])):
-                raise ValueError("Ungültiger Hauptstandort")
+        node = None
+        if collection == "kitas":
+            if row:
+                master = data_for(db,user)["kitas"][key]
+                if not master.get("org_id"):
+                    raise HTTPException(409,"Die Einrichtung muss zuerst mit der Organisation verknüpft werden.")
+                # Master data are edited only in the organization workspace.
+                cleaned = be.clean(collection, {**dict(form), **{f: master.get(f,"") for f in ko.MASTER_FIELDS}})
+            else:
+                node = ko.select_node(db,user,form.get("org_id"))
+                cleaned = be.clean(collection, {**dict(form), "name":node.name, "strasse":node.street or "", "ort":" ".join(x for x in (node.zip,node.city) if x), "standortVon":""})
+        else:
+            cleaned = be.clean(collection, form)
+        if collection == "config":
+            group_raw = str(form.get("kita_group_id",""))
+            area_raw = str(form.get("dms_area_id",""))
+            from . import dms
+            if group_raw and (not group_raw.isdigit() or not db.get(Group,int(group_raw))):
+                raise ValueError("Ungültige Benutzergruppe.")
+            if area_raw and (not area_raw.isdigit() or not db.get(DmsArea,int(area_raw)) or int(area_raw) in kd.protected_areas(db,dms.areas(db))):
+                raise ValueError("Ungültiger Aktenplanbereich.")
+            binding = db.get(KitaModuleBinding,1)
+            if binding is None:
+                binding = KitaModuleBinding(id=1)
+                db.add(binding)
+            binding.group_id = int(group_raw) if group_raw else None
+            binding.area_id = int(area_raw) if area_raw else None
+            binding.ref_no = " ".join(str(form.get("dms_ref_no","")).split())[:60]
+            d.pop("dms_area_id",None)
+            d.pop("dms_ref_no",None)
         if collection == "anpassung":
             payload = json.loads(row.payload)
             history = dict(payload.get("anpassungen") or {})
@@ -276,6 +336,8 @@ async def kita_be_save(request: Request, collection: str, key: str, user: User =
                 db.add(doc)
                 db.flush()
                 kd.store(db, user, doc, data_for(db), (payload["kita"], collection, key), paths)
+        if collection == "config":
+            payload["config_revision"] = uuid.uuid4().hex  # Preserve optimistic locking for binding-only edits.
         payload["geaendert"] = now().isoformat()
         encoded = json.dumps(payload, ensure_ascii=False, allow_nan=False)
     except (ValueError, TypeError, OverflowError, OSError) as exc:
@@ -292,12 +354,21 @@ async def kita_be_save(request: Request, collection: str, key: str, user: User =
         db.add(KitaRecord(collection=real, key=key, payload=encoded))
     audit(db, user, "save", collection + "/" + key)
     try:
+        if collection == "kitas" and node is not None:
+            db.flush()
+            db.add(KitaOrgLink(kita_key=key, org_id=node.id))
         commit(db)
     except Exception:
         db.rollback()
         kd.cleanup(paths)
         raise
     flash(request, "Eintrag gespeichert.")
+    if collection=="config":
+        from .main import _badge_cache
+        _badge_cache.clear()
+    back = comparison_back(form.get("overview_back"))
+    if back:
+        return redirect(back)
     kid = key if real == "kitas" else payload.get("kita")
     return redirect(ROOT + ("?kita=" + quote(kid) if kid else "?tab=" + ("kontakte" if real == "kontakte" else "start")))
 
@@ -498,7 +569,8 @@ async def kita_be_import(request: Request, user: User = Depends(current_user), d
                             docs[asset] = KitaDocument(id=asset, name=name, media_type=media(content), content=content)
                     # Existing settings are preserved; never import a hard-coded signature.
                     if c == "config":
-                        d.pop("signatur", None)
+                        for private_setting in ("signatur","dms_area_id","dms_ref_no","kita_group_id"):
+                            d.pop(private_setting,None)
                         if db.get(KitaRecord, (c, key)):
                             continue
                     db.add(KitaRecord(collection=c, key=key, payload=json.dumps(d, ensure_ascii=False, allow_nan=False)))
@@ -507,6 +579,7 @@ async def kita_be_import(request: Request, user: User = Depends(current_user), d
             refs = kd.refs(source)
             for asset, doc in docs.items():
                 kd.store(db, user, doc, source, refs.get(asset, ("", "", "")), paths)
+        ko.import_unlinked(db, user)
         audit(db, user, "import", "legacy_seed")
         commit(db)
     except (zipfile.BadZipFile, KeyError, ValueError, TypeError, OverflowError, RuntimeError, OSError) as exc:

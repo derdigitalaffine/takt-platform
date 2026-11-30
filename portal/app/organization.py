@@ -372,6 +372,9 @@ def delete_role(db, actor, data):
 
 
 def protected_group(db, group_id):
+    from .kita_be_models import KitaModuleBinding
+    if db.scalar(select(KitaModuleBinding.id).where(KitaModuleBinding.group_id==group_id)):
+        return True
     return bool(
         db.scalar(select(OrgRoleGrant.id).where(OrgRoleGrant.group_id == group_id))
     )

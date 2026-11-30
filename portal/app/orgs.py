@@ -115,6 +115,7 @@ def usage(db, org: Organization) -> dict[str, int]:
     from .calendar_models import Calendar, CalendarEvent
     from .leave_models import LeaveRequest, LeavePolicy
     from .leave_extensions import Closure
+    from .kita_be_models import KitaOrgLink
 
     return {
         "Kalender": db.scalar(
@@ -161,6 +162,7 @@ def usage(db, org: Organization) -> dict[str, int]:
             select(func.count(Form.id)).where(Form.org_id == org.id)
         )
         or 0,
+        "Kita-Fachakten": db.scalar(select(func.count(KitaOrgLink.kita_key)).where(KitaOrgLink.org_id == org.id)) or 0,
         "Einrichtungen": len(org.children),
     }
 

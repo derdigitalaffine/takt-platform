@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import (
     Boolean, Date, DateTime, Float, UniqueConstraint, ForeignKey, Integer, String, Text, create_engine, event, inspect, select, text,
 )
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker, object_session
 
 from .config import settings
 
@@ -97,7 +97,16 @@ class User(Base):
         return {p for p in (self.permissions or "").split(",") if p in PERMISSIONS}
 
     def can(self, perm: str) -> bool:
-        return bool(self.is_admin or perm in self.perms)
+        if self.is_admin or perm in self.perms:
+            return True
+        if perm in {"kita_be_read", "kita_be_edit"} and self.active and self.id is not None:
+            db = object_session(self)
+            if db is not None:
+                from .kita_be_models import KitaModuleBinding
+                group_id = db.scalar(select(KitaModuleBinding.group_id).where(KitaModuleBinding.id == 1))
+                if group_id is not None:
+                    return db.scalar(select(GroupMember.user_id).where(GroupMember.group_id==group_id,GroupMember.user_id==self.id)) is not None
+        return False
 
 
 # Bereiche, die einzeln pro Benutzer freigeschaltet werden
@@ -3289,6 +3298,10 @@ def init_db() -> None:
         # moves and edits never get reset by migrations or app restarts.
         from .organization_groups import ensure_all as ensure_organization_groups
         ensure_organization_groups(db)
+        from .kita_be_org import import_unlinked as import_kita_organizations
+        import_kita_organizations(db)
+        from .kita_be_dms import migrate_legacy_area
+        migrate_legacy_area(db)
         from .anliegen import seed as seed_anliegen
         seed_anliegen(db)
         seed_map_layers(db)

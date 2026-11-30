@@ -1,6 +1,7 @@
 """Canonical DMS storage for Kita evidence, with live specialist ACL."""
 from sqlalchemy import select, text
 from .db import DmsArea, DmsRecord, DmsFile, utcnow
+from .kita_be_models import KitaModuleBinding
 from .kita_be_models import KitaDmsLink, KitaDocument
 from . import kita_be as be
 
@@ -35,11 +36,58 @@ def protected_areas(db, areas):
 def constrain_levels(db, user, result, areas):
     from .kita_be_tasks import visible
     for aid in protected_areas(db, areas):
-        if visible(db, user):
-            result[aid] = 1  # Fachmodul owns updates; generic DMS edits are intentionally read-only.
+        if aid in result and visible(db, user):
+            result[aid] = 1  # No automatic folder ACL; special records use record-level access.
         else:
             result.pop(aid, None)
     return result
+
+
+def settings_for(db):
+    row = db.get(KitaModuleBinding, 1)
+    return {"dms_area_id": row.area_id, "dms_ref_no":row.ref_no} if row else {}
+
+
+def default_area(db, cfg=None):
+    """Use a selected Aktenplan node; otherwise the ordinary unsorted inbox."""
+    from . import dms
+    cfg = settings_for(db) if cfg is None else cfg
+    raw = str(cfg.get("dms_area_id") or "")
+    area = db.get(DmsArea, int(raw)) if raw.isdigit() else None
+    if area is not None and area.id not in protected_areas(db, dms.areas(db)):
+        return area
+    return dms.unsorted(db)
+
+
+def migrate_legacy_area(db):
+    """Move only automatically filed old Kita entries, never overwrite a later manual filing."""
+    legacy = area_id(db)
+    if legacy is None:
+        return 0
+    rows = list(db.scalars(select(DmsRecord).where(DmsRecord.kind=="kita_be", DmsRecord.area_id==legacy)))
+    if not rows:
+        return 0
+    target = default_area(db)
+    for record in rows:
+        record.area_id = target.id
+        record.area_manual = False
+        record.updated_at = utcnow()
+    db.flush()
+    return len(rows)
+
+
+def may_sort(db, user, record, target):
+    from . import dms
+    from .kita_be_tasks import visible
+    if not visible(db,user) or not user.can("kita_be_edit") or record.kind!="kita_be" or record.archived_at:
+        return False
+    if target.id in protected_areas(db,dms.areas(db)):
+        return False
+    # Sorting does not grant ordinary area access. Use existing write ACL or
+    # the specifically configured specialist filing destination / unsorted inbox.
+    return (dms.levels(db,user).get(target.id,0)>=dms.WRITE or
+            target.system_key==dms.UNSORTED or
+            target.id==settings_for(db).get("dms_area_id"))
 
 
 def refs(data):
@@ -67,10 +115,13 @@ def store(db, user, doc, data, ref, paths):
     title = be.TESTATE.get(row.get("typ"), "") if collection == "testate" else "Schulungsnachweis" if collection == "schulungen" else "Auflagennachweis" if collection == "auflagen" else "Bestandsnachweis"
     if not title:
         title = be.TESTATE.get(key.rsplit("__", 1)[-1], "Testat")
-    area = ensure_area(db)
-    record = DmsRecord(area_id=area.id, kind="kita_be", title=(name + " · " + title)[:300], ref_no=str(kita.get("aktenzeichen") or "")[:60], form_title="Kita-Betriebserlaubnisse", status="Abgelegt", owner_id=user.id, created_by=user.name, area_manual=True,
+    cfg = settings_for(db)
+    dms.unsorted(db)  # Ensure the standard inbox is also available for later manual sorting.
+    area = default_area(db,cfg)
+    reference = str(kita.get("aktenzeichen") or cfg.get("dms_ref_no") or area.code or "")[:60]
+    record = DmsRecord(area_id=area.id, kind="kita_be", title=(name + " · " + title)[:300], ref_no=reference, form_title="Kita-Betriebserlaubnisse", status="Abgelegt", owner_id=user.id, created_by=user.name, area_manual=False,
                        note="Nachweis aus dem Fachmodul Kita-Betriebserlaubnisse; Änderungen und neue Fassungen werden im Fachmodul geführt.",
-                       text=(" ".join([name, title, doc.name])).lower()[:200000])
+                       text=(" ".join([name, title, doc.name, reference])).lower()[:200000])
     db.add(record)
     db.flush()
     file = dms._store(record, doc.name, doc.content, "dokument", user.name, mime=doc.media_type, written_paths=paths)
