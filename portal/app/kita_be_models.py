@@ -70,3 +70,14 @@ class KitaModuleBinding(Base):
     group_id: Mapped[int | None] = mapped_column(ForeignKey("groups.id", ondelete="SET NULL"), nullable=True)
     area_id: Mapped[int | None] = mapped_column(ForeignKey("dms_areas.id", ondelete="SET NULL"), nullable=True)
     ref_no: Mapped[str] = mapped_column(String(60), default="")
+
+
+class KitaMailAttempt(Base):
+    """One explicit send per form token; no duplicate delivery on double-click/reload."""
+    __tablename__ = "kita_be_mail_attempts"
+    token: Mapped[str] = mapped_column(String(32),primary_key=True)
+    actor_id: Mapped[int] = mapped_column(Integer,index=True)
+    collection: Mapped[str] = mapped_column(String(24))
+    item_key: Mapped[str] = mapped_column(String(100))
+    status: Mapped[str] = mapped_column(String(16),default="sending")
+    at: Mapped[datetime] = mapped_column(DateTime,default=utcnow,index=True)
