@@ -1,8 +1,10 @@
 """Canonical DMS storage for Kita evidence, with live specialist ACL."""
-from sqlalchemy import select, text
+import json
+import logging
+from sqlalchemy import select, text, update
 from .db import DmsArea, DmsRecord, DmsFile, utcnow
 from .kita_be_models import KitaModuleBinding
-from .kita_be_models import KitaDmsLink, KitaDocument
+from .kita_be_models import KitaDmsLink, KitaDocument, KitaRecord
 from . import kita_be as be
 
 AREA = "kita_be"
@@ -119,13 +121,15 @@ def store(db, user, doc, data, ref, paths):
     dms.unsorted(db)  # Ensure the standard inbox is also available for later manual sorting.
     area = default_area(db,cfg)
     reference = str(kita.get("aktenzeichen") or cfg.get("dms_ref_no") or area.code or "")[:60]
-    record = DmsRecord(area_id=area.id, kind="kita_be", title=(name + " · " + title)[:300], ref_no=reference, form_title="Kita-Betriebserlaubnisse", status="Abgelegt", owner_id=user.id, created_by=user.name, area_manual=False,
+    actor_name = user.name if user else "Kita-Fachmodul (Bestandsübernahme)"
+    actor_id = user.id if user else None
+    record = DmsRecord(area_id=area.id, kind="kita_be", title=(name + " · " + title)[:300], ref_no=reference, form_title="Kita-Betriebserlaubnisse", status="Abgelegt", owner_id=actor_id, created_by=actor_name, area_manual=False,
                        note="Nachweis aus dem Fachmodul Kita-Betriebserlaubnisse; Änderungen und neue Fassungen werden im Fachmodul geführt.",
                        text=(" ".join([name, title, doc.name, reference])).lower()[:200000])
     db.add(record)
     db.flush()
-    file = dms._store(record, doc.name, doc.content, "dokument", user.name, mime=doc.media_type, written_paths=paths)
-    file.uploaded_by_id = user.id
+    file = dms._store(record, doc.name, doc.content, "dokument", actor_name, mime=doc.media_type, written_paths=paths)
+    file.uploaded_by_id = actor_id
     db.flush()
     link = KitaDmsLink(asset_id=doc.id, file_id=file.id, kita_id=kid, collection=collection, item_key=key)
     db.add(link)
@@ -134,6 +138,50 @@ def store(db, user, doc, data, ref, paths):
     dms.log(db, user, "abgelegt", "Kita-Fachnachweis in geschütztem Fachbereich abgelegt.")
     db.flush()
     return link
+
+
+def migrate_pending(db, user=None):
+    """Retry-safe, per-document migration of the old byte store.
+
+    Each entry commits independently, including its DMS link. A failed
+    write rolls back its metadata, deletes only newly written files and
+    leaves the original bytes intact. An empty/unrecoverable original
+    must never be reported as successfully migrated.
+    """
+    from . import dms
+    from .kita_be_tasks import enabled
+    if not dms.enabled(db) or not enabled(db):
+        return 0, 0
+    data = {c:{} for c in be.COLLECTIONS}
+    for row in db.scalars(select(KitaRecord)):
+        if row.collection in data:
+            data[row.collection][row.key] = json.loads(row.payload)
+    from .kita_be_org import apply_master_data
+    apply_master_data(db, data)
+    references = refs(data)
+    ids = list(db.scalars(select(KitaDocument.id).where(
+        ~KitaDocument.id.in_(select(KitaDmsLink.asset_id))).order_by(KitaDocument.id)))
+    db.rollback()  # No pending writes: caller uses a dedicated session or has committed.
+    moved = failed = 0
+    for key in ids:
+        paths = []
+        try:
+            # Serialize with the existing upload/migration transaction and
+            # recheck the link after locking, including concurrent startup.
+            db.execute(update(KitaDocument).where(KitaDocument.id==key).values(name=KitaDocument.name))
+            doc = db.get(KitaDocument,key)
+            if doc is None or db.get(KitaDmsLink,key):
+                db.rollback()
+                continue
+            store(db,user,doc,data,references.get(key, ("","","")),paths)
+            db.commit()
+            moved += 1
+        except Exception:
+            db.rollback()
+            cleanup(paths)
+            failed += 1
+            logging.getLogger(__name__).exception("Kita-DMS: Bestandsnachweis konnte nicht übernommen werden.")
+    return moved, failed
 
 
 def cleanup(paths):

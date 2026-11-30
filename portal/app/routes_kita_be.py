@@ -115,8 +115,10 @@ def kita_be_home(request: Request, kita: str = "", kind: str = "", level: str = 
         args = {"tab":"einrichtungen", **overview_params, **changes}
         return ROOT + "?" + urlencode({k:v for k,v in args.items() if v})
     dms_on = "dms" in enabled_modules()
-    pending_docs = db.scalar(select(KitaDocument.id).where(~KitaDocument.id.in_(select(KitaDmsLink.asset_id))).limit(1)) is not None
-    return page(request, user, ov=ov, overview_rows=overview_filtered, overview_stats=overview_stats, overview_params=overview_params, overview_url=overview_url, dms_on=dms_on, dms_area=bool(dms_on and db.scalar(select(KitaDmsLink.asset_id).limit(1))), pending_docs=pending_docs, mode="home", data=data, items=filtered, all_items=items, matrix=matrix, kita=kita, kind=kind, level=level, tab=tab, today=now(), latest=be.latest(data["schulungen"]), filter_kita=filter_kita, tasks_on=tasks_on, task_by_item=by_item, linked_tasks=selected_tasks, task_people=kt.people(db) if tasks_on else [], assignee=assignee, proxy_ids=proxy_ids, ts=ts)
+    from sqlalchemy import func
+    pending_docs = db.scalar(select(func.count(KitaDocument.id)).where(~KitaDocument.id.in_(select(KitaDmsLink.asset_id)))) or 0
+    linked_docs = db.scalar(select(func.count(KitaDmsLink.asset_id))) or 0
+    return page(request, user, ov=ov, overview_rows=overview_filtered, overview_stats=overview_stats, overview_params=overview_params, overview_url=overview_url, dms_on=dms_on, dms_area=dms_on, linked_docs=linked_docs, pending_docs=pending_docs, mode="home", data=data, items=filtered, all_items=items, matrix=matrix, kita=kita, kind=kind, level=level, tab=tab, today=now(), latest=be.latest(data["schulungen"]), filter_kita=filter_kita, tasks_on=tasks_on, task_by_item=by_item, linked_tasks=selected_tasks, task_people=kt.people(db) if tasks_on else [], assignee=assignee, proxy_ids=proxy_ids, ts=ts)
 
 
 
@@ -431,26 +433,12 @@ def kita_be_dms_record(key: str, user: User = Depends(current_user), db: Session
 @app.post(ROOT + "/dms-migration", dependencies=[Depends(check_csrf)])
 def kita_be_dms_migration(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
     access(user, edit=True, admin=True)
-    paths = []
-    try:
-        from sqlalchemy import text
-        db.execute(text("UPDATE kita_be_documents SET name=name WHERE id=''"))
-        data = data_for(db)
-        refs = kd.refs(data)
-        documents = list(db.scalars(select(KitaDocument).where(~KitaDocument.id.in_(select(KitaDmsLink.asset_id)))))
-        for doc in documents:
-            kd.store(db, user, doc, data, refs.get(doc.id, ("", "", "")), paths)
-        audit(db, user, "dms_migration", str(len(documents)))
-        commit(db)
-    except (OSError, ValueError):
-        db.rollback()
-        kd.cleanup(paths)
-        raise HTTPException(422, "DMS-Migration fehlgeschlagen. Die Originaldaten bleiben erhalten.") from None
-    except Exception:
-        db.rollback()
-        kd.cleanup(paths)
-        raise
-    flash(request, f"{len(documents)} Bestandsnachweise in der TAKT-Ablage abgelegt.")
+    if "dms" not in enabled_modules():
+        raise HTTPException(409,"Bitte zuerst die Dokumentenablage aktivieren.")
+    moved, failed = kd.migrate_pending(db,user)
+    audit(db,user,"dms_migration",f"{moved}/{failed}")
+    commit(db)
+    flash(request,f"{moved} Bestandsnachweise in der TAKT-Ablage abgelegt. {failed} fehlgeschlagen; Originaldaten bleiben erhalten.", "error" if failed else "ok")
     return redirect(ROOT + "?tab=dokumente")
 
 

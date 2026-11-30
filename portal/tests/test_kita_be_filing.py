@@ -63,3 +63,27 @@ def test_legacy_migration_preserves_existing_manual_locations():
         assert a.area_id==dms.unsorted(db).id and b.area_id==normal.id
         assert kd.migrate_legacy_area(db)==0
     engine.dispose()
+
+
+def test_pending_documents_automatic_recovery_is_idempotent(tmp_path, monkeypatch):
+    from app.kita_be_models import KitaDocument, KitaDmsLink, KitaRecord
+    import json
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    monkeypatch.setattr(dms,"files_dir",lambda rid: tmp_path / str(rid))
+    with Session(engine) as db:
+        db.add_all([Setting(key="module_kita_be",value="1"),Setting(key="module_dms",value="1"),
+                    KitaRecord(collection="kitas",key="a",payload='{"name":"Kita Beispiel"}'),
+                    KitaRecord(collection="testate",key="a__bauaufsicht",payload=json.dumps({"kita":"a","typ":"bauaufsicht","assetId":"a"*32})),
+                    KitaDocument(id="a"*32,name="Bestand.pdf",media_type="application/pdf",content=b"%PDF-1.4 synthetic"),
+                    KitaDocument(id="b"*32,name="Fehler.pdf",media_type="application/pdf",content=b"")])
+        db.commit()
+        assert kd.migrate_pending(db)==(1,1)
+        file=kd.destination(db,"a"*32)
+        assert file.record.area.system_key==dms.UNSORTED
+        assert (tmp_path / str(file.record_id) / file.file).read_bytes()==b"%PDF-1.4 synthetic"
+        assert db.get(KitaDocument,"a"*32).content==b""
+        assert db.get(KitaDmsLink,"b"*32) is None
+        assert kd.migrate_pending(db)==(0,1)
+        assert len(list(db.scalars(select(DmsRecord))))==1
+    engine.dispose()

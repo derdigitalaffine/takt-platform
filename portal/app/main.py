@@ -91,6 +91,15 @@ async def lifespan(_app: FastAPI):
     init_db()
     bootstrap_admin()
     with SessionLocal() as db:
+        try:
+            from .kita_be_dms import migrate_pending
+            moved, failed = migrate_pending(db)
+            if moved or failed:
+                log.info("Kita-DMS-Bestandsübernahme: %s übernommen, %s fehlgeschlagen", moved, failed)
+        except Exception:
+            db.rollback()
+            log.exception("Kita-DMS-Bestandsübernahme fehlgeschlagen; Portalstart wird fortgesetzt.")
+    with SessionLocal() as db:
         proxy.sync(get_settings(db))
         access.sync(db)
         try:
@@ -2641,6 +2650,16 @@ async def admin_modules_save(request: Request, user: User = Depends(admin_user),
         set_setting(db, setting, "1" if data.get(key) == "1" else "0")
     db.commit()
     _module_cache["at"] = 0.0
+    if data.get("kita_be")=="1" and data.get("dms")=="1":
+        from .kita_be_dms import migrate_pending
+        try:
+            with SessionLocal() as migration_db:
+                moved, failed = migrate_pending(migration_db)
+            if moved or failed:
+                flash(request,f"Kita-DMS: {moved} Bestandsnachweise übernommen; {failed} fehlgeschlagen.", "error" if failed else "ok")
+        except Exception:
+            log.exception("Kita-DMS-Bestandsübernahme bei Modulaktivierung fehlgeschlagen")
+            flash(request,"Kita-DMS-Bestandsübernahme fehlgeschlagen. Bitte im Fachmodul prüfen.","error")
     flash(request, "Module gespeichert. Abgeschaltete Module sind sofort für alle unerreichbar; ihre Daten "
                    "bleiben erhalten und sind nach dem Wiedereinschalten wieder da.")
     return redirect("/admin/modules")

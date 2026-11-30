@@ -174,3 +174,15 @@ def test_navigation_context_is_request_scoped(monkeypatch):
     assert len(calls)==12
     main._navigation_context(Request({'type':'http'}),one)
     assert len(calls)==18
+
+
+def test_kita_separate_navigation_category():
+    from types import SimpleNamespace
+    user=SimpleNamespace(is_admin=False,can=lambda p:p=="kita_be_read",nav_json="",perms={"kita_be_read"})
+    # Exercise the canonical item and catalog category, without changing user preferences.
+    item=nav.BY_ID["kita_be"]
+    ctx=SimpleNamespace(modules={"kita_be"},can=user.can)
+    assert item.group=="kitas" and nav.GROUPS[item.group]=="Kindertagesstätten"
+    assert item.show(ctx)
+    ctx.modules=set()
+    assert not item.show(ctx)
