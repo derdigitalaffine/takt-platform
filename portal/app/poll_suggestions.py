@@ -150,6 +150,7 @@ def submit(db, poll, person, data, *, locked=False):
 def decide(db, poll, proposal_id, actor, action):
     lock(db, poll)
     poll_lifecycle.mutable(poll)
+    poll_lifecycle.require_owner(poll, actor)
     proposal = db.get(PollSuggestion, proposal_id, populate_existing=True)
     if proposal is None or proposal.poll_id != poll.id:
         raise HTTPException(404, "Vorschlag nicht gefunden.")
