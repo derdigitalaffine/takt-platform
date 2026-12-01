@@ -118,6 +118,7 @@
   {% set mine = participant.answers if participant else {} %}
   <form method="post" action="{{ action }}" class="card mb-5">
     <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="shown_options" value="{{ poll.options|map(attribute='id')|join(',') }}">
     <div class="d-none" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></div>
     <div class="card-header fw-semibold">{{ 'Ihre Antwort ändern' if participant and participant.answered_at else 'Ihre Antwort' }}</div>
     <div class="card-body">
@@ -133,11 +134,11 @@
         <button type="button" class="btn btn-sm btn-outline-danger py-0" data-poll-all="no"><i class="fa-solid fa-xmark me-1"></i>Nein</button></div>{% endif %}
       <p class="small text-secondary mb-2">{% if poll.single_choice %}Bitte wählen Sie <strong>einen</strong> Termin.{% else %}Wählen Sie für jeden Vorschlag: <span class="text-success"><i class="fa-solid fa-check"></i> Ja</span>{% if poll.allow_maybe %}, <span class="text-warning-emphasis"><i class="fa-solid fa-question"></i> Wenn nötig</span>{% endif %} oder <span class="text-danger"><i class="fa-solid fa-xmark"></i> Nein</span>.{% endif %}</p>
       <div class="list-group mb-3">
-      {% for o in poll.options %}{% set pp = parts(o) %}{% set v = mine.get(o.id|string, 'no') %}{% set c = counts[o.id] %}{% set is_full = o.id in full and v != 'yes' %}
+      {% for o in poll.options %}{% set pp = parts(o) %}{% set v = mine.get(o.id|string, '' if participant and participant.answered_at else 'no') %}{% set c = counts[o.id] %}{% set is_full = o.id in full and v != 'yes' %}
         <div class="list-group-item d-flex flex-wrap align-items-center gap-2 poll-option-row {{ 'is-full' if is_full }}">
           {{ m.date_tile(pp) }}
           <div class="flex-grow-1"><div class="fw-semibold">{{ pp.time }}</div>
-            <div class="small text-secondary">{% if o.note %}{{ o.note }} · {% endif %}{% if not poll.hidden %}{{ c.yes }} Ja{% if poll.allow_maybe and c.maybe %}, {{ c.maybe }} wenn nötig{% endif %}{% endif %}
+            <div class="small text-secondary">{% if participant and participant.answered_at and o.id|string not in mine %}<span class="text-primary fw-semibold">Noch nicht bewertet · </span>{% endif %}{% if o.note %}{{ o.note }} · {% endif %}{% if not poll.hidden %}{{ c.yes }} Ja{% if poll.allow_maybe and c.maybe %}, {{ c.maybe }} wenn nötig{% endif %}{% endif %}
               {% if poll.max_per_option %} · {{ [poll.max_per_option - c.yes + (1 if v == 'yes' else 0), 0] | max }} von {{ poll.max_per_option }} Plätzen frei{% endif %}
               {% if o.id in best and not poll.hidden %} <i class="fa-solid fa-star text-warning" title="Meiste Zusagen"></i>{% endif %}</div></div>
           {% if poll.single_choice %}
