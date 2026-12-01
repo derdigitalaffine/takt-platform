@@ -39,7 +39,7 @@
   {% if poll.max_per_option %}<span class="badge text-bg-light border">{{ poll.max_per_option }} Plätze je Termin</span>{% endif %}
 </div>
 {% if poll.description %}<p class="text-secondary">{{ poll.description | richtext }}</p>{% endif %}
-{% if level >= 3 and suggestions %}
+{% if may_moderate_suggestions and suggestions %}
   {% if tab != 'conduct' %}<div class="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2"><span><i class="fa-solid fa-calendar-plus me-1"></i>{{ suggestions|length }} neue Terminvorschläge warten auf Prüfung.</span><a class="btn btn-sm btn-outline-dark" href="{{ base }}?tab=conduct#terminvorschlaege">Vorschläge prüfen</a></div>
   {% else %}
   <section class="card mb-4" id="terminvorschlaege"><div class="card-header fw-semibold">Terminvorschläge aus dem Teilnehmerkreis ({{ suggestions|length }})</div>
@@ -56,11 +56,11 @@
       </ul>
     </div></section>
   {% endif %}
-{% elif tab == 'conduct' and level >= 3 and poll.allow_suggestions %}
+{% elif tab == 'conduct' and may_moderate_suggestions and poll.allow_suggestions %}
   <section class="card mb-4" id="terminvorschlaege"><div class="card-body"><h2 class="h5">Terminvorschläge aus dem Teilnehmerkreis</h2><p class="mb-0 text-secondary">{{ 'Keine Vorschläge warten auf Freigabe.' if poll.approve_suggestions else 'Neue Vorschläge werden direkt zur Abstimmung gestellt.' }}</p></div></section>
 {% endif %}
 
-{% if tab == 'conduct' and level >= 3 and suggestion_history %}
+{% if tab == 'conduct' and may_moderate_suggestions and suggestion_history %}
   <details class="card mb-4"><summary class="card-header">Bereits bearbeitete Teilnehmervorschläge ({{ suggestion_history|length }})</summary><div class="card-body">
     <ul class="list-group list-group-flush">{% for proposal in suggestion_history %}<li class="list-group-item d-flex flex-wrap justify-content-between gap-2"><div><strong>{{ parts(proposal).label }}</strong>{% if proposal.note %}<div>{{ proposal.note }}</div>{% endif %}<div class="small text-secondary">{{ proposal.participant.name if proposal.participant else 'Ehemalige teilnehmende Person' }}{% if proposal.decided_at %} · {{ proposal.decided_at | local }}{% endif %}</div></div><span class="badge align-self-start text-bg-{{ 'success' if proposal.status == 'approved' else 'secondary' }}">{{ 'Freigegeben' if proposal.status == 'approved' else 'Abgelehnt' }}{% if proposal.status == 'approved' and not proposal.option_id %} · nicht mehr in Auswahl{% endif %}</span></li>{% endfor %}</ul>
   </div></details>
