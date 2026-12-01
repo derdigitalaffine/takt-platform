@@ -266,7 +266,7 @@ def _send_guest(db, b: Booking, key: str, method: str, extra: dict | None = None
                           reply_to=deputy or (who.email if who else None), attachments=att)
 
 
-def _notify_owner(db, b: Booking, event: str, *, previous: str = "") -> None:
+def _notify_owner(db, b: Booking, event: str, *, previous: str = "", was_requested: bool = False) -> set[int]:
     """Zuständige Person (Terminart) und – wenn eingestellt – Besitzer:in der Seite informieren."""
     page = b.page
     targets = []
@@ -278,7 +278,7 @@ def _notify_owner(db, b: Booking, event: str, *, previous: str = "") -> None:
             and (booking_integration.owner_mail_enabled(page, event) or owner_must_handle_request)):
         targets.append(page.owner)
     if not targets:
-        return
+        return set()
     cfg = get_settings(db)
     free = "" if page.extended else str(sum(s["free"] for s in bookable(page, db=db)))
     for who in targets:
@@ -287,11 +287,13 @@ def _notify_owner(db, b: Booking, event: str, *, previous: str = "") -> None:
             "nachricht": "\n\n".join(x for x in (_answers_text(b), b.note or "") if x), "frei": free,
             "link": f"{settings.portal_base_url}/bookings/{page.id}",
             "vorher": previous, "status": "Bestätigung erforderlich" if b.status == "requested" else b.status}), cfg)
-        opts = booking_integration.options(page)
-        method = ("CANCEL" if event == "Absage" else "PUBLISH") if b.status == "booked" or event == "Absage" else ""
-        att = ([{"filename": "buergertermin.ics", "content": calendar_staff(db, b, method),
-                 "calendar_method": method}] if opts.get("staff_calendar_attachment") is True and method else None)
+        method = ("CANCEL" if event == "Absage" and not was_requested
+                  else "PUBLISH" if b.status == "booked" else "")
+        att = ([{"filename": "buergertermin-absage.ics" if method == "CANCEL" else "buergertermin.ics",
+                 "content": calendar_staff(db, b, method), "calendar_method": method}]
+               if method and booking_integration.staff_attachment_enabled(page, who) else None)
         notify.enqueue(db, who.email, subject, body, "booking_owner", cfg, attachments=att)
+    return {who.id for who in targets}
 
 
 def _notify_reassigned(db, booking: Booking, previous_provider: User,
@@ -310,7 +312,7 @@ def _notify_reassigned(db, booking: Booking, previous_provider: User,
     )
     from . import booking_integration
     att = None
-    if booking_integration.options(booking.page).get("staff_calendar_attachment") is True:
+    if booking_integration.staff_attachment_enabled(booking.page, previous_provider):
         att = [{"filename": "buergertermin-absage.ics",
                 "content": calendar_staff(db, booking, "CANCEL",
                                           prior_start=prior_start, prior_end=prior_end),
@@ -429,8 +431,9 @@ def move(db, b: Booking, start: datetime) -> str:
             meeting.ics_sequence = (meeting.ics_sequence or 0) + 1
     _send_guest(db, b, "booking_update", "REQUEST" if b.status == "booked" else "",
                 {"vorher": old_label})
-    _notify_owner(db, b, "Termin verschoben", previous=old_label)
-    if old_responsible is not None and old_responsible != responsible(b):
+    notified = _notify_owner(db, b, "Termin verschoben", previous=old_label)
+    if (b.status == "booked" and old_responsible is not None and old_responsible != responsible(b)
+            and old_responsible.id not in notified):
         _notify_reassigned(db, b, old_responsible, old_start, old_end)
     return ""
 
@@ -448,7 +451,7 @@ def cancel(db, b: Booking, by: str, reason: str = "") -> None:
     _send_guest(db, b, "booking_cancelled", "" if was_requested else "CANCEL", {
         "grund": f"Begründung: {reason}" if reason else "",
         "wer": "Sie haben" if by == "guest" else (f"{b.page.owner.name} hat" if b.page.owner else "Der Anbieter hat")})
-    _notify_owner(db, b, "Absage")
+    _notify_owner(db, b, "Absage", was_requested=was_requested)
     if b.meeting_id:
         meeting = db.get(Meeting, b.meeting_id)
         if meeting:
