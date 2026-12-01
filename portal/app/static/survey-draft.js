@@ -58,7 +58,10 @@
       // Save before navigating; successful server mutation deletes this snapshot.
       if(!paused){dirty=true;save();}
       submitting=true;
-      pending.finally(()=>{submitting=false;bypass=true;form.requestSubmit(submitter||undefined);bypass=false;});
+      // A resolved pending promise can resume while the original submit event is
+      // still being dispatched (e.g. after a server validation error). Defer to
+      // a new task so the browser does not ignore a re-entrant requestSubmit.
+      pending.finally(()=>setTimeout(()=>{submitting=false;bypass=true;try{form.requestSubmit(submitter||undefined);}finally{bypass=false;}},0));
     });
     document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')save();});
   });
