@@ -1,7 +1,7 @@
 {% macro qform(q=None, kind='single') %}
 {% set draft = draft_question if (draft_question.get('question_id', '') == (q.id|string if q else '')) else {} %}
 {% set k = q.kind if q else kind %}{% set fid = 'q' ~ (q.id if q else 'new-' ~ k) %}{% set st = settings_of(q) if q else {} %}
-<form data-unsaved method="post" action="/votes/live/{{ poll.id }}/fragen" class="row g-2">
+<form data-unsaved method="post" action="/votes/live/{{ poll.id }}/fragen" class="row g-2" data-survey-draft="live:{{ poll.id }}:{{ q.id if q else ('new-' ~ k) }}">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="return_tab" value="build"><input type="hidden" name="question_id" value="{{ q.id if q else '' }}"><input type="hidden" name="kind" value="{{ k }}">
   <p class="small text-secondary col-12 mb-0" id="{{ fid }}-help">Frage und Antworten werden erst nach dem Start für Teilnehmende freigegeben.</p>
   <div class="col-12"><label class="form-label small" for="{{ fid }}-t">Frage</label><input class="form-control" id="{{ fid }}-t" name="title" required maxlength="500" aria-describedby="{{ fid }}-help" value="{{ draft.get('title', q.title if q else '') }}" placeholder="z. B. Wie zufrieden sind Sie mit …?"></div>

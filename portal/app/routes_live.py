@@ -7,7 +7,7 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 
-from . import poll_lifecycle as lifecycle, links, live as lv, shortlinks as sl
+from . import poll_lifecycle as lifecycle, links, live as lv, shortlinks as sl, survey_editor_drafts as sd
 from .config import settings
 from .db import LivePoll, LiveQuestion, User, utcnow
 from .main import app, check_csrf, flash, get_db, rate_limit, redirect, render, require, session_user
@@ -104,8 +104,7 @@ async def live_question_save(request: Request, poll_id: int, user: User = Depend
         raise HTTPException(404)
     if q is None:
         if len(poll.questions) >= lv.MAX_QUESTIONS:
-            flash(request, f"Höchstens {lv.MAX_QUESTIONS} Fragen je Umfrage.", "error")
-            return redirect(f"/votes/live/{poll.id}")
+            return _edit_page(request,db,user,poll,"build",draft=dict(data),error=f"Höchstens {lv.MAX_QUESTIONS} Fragen je Umfrage.",status=422)
         q = LiveQuestion(poll_id=poll.id, position=len(poll.questions), title="", kind=str(data.get("kind", "single")))
     if q.kind == "quiz" and q.released:
         raise HTTPException(409, "Eine aufgelöste Quizfrage kann erst nach bewusstem Zurücksetzen verändert werden.")
@@ -120,6 +119,7 @@ async def live_question_save(request: Request, poll_id: int, user: User = Depend
         poll.questions.append(q)
     if poll.status == "open" and (poll.pacing == "free" or poll.current_id == q.id):
         lv.start_timer(q)
+    sd.clear(db,user,f"live:{poll.id}:{qid or ('new-'+str(data.get('kind','single')))}")
     db.commit()
     if poll.current_id is None:
         poll.current_id = q.id

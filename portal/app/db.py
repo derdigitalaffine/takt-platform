@@ -2089,6 +2089,15 @@ class CustomHoliday(Base):
     name: Mapped[str] = mapped_column(String(120))
 
 
+class SurveyEditorDraft(Base):
+    """Private, expiring editor recovery data; never a published survey."""
+    __tablename__ = "survey_editor_drafts"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id",ondelete="CASCADE"),primary_key=True)
+    editor_key: Mapped[str] = mapped_column(String(100),primary_key=True)
+    payload_enc: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime,default=utcnow,index=True)
+
+
 class Poll(Base):
     """Terminumfrage (wie Doodle): Teilnehmende stimmen je Terminvorschlag mit Ja, Wenn nötig oder Nein."""
     __tablename__ = "polls"

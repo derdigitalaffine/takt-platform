@@ -105,3 +105,32 @@ def survey_new(request: Request, user: User = Depends(current_user)):
     if not choices:
         raise HTTPException(403, 'Zum Anlegen einer Umfrage fehlt die Berechtigung.')
     return render(request, 'survey_new.html', user, kinds=surveys.KINDS, choices=choices)
+
+
+@app.get("/umfragen/editor-entwurf/{key}")
+def editor_draft_get(key:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    from fastapi.responses import JSONResponse
+    from . import survey_editor_drafts as sd
+    _modules();sd.authorize(db,user,key)
+    return JSONResponse(sd.get(db,user,key),headers={"Cache-Control":"no-store"})
+
+
+from .main import check_csrf
+
+@app.post("/umfragen/editor-entwurf/{key}",dependencies=[Depends(check_csrf)])
+async def editor_draft_save(request:Request,key:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    import json
+    from fastapi.responses import JSONResponse
+    from . import survey_editor_drafts as sd
+    _modules();kind=sd.authorize(db,user,key)
+    data=await request.form()
+    if data.get("operation")=="discard":
+        sd.clear(db,user,key);db.commit()
+        return JSONResponse({"ok":True},headers={"Cache-Control":"no-store"})
+    payload=str(data.get("payload",""))
+    if len(payload.encode())>sd.MAX_BYTES:raise HTTPException(413,"Entwurf zu groß.")
+    try:at=sd.save(db,user,key,kind,json.loads(payload))
+    except ValueError as exc:
+        db.rollback();raise HTTPException(422,str(exc)) from None
+    db.commit()
+    return JSONResponse({"at":at},headers={"Cache-Control":"no-store"})

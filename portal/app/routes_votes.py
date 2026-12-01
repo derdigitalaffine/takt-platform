@@ -13,7 +13,7 @@ from .main import (
     app, check_csrf, current_user, enabled_modules, flash, get_db, rate_limit, redirect, render, require, session_user,
 )
 from .planning import parse_emails
-from . import survey_validation as sv
+from . import survey_validation as sv, survey_editor_drafts as sd
 from .security import new_link_token
 
 vote_user = require("votes")
@@ -103,6 +103,7 @@ async def vote_create(request: Request, user: User = Depends(vote_user), db: Ses
         db.rollback()
         flash(request, err, "error")
         return _vote_error(request,user,None,data,raw,err)
+    sd.clear(db,user,"vote:simple" if data.get("simple")=="1" else "vote:new")
     db.commit()
     flash(request, "Abstimmung angelegt. Jetzt Wahlberechtigte festlegen und starten.")
     return redirect(f"/votes/{vote.id}")
@@ -162,6 +163,7 @@ async def vote_save(request: Request, vote_id: int, user: User = Depends(current
                 db.rollback()
                 flash(request, err, "error")
                 return _vote_error(request,user,vote,data,raw,err)
+    sd.clear(db,user,f"vote:{vote.id}")
     db.commit()
     flash(request, "Gespeichert.")
     return redirect(f"/votes/{vote.id}")

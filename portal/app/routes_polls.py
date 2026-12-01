@@ -16,7 +16,7 @@ from .main import (
     session_user, unique_room,
 )
 from .planning import parse_emails
-from . import survey_validation as sv
+from . import survey_validation as sv, survey_editor_drafts as sd
 from .security import new_link_token, room_slug
 
 poll_user = require("polls")
@@ -101,6 +101,7 @@ async def poll_create(request: Request, user: User = Depends(poll_user), db: Ses
     _apply_settings(poll, data)
     db.add(poll)
     pl.set_options(db, poll, options)
+    sd.clear(db,user,"poll:new")
     db.commit()
     flash(request, f"Entwurf mit {len(options)} Vorschlägen angelegt. Veröffentlichen Sie ihn, sobald alles bereit ist.")
     return redirect(f"/polls/{poll.id}?tab=share#einladen")
@@ -148,6 +149,7 @@ async def poll_update(request: Request, poll_id: int, user: User = Depends(curre
     options=pl.parse_options(json.dumps(rows))
     _apply_settings(poll, data)
     pl.set_options(db, poll, options)
+    sd.clear(db,user,f"poll:{poll.id}")
     db.commit()
     flash(request, "Terminumfrage gespeichert. Antworten zu unveränderten Vorschlägen bleiben erhalten.")
     return redirect(f"/polls/{poll.id}")
