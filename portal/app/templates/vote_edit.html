@@ -27,7 +27,7 @@
     {% if not locked %}<button class="btn btn-outline-primary mt-2" type="button" id="vote-add-q"><i class="fa-solid fa-plus me-1"></i>Frage hinzufügen</button>{% endif %}
   </section>
   <section class="col-12" id="wizard-rules" data-wizard-step="Abstimmungsregeln"><h2 class="h5" tabindex="-1" data-wizard-heading>Wie soll abgestimmt werden?</h2><p class="text-secondary small">Zugang, Geheimhaltung, Ergebnissichtbarkeit und weitere Regeln bestimmen.</p>
-    <details class="card" id="vote-rules" open><summary class="card-header"><i class="fa-solid fa-shield-halved me-2" aria-hidden="true"></i>Teilnahme & Wahlregeln</summary><div class="card-body">
+    <details class="card" id="vote-rules" {{ 'open' if vote or not simple }}><summary class="card-header"><i class="fa-solid fa-shield-halved me-2" aria-hidden="true"></i>Teilnahme & Wahlregeln</summary><div class="card-body">
       <fieldset class="mb-3" {% if vote and vote.voters and vote.status != 'draft' %}disabled{% endif %}><legend class="form-label fs-6">Geheimhaltung</legend>
         {% for k, s in secrecy.items() %}<div class="form-check mb-1"><input class="form-check-input" type="radio" name="secrecy" id="sec-{{ k }}" value="{{ k }}" {% if (d.get('secrecy',vote.secrecy if vote else 'anonymous' if simple else 'secret') if draft else vote.secrecy if vote else 'anonymous' if simple else 'secret') == k %}checked{% endif %}><label class="form-check-label" for="sec-{{ k }}"><strong>{{ s[0] }}</strong> <span class="small text-secondary d-block">{{ s[1] }}</span></label></div>{% endfor %}
       </fieldset>
