@@ -70,8 +70,8 @@
       {{ sw('notify_votes', 'Mich bei jeder Antwort per Mail informieren', draft.get('notify_votes')=='1' if draft else poll.notify_votes if poll else True) }}
       <fieldset class="border rounded p-3 mt-3 mb-3">
         <legend class="float-none w-auto px-2 fs-6 mb-2"><i class="fa-solid fa-calendar-plus me-1"></i>Termine durch Teilnehmende</legend>
-        {{ sw('allow_suggestions', 'Eigene Terminvorschläge erlauben', draft.get('allow_suggestions')=='1' if draft else poll.allow_suggestions if poll else False, 'Teilnehmende können über ihren persönlichen Teilnahmelink weitere Termine vorschlagen.') }}
-        {{ sw('approve_suggestions', 'Vorschläge erst nach Freigabe anzeigen', draft.get('approve_suggestions')=='1' if draft else poll.approve_suggestions if poll else True, 'Die planende Person prüft Vorschläge unter Durchführung. Bis zur Freigabe sehen andere Teilnehmende den Termin nicht.') }}
+        {{ sw('allow_suggestions', 'Eigene Terminvorschläge erlauben', draft.get('allow_suggestions')=='1' if draft else poll.allow_suggestions if poll else False, 'Teilnehmende können über den öffentlichen oder persönlichen Teilnahmelink weitere Termine vorschlagen, auch ohne vorherige Stimmabgabe.') }}
+        {{ sw('approve_suggestions', 'Vorschläge erst nach Freigabe anzeigen', draft.get('approve_suggestions')=='1' if draft else poll.approve_suggestions if poll else True, 'Die planende Person prüft Vorschläge unter Durchführung. Bis zur Freigabe sehen andere Teilnehmende den Termin nicht. Empfohlen bei öffentlichen Links.') }}
         <h3 class="h6 mt-3">Benachrichtigungen bei neuen freigegebenen Terminen</h3>
         <p class="form-text">Bei erforderlicher Freigabe wird erst nach Bestätigung eine E-Mail verschickt; bei direkter Veröffentlichung sofort. Abgelehnte Vorschläge lösen keine E-Mail aus.</p>
         {{ sw('suggestion_notify_owner', 'Mich als planende Person per E-Mail informieren', draft.get('suggestion_notify_owner')=='1' if draft else poll.suggestion_notify_owner if poll else False) }}
