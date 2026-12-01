@@ -131,10 +131,12 @@ def poll_detail(request: Request, poll_id: int, user: User = Depends(current_use
         c = counts[o.id]
         ranking.append({"option": o, **c, "missing": max(answered_n - c["yes"] - c["maybe"] - c["no"], 0),
                         "yes_pct": round(100 * c["yes"] / answered_n), "maybe_pct": round(100 * c["maybe"] / answered_n)})
-    suggestions = ps.pending(db, poll) if level >= sh.EDIT and not poll.archived_at else []
-    suggestion_history = [s for s in ps.history(db, poll) if s.status != "pending"] if level >= sh.EDIT and tab == "conduct" and not poll.archived_at else []
+    may_moderate = level >= sh.EDIT and lifecycle.owner(poll, user) and not poll.archived_at
+    suggestions = ps.pending(db, poll) if may_moderate else []
+    suggestion_history = [s for s in ps.history(db, poll) if s.status != "pending"] if may_moderate and tab == "conduct" else []
     return render(request, "poll.html", user, tab=tab, poll=poll, suggestions=suggestions, suggestion_history=suggestion_history,
-                  can_approve_suggestions=ps.available(poll) and poll.allow_suggestions, counts=counts, best=pl.best(poll, counts), ranking=ranking,
+                  can_approve_suggestions=may_moderate and ps.available(poll) and poll.allow_suggestions,
+                  may_moderate_suggestions=may_moderate, counts=counts, best=pl.best(poll, counts), ranking=ranking,
                   parts=pl.option_parts, answers=pl.ANSWERS, is_open=pl.is_open(poll), can_open_participation=bool(poll.options) and not (poll.expires_at and poll.expires_at < utcnow()), participation_expired=bool(poll.expires_at and poll.expires_at < utcnow()), participation_ready=bool(poll.options), public_url=public,
                   personal_link=pl.personal_link, users=users, groups=groups, errors=sl.QR_ERRORS,
                   answered=[p for p in poll.participants if p.answered_at],
@@ -394,7 +396,7 @@ def _vote_page(request: Request, db: Session, poll: Poll, participant: PollParti
                   own_suggestions=ps.history(db, poll, participant) if participant else [],
                   can_suggest=ps.available(poll) and poll.allow_suggestions,
                   suggestion_values=suggestion_values or {},
-                  personal_url=pl.personal_link(participant) if participant and participant.answered_at else "",
+                  personal_url=pl.personal_link(participant) if participant else "",
                   answered_count=sum(1 for p in poll.participants if p.answered_at))
     page.status_code = status
     return page
@@ -460,6 +462,10 @@ async def _save_vote(request: Request, db: Session, poll: Poll, p: PollParticipa
     rate_limit(request, "poll-vote", limit=40)
     data = await request.form()
     ps.lock(db, poll)
+    if p is not None:
+        p = db.get(PollParticipant, p.id, populate_existing=True)
+        if p is None:
+            return _closed_page(request, None)
     if not pl.is_open(poll):
         return _vote_page(request, db, poll, p, action, "Die Abstimmung ist beendet.", 409)
     if p is None:
@@ -586,6 +592,7 @@ async def poll_public_suggest(request: Request, token: str, db: Session = Depend
 def poll_suggestion_decide(request: Request, poll_id: int, proposal_id: int, action: str = Form(...),
                            user: User = Depends(current_user), db: Session = Depends(get_db)):
     poll, _ = _poll(db, poll_id, user, sh.EDIT)
+    lifecycle.require_owner(poll, user)
     try:
         ps.decide(db, poll, proposal_id, user, action)
         db.commit()
