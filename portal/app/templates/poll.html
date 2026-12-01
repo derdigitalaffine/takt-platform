@@ -39,6 +39,26 @@
   {% if poll.max_per_option %}<span class="badge text-bg-light border">{{ poll.max_per_option }} Plätze je Termin</span>{% endif %}
 </div>
 {% if poll.description %}<p class="text-secondary">{{ poll.description | richtext }}</p>{% endif %}
+{% if level >= 3 and suggestions %}
+  {% if tab != 'conduct' %}<div class="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2"><span><i class="fa-solid fa-calendar-plus me-1"></i>{{ suggestions|length }} neue Terminvorschläge warten auf Prüfung.</span><a class="btn btn-sm btn-outline-dark" href="{{ base }}?tab=conduct#terminvorschlaege">Vorschläge prüfen</a></div>
+  {% else %}
+  <section class="card mb-4" id="terminvorschlaege"><div class="card-header fw-semibold">Terminvorschläge aus dem Teilnehmerkreis ({{ suggestions|length }})</div>
+    <div class="card-body"><p class="small text-secondary">Erst nach Freigabe erscheint der Termin für alle. Erst dann werden die eingestellten Benachrichtigungen ausgelöst.</p>
+      {% if not can_approve_suggestions %}<p class="alert alert-secondary small">Eine Freigabe ist nur bei geöffneter Umfrage und aktivierten Teilnehmervorschlägen möglich. Ablehnen bleibt möglich.</p>{% endif %}
+      <ul class="list-group">
+      {% for proposal in suggestions %}<li class="list-group-item d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <div><strong>{{ parts(proposal).label }}</strong>{% if proposal.note %}<div class="small">{{ proposal.note }}</div>{% endif %}<div class="small text-secondary">Eingereicht von {{ proposal.participant.name if proposal.participant else 'ehemaliger teilnehmender Person' }} · {{ proposal.created_at | local }}</div></div>
+        <form method="post" action="{{ base }}/suggestions/{{ proposal.id }}" class="d-flex flex-wrap gap-2">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="btn btn-sm btn-success" name="action" value="approve" {% if not can_approve_suggestions %}disabled{% endif %}><i class="fa-solid fa-check me-1"></i>Freigeben</button>
+          <button class="btn btn-sm btn-outline-danger" name="action" value="reject"><i class="fa-solid fa-xmark me-1"></i>Ablehnen</button>
+        </form></li>{% endfor %}
+      </ul>
+    </div></section>
+  {% endif %}
+{% elif tab == 'conduct' and level >= 3 and poll.allow_suggestions %}
+  <section class="card mb-4" id="terminvorschlaege"><div class="card-body"><h2 class="h5">Terminvorschläge aus dem Teilnehmerkreis</h2><p class="mb-0 text-secondary">{{ 'Keine Vorschläge warten auf Freigabe.' if poll.approve_suggestions else 'Neue Vorschläge werden direkt zur Abstimmung gestellt.' }}</p></div></section>
+{% endif %}
 
 {% if tab == 'results' %}
 {% if poll.final_option %}
