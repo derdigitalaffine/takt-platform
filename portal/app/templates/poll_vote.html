@@ -95,12 +95,17 @@
           {% if suggestion.status == 'pending' %}<span class="badge text-bg-warning">Wartet auf Freigabe</span>{% elif suggestion.status == 'approved' %}<span class="badge text-bg-success">Freigegeben{% if not suggestion.option_id %} (nicht mehr in Auswahl){% endif %}</span>{% else %}<span class="badge text-bg-secondary">Abgelehnt</span>{% endif %}
         </li>{% endfor %}
       </ul>{% endif %}
-      {% if can_suggest and participant %}
+      {% if can_suggest %}
       <p class="small text-secondary">{% if poll.approve_suggestions %}Ihr Vorschlag wird erst nach Prüfung durch die planende Person zur Abstimmung gestellt.{% else %}Ihr Vorschlag steht unmittelbar allen Teilnehmenden zur Auswahl.{% endif %} Ihre bisherigen Antworten bleiben unverändert.</p>
       <form method="post" action="{{ action }}/suggest">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <div class="d-none" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></div>
         <div class="row g-2">
+          {% if not participant %}
+          <div class="col-12 col-sm-6"><label class="form-label" for="suggest-name">Ihr Name</label><input class="form-control" id="suggest-name" name="name" maxlength="120" required autocomplete="name" value="{{ suggestion_values.get('name', member.name if member else '') }}"></div>
+          <div class="col-12 col-sm-6"><label class="form-label" for="suggest-email">E-Mail{% if not poll.require_email %} (optional){% endif %}</label><input class="form-control" id="suggest-email" name="email" type="email" maxlength="255" autocomplete="email" {% if poll.require_email %}required{% endif %} value="{{ suggestion_values.get('email', member.email if member else '') }}"></div>
+          <div class="col-12"><p class="form-text mb-0">Sie können einen Vorschlag einreichen, ohne vorher für einen vorhandenen Termin zu stimmen. Danach erhalten Sie einen persönlichen Teilnahmelink.</p></div>
+          {% endif %}
           <div class="col-12 col-sm-4"><label class="form-label" for="suggest-date">Datum</label><input class="form-control" id="suggest-date" type="date" name="date" required value="{{ suggestion_values.get('date','') }}"></div>
           <div class="col-6 col-sm-4"><label class="form-label" for="suggest-start">Beginn (optional)</label><input class="form-control" id="suggest-start" type="time" name="start" value="{{ suggestion_values.get('start','') }}"></div>
           <div class="col-6 col-sm-4"><label class="form-label" for="suggest-end">Ende (optional)</label><input class="form-control" id="suggest-end" type="time" name="end" value="{{ suggestion_values.get('end','') }}"></div>
@@ -108,7 +113,6 @@
         </div>
         <button class="btn btn-outline-primary mt-3" type="submit"><i class="fa-solid fa-plus me-1"></i>{{ 'Vorschlag einreichen' if poll.approve_suggestions else 'Termin hinzufügen' }}</button>
       </form>
-      {% elif can_suggest %}<p class="mb-0 text-secondary">Sie können weitere Termine vorschlagen, sobald Sie Ihre erste Antwort gespeichert haben. Eingeladene Personen können direkt über ihren persönlichen Link vorschlagen.</p>
       {% endif %}
     </div>
   </section>
