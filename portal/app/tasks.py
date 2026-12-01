@@ -117,6 +117,12 @@ def audit(db, row, user, kind, text):
     row.updated_at = utcnow()
     db.add(TaskActivity(task_id=row.id, actor_id=user.id if user else None,
                         actor_name=user.name if user else 'System', kind=kind, text=text))
+    if row.source_type=="kita_be":
+        from .kita_be_models import KitaTaskLink
+        from .kita_be_journal import record
+        link=db.get(KitaTaskLink,row.id)
+        if link:
+            record(db,user,"task_activity",link.collection,link.item_key,row.source_id,f"Aufgabe #{row.id} · {kind}: {text}")
 
 
 def ping(db, row, users, event):

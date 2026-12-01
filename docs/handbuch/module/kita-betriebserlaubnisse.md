@@ -56,3 +56,12 @@ Der E-Mail-Dialog bietet nach Prüfung des bearbeitbaren Entwurfs Direktversand 
 ### Einrichtungsakte
 
 Die Einzelansicht zeigt die Stammdaten aus der Organisation, den Genehmigungsstand, die Erfassungsquote, offene Fachfristen und aktive TAKT-Aufgaben. Die Abschnittsnavigation führt zur Betriebserlaubnis, zum Handlungsbedarf, zur Jahresanpassung, zu den neun Testatkarten, den Auflagen und Schulungen. Symbole unterscheiden Facharten und Status; Text bleibt auch bei eingeschränkter Farbwahrnehmung sichtbar. Kontextinformationen erscheinen per Maus, Tastaturfokus oder Antippen des Fragezeichens. Dokumente, frühere Fassungen, Aufgaben und E-Mail-Entwürfe sind direkt erreichbar. Die fachliche Fristenlogik bleibt unverändert.
+
+
+### Arbeitsablauf, Journal und externer Prüfeingang
+
+Das Fachjournal ist mit Kita-Leserechten einsehbar, die Einrichtungsakte zeigt die letzten Ereignisse und gesondert die aus den Bestandsdaten bekannten Datumsangaben. Versandversuche, SMTP-Annahme, bestätigter externer Versand, Fachvermerke, Dateieingänge und Prüfentscheidungen werden unterschieden. Das Journal ist in der Oberfläche nicht editierbar. Der frühere technische Auditbestand bleibt für Administratoren sichtbar.
+
+Im E-Mail-Entwurf kann optional eine befristete Uploadfreigabe erstellt werden (1–30 Tage, Standard 14). Die URL wird in den bearbeitbaren Entwurf eingefügt und kann über TAKT oder den lokalen Mailclient versendet werden. Externe Empfänger erhalten keine Einsicht in Fachakten oder andere Dateien. PDF und makrofreie DOCX werden separat gespeichert, maximal 20 MB je Datei, 5 Dateien und insgesamt 40 MB je Freigabe. Die Fachgruppe prüft eingereichte Unterlagen im Prüfeingang; Annahme speichert die Datei im bestehenden geschützten DMS, bewahrt die vorherige Fassung und erfasst bei Testaten die neuen Datumsangaben. Ablehnung erfordert einen Grund und entfernt die eingereichten Dateibytes. Freigaben sind widerrufbar. Die Dateitypprüfung ersetzt keinen Malware-Scanner; vor Öffnen externe Dateien nach dem lokalen Sicherheitsverfahren prüfen. Eine produktive externe Freigabe setzt eine erreichbare HTTPS-Portaladresse voraus. Die Betriebsverantwortlichen müssen Aufbewahrungs-/Löschfristen für offene Eingänge und Journaldaten festlegen.
+
+Die Dokumentenübersicht unterscheidet vorhandene DMS-Dateien, noch nicht migrierte Bestandsnachweise, fehlende Dateien und nicht einsortierte Nachweise. Aufgabenfilter und fachliche Rücksprünge erhalten den Bearbeitungskontext; Jahresanpassungen werden je Jahr getrennt zugeordnet.

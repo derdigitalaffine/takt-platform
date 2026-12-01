@@ -84,7 +84,13 @@ def build(data, items, matrix, today, tasks_by_item=None, tasks_on=False):
         critical = bool(issue_counts["danger"] or p["color"] == "danger" or rejected)
         attention = bool(issue_counts["warning"] or p["color"] == "warning")
         clarifying = bool(issue_counts["info"] or p["color"] == "info" or stage in {"Eingereicht","Wird geprüft"})
-        unassigned = sum(1 for i in issues if i["color"] in {"danger","warning"} and not active_tasks(i["kind"],i["key"])) if tasks_on else 0
+        from .kita_be_tasks import annual_matches
+        def assigned(i):
+            tasks=active_tasks(i["kind"],i["key"])
+            if i["kind"]=="anpassung" and i["due"]:
+                tasks=[t for t in tasks if annual_matches(t,i["key"],i["due"].year)]
+            return bool(tasks)
+        unassigned = sum(1 for i in issues if i["color"] in {"danger","warning"} and not assigned(i)) if tasks_on else 0
         deadlines = [i["due"] for i in issues if i.get("due") and i["color"] in {"danger","warning","info"}]
         if p["due"] and p["color"] in {"danger","warning"}:
             deadlines.append(p["due"])
