@@ -56,6 +56,7 @@
         '<button class="btn btn-sm btn-link" type="button" data-opaste="1"><i class="fa-solid fa-paste me-1"></i>Liste einfügen</button>') +
         (locked ? '' : limits(q)) + '</div></div>';
     }).join('') || '<div class="text-secondary">Noch keine Fragen.</div>';
+    form.dispatchEvent(new Event('survey-editor-change'));
   }
 
   // Bei Rangfolge/Mehrfachauswahl wächst „höchstens“ mit, solange es auf „alle“ stand
@@ -103,7 +104,13 @@
   });
   var add = document.getElementById('vote-add-q');
   if (add) add.addEventListener('click', function () { items.push(blank()); render(); root.querySelector('[data-q="' + (items.length - 1) + '"] [data-f="title"]').focus(); });
-  form.addEventListener('submit', function () {
+  form.addEventListener('submit', function (ev) {
+    if(!locked){
+      root.querySelectorAll('.is-invalid').forEach(el=>{el.classList.remove('is-invalid');el.removeAttribute('aria-invalid');});
+      var error=null;
+      items.some(function(q,i){var row=root.querySelector('[data-q="'+i+'"]');if(!String(q.title||'').trim())error=row.querySelector('[data-f="title"]');else if(q.options.filter(o=>String(o.label||'').trim()).length<2)error=row.querySelector('[data-of="label"]');return !!error;});
+      if(!items.length||error){ev.preventDefault();if(error){error.classList.add('is-invalid');error.setAttribute('aria-invalid','true');error.focus();error.scrollIntoView({block:'center'});}else if(add)add.focus();return;}
+    }
     document.getElementById('questions-json').value = locked ? '' : JSON.stringify(items);
     if (locked) document.getElementById('questions-json').removeAttribute('name');
   });
@@ -113,5 +120,6 @@
     root.parentElement.setAttribute('data-agent-editor', ''); render();
   };
   form.taktAgentSerialize = function () { if (!locked) document.getElementById('questions-json').value = JSON.stringify(items); };
+  form.surveyRestore=function(value){if(!locked){items=JSON.parse(value||'[]');render();}};
   render();
 })();

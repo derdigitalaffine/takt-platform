@@ -24,6 +24,29 @@
     var n = days.length * Math.max(times.length, 1);
     document.getElementById('gen-hint').textContent = days.length ? n + ' Vorschläge werden erzeugt' : '';
   }
+  function standardEnd(start) {
+    if (!start) return '';
+    var a=start.split(':').map(Number), total=a[0]*60+a[1]+Number(document.getElementById('du').value||60);
+    return String(Math.floor(total/60)%24).padStart(2,'0')+':'+String(total%60).padStart(2,'0')+(total>=1440?' (+1 Tag)':'');
+  }
+  function validateRows() {
+    var seen=new Set(),first=null;
+    list.querySelectorAll('[data-i]').forEach(function(row){
+      var o=options[Number(row.dataset.i)], msg='';
+      if (!o.date) msg='Datum fehlt.';
+      else if(o.end&&(!o.start||o.end<=o.start))msg='Ende muss nach dem Beginn liegen.';
+      else if(seen.has(key(o)))msg='Doppelter Terminvorschlag.';
+      seen.add(key(o));
+      var target=row.querySelector('[data-k="'+(!o.date?'date':o.end?'end':'start')+'"]');
+      row.querySelectorAll('input').forEach(function(el){el.classList.remove('is-invalid');el.removeAttribute('aria-invalid');});
+      var error=row.querySelector('.survey-row-error');
+      error.textContent=msg;error.classList.toggle('d-none',!msg);
+      if(msg){target.classList.add('is-invalid');target.setAttribute('aria-invalid','true');if(!first)first=target;}
+      row.querySelector('.survey-duration-preview').textContent=o.start&&!o.end?'Automatisches Ende: '+standardEnd(o.start):'';
+    });
+    return first;
+  }
+  function changed(){form.dispatchEvent(new Event('survey-editor-change'));}
   function render() {
     options.sort(function (a, b) { return key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0; });
     list.innerHTML = options.map(function (o, i) {
@@ -34,15 +57,16 @@
         '<span class="input-group-text">–</span>' +
         '<input class="form-control" type="time" data-k="end" value="' + esc(o.end) + '" aria-label="Ende">' +
         '<input class="form-control" data-k="note" value="' + esc(o.note) + '" maxlength="120" placeholder="Notiz" aria-label="Notiz">' +
-        '<button class="btn btn-outline-danger" type="button" data-del title="Entfernen" aria-label="Entfernen"><i class="fa-solid fa-xmark"></i></button></div>';
+        '<button class="btn btn-outline-danger" type="button" data-del title="Entfernen" aria-label="Entfernen"><i class="fa-solid fa-xmark"></i></button><div class="w-100 small text-secondary survey-duration-preview" aria-live="polite"></div><div class="w-100 small text-danger survey-row-error d-none" role="alert"></div></div>';
     }).join('');
     document.getElementById('opt-count').textContent = options.length;
     document.getElementById('opt-empty').classList.toggle('d-none', options.length > 0);
+    validateRows();changed();
   }
   list.addEventListener('change', function (ev) {
     var row = ev.target.closest('[data-i]'); if (!row || !ev.target.dataset.k) { return; }
     options[Number(row.dataset.i)][ev.target.dataset.k] = ev.target.value;
-    if (ev.target.dataset.k === 'date') { render(); }
+    if (ev.target.dataset.k === 'date') { render(); } else {validateRows();changed();}
   });
   list.addEventListener('input', function (ev) {
     var row = ev.target.closest('[data-i]'); if (!row || !ev.target.dataset.k) { return; }
@@ -60,7 +84,8 @@
   });
   document.getElementById('gen-add-time').addEventListener('click', function () {
     var s = document.getElementById('gen-start').value, e = document.getElementById('gen-end').value;
-    if (!s) { return; }
+    if (!s) { document.getElementById('gen-hint').textContent='Bitte Beginn eingeben.';return; }
+    if(e&&e<=s){document.getElementById('gen-hint').textContent='Ende muss nach dem Beginn liegen.';document.getElementById('gen-end').focus();return;}
     var t = s + (e ? '–' + e : '');
     if (times.indexOf(t) < 0) { times.push(t); times.sort(); }
     chips(document.getElementById('gen-times'), times, function (x) { return x; }); hint();
@@ -82,7 +107,8 @@
     render();
   });
   form.addEventListener('submit', function (ev) {
-    if (!options.length) { ev.preventDefault(); document.getElementById('gen-hint').textContent = 'Bitte mindestens einen Terminvorschlag anlegen.'; return; }
+    if (!options.length) { ev.preventDefault(); document.getElementById('gen-hint').textContent = 'Bitte mindestens einen Terminvorschlag anlegen.'; document.getElementById('opt-add').focus();return; }
+    var bad=validateRows();if(bad){ev.preventDefault();bad.focus();bad.scrollIntoView({block:'center'});return;}
     document.getElementById('options-json').value = JSON.stringify(options);
   });
   form.taktAgentPopulate = function (fields) {
@@ -90,5 +116,8 @@
     list.closest('.card').setAttribute('data-agent-editor', ''); render();
   };
   form.taktAgentSerialize = function () { document.getElementById('options-json').value = JSON.stringify(options); };
+  form.surveyRestore=function(value){options=JSON.parse(value||'[]');render();};
+  document.getElementById('du').addEventListener('change',validateRows);
+  document.getElementById('opt-apply-duration').addEventListener('click',function(){if(options.some(o=>o.start&&o.end)&&!window.confirm('Individuelle Endzeiten durch die Standarddauer ersetzen?'))return;options.forEach(o=>{if(o.start)o.end='';});render();});
   render();
 })();

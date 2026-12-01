@@ -13,6 +13,7 @@ from .main import (
     app, check_csrf, current_user, enabled_modules, flash, get_db, rate_limit, redirect, render, require, session_user,
 )
 from .planning import parse_emails
+from . import survey_validation as sv
 from .security import new_link_token
 
 vote_user = require("votes")
@@ -56,6 +57,20 @@ def _editor_ctx(vote: Vote | None) -> dict:
             "ends": to_local(vote.ends_at).strftime("%Y-%m-%dT%H:%M") if vote and vote.ends_at else ""}
 
 
+def _raw_questions(data,vote):
+    try:return json.loads(str(data.get("questions_json","[]"))) if data.get("questions_json") is not None else vt.editor_data(vote)
+    except ValueError:return []
+
+
+def _vote_error(request,user,vote,data,raw,err,locked=False):
+    ctx=_editor_ctx(vote)
+    raw=raw if isinstance(raw,list) else []
+    ctx.update(ends=data.get("ends_at",""),draft=data,draft_questions=[q for q in raw if isinstance(q,dict) and isinstance(q.get("options"),list)],editor_errors=[err],simple=request.query_params.get("simple")=="1" or data.get("simple")=="1",locked=locked)
+    response=render(request,"vote_edit.html",user,**ctx)
+    response.status_code=422
+    return response
+
+
 # --- Verwaltung ------------------------------------------------------------------------------
 
 @app.get("/votes")
@@ -83,11 +98,11 @@ async def vote_create(request: Request, user: User = Depends(vote_user), db: Ses
         raw = json.loads(str(data.get("questions_json", "[]")))
     except ValueError:
         raw = []
-    err = vt.set_questions(db, vote, raw)
+    err = sv.date_error(data.get("ends_at"),"Ende") or vt.set_questions(db, vote, raw)
     if err:
         db.rollback()
         flash(request, err, "error")
-        return render(request, "vote_edit.html", user, **_editor_ctx(None), draft=data, draft_questions=raw)
+        return _vote_error(request,user,None,data,raw,err)
     db.commit()
     flash(request, "Abstimmung angelegt. Jetzt Wahlberechtigte festlegen und starten.")
     return redirect(f"/votes/{vote.id}")
@@ -132,6 +147,9 @@ def vote_edit(request: Request, vote_id: int, user: User = Depends(current_user)
 async def vote_save(request: Request, vote_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     vote, _ = _vote(db, vote_id, user, sh.EDIT)
     data = await request.form()
+    date_err=sv.date_error(data.get("ends_at"),"Ende")
+    if date_err:
+        return _vote_error(request,user,vote,data,_raw_questions(data,vote),date_err,db.scalar(select(VoteBallot.id).where(VoteBallot.vote_id==vote.id).limit(1)) is not None)
     _apply(vote, data)
     if data.get("questions_json") is not None:
         try:
@@ -143,7 +161,7 @@ async def vote_save(request: Request, vote_id: int, user: User = Depends(current
             if err:
                 db.rollback()
                 flash(request, err, "error")
-                return redirect(f"/votes/{vote.id}/edit")
+                return _vote_error(request,user,vote,data,raw,err)
     db.commit()
     flash(request, "Gespeichert.")
     return redirect(f"/votes/{vote.id}")
