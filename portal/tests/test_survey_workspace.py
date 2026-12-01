@@ -194,7 +194,7 @@ def test_poll_draft_participation_and_archived_owner_controls(people):
     c=login(*ADMIN)
     page=c.get(f'/polls/{people["poll"]}?tab=share')
     body=main(page.text)
-    assert 'Zur Durchführung' in body and 'value="enable_link"' not in body
+    assert 'Teilnahme freischalten' in body and 'role="switch"' in body and 'aria-checked="false"' in body and 'value="enable_link"' not in body
     for model,key,base in [(Poll,'poll','/polls/'),(Vote,'vote','/votes/')]:
         with SessionLocal() as db:
             obj=db.get(model,people[key]);obj.archived_at=utcnow();db.commit()
@@ -202,3 +202,66 @@ def test_poll_draft_participation_and_archived_owner_controls(people):
         assert 'Aus Archiv zurückholen' in body
         assert '/unarchive' in body
         assert '/edit"' not in body
+
+
+@pytest.mark.parametrize("kind",["poll","vote"])
+def test_prepare_then_publish_participation(people,monkeypatch,kind):
+    from app import polls as pl,votes as vt
+    from app.db import Poll,Vote
+    sent=[]
+    def record_mail(db,obj,person,key,actor,*args,**kwargs):
+        sent.append((key,person.email))
+        return True
+    monkeypatch.setattr(pl if kind=="poll" else vt,"_mail",record_mail)
+    model=Poll if kind=="poll" else Vote
+    base=f"/{'polls' if kind=='poll' else 'votes'}/{people[kind]}"
+    with SessionLocal() as db:
+        row=db.get(model,people[kind])
+        if kind=="poll":
+            pl.set_options(db,row,pl.parse_options(json.dumps([{"date":"2030-05-10","start":"10:00","end":"11:00"}])))
+        else:
+            assert not vt.set_questions(db,row,[{"title":"Ziel?","kind":"single","options":[{"label":"A"},{"label":"B"}]}])
+        db.commit()
+    c=login(*ADMIN)
+    body=c.get(base+"?tab=share")
+    token=csrf_of(body.text)
+    assert 'role="switch"' in body.text and 'aria-checked="false"' in body.text
+    result=c.post(base+"/invite",data={"csrf":token,"emails":"pending@example.org"},follow_redirects=False)
+    assert result.status_code==303 and result.headers["location"].endswith("#teilnahme-freigabe")
+    assert sent==[]
+    with SessionLocal() as db:
+        row=db.get(model,people[kind])
+        person=(row.participants if kind=="poll" else row.voters)[0]
+        assert person.invited_at is None
+        assert (row.published_at is None if kind=="poll" else row.opened_at is None)
+    if kind=="poll":
+        result=c.post(base+"/remind",data={"csrf":token},follow_redirects=False)
+        assert result.status_code==303 and sent==[]
+    activate="publish" if kind=="poll" else "start"
+    result=c.post(base+"/state?next=share",data={"csrf":token,"action":activate},follow_redirects=False)
+    assert result.status_code==303 and result.headers["location"].endswith("?tab=share#teilnahme-freigabe")
+    assert sent==[(f"{kind}_invite","pending@example.org")]
+    page=c.get(base+"?tab=share")
+    assert 'aria-checked="true"' in page.text
+    with SessionLocal() as db:
+        row=db.get(model,people[kind])
+        assert (row.participants if kind=="poll" else row.voters)[0].invited_at is not None
+    deactivate="close" if kind=="poll" else "pause"
+    assert c.post(base+"/state?next=share",data={"csrf":token,"action":deactivate},follow_redirects=False).status_code==303
+    assert c.post(base+"/invite",data={"csrf":token,"emails":"second@example.org"},follow_redirects=False).status_code==303
+    assert len(sent)==1
+    assert c.post(base+"/state?next=share",data={"csrf":token,"action":"reopen" if kind=="poll" else "start"},follow_redirects=False).status_code==303
+    assert sent==[(f"{kind}_invite","pending@example.org"),(f"{kind}_invite","second@example.org")]
+
+def test_shared_inviter_can_prepare_but_not_publish(people,monkeypatch):
+    from app import polls as pl
+    sent=[]
+    monkeypatch.setattr(pl,"_mail",lambda *a,**k:sent.append(True) or True)
+    base=f'/polls/{people["poll"]}'
+    c=login("survey-reader@example.org","survey-password")
+    page=c.get(base+"?tab=share")
+    assert page.status_code==200
+    token=csrf_of(page.text)
+    assert c.post(base+"/invite",data={"csrf":token,"emails":"shared-pending@example.org"},follow_redirects=False).status_code==303
+    assert c.post(base+"/state?next=share",data={"csrf":token,"action":"publish"},follow_redirects=False).status_code==403
+    assert not sent

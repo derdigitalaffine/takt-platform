@@ -70,6 +70,7 @@ def state(db, user, kind, row, operation):
             row.published_at = row.published_at or utcnow()
             row.public_token = row.public_token or new_link_token()
             row.closed = False
+            count = polls.send_pending_invites(db, row, user)
         else:
             row.closed = True
     elif kind == "vote":

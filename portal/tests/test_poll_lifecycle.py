@@ -76,9 +76,10 @@ def test_poll_explicit_publication_and_archive_blocks_all_mutations():
     options=json.dumps([{'date':'2030-05-10','start':'10:00','end':'11:00','note':''}])
     response=c.post('/polls/new',data={'csrf':csrf_of(page.text),'title':'Lifecycle UI','options_json':options})
     assert response.status_code==303
-    pid=int(response.headers['location'].split('/')[2].split('#')[0])
+    from urllib.parse import urlsplit
+    pid=int(urlsplit(response.headers['location']).path.rsplit('/',1)[-1])
     page=c.get(f'/polls/{pid}')
-    assert 'Veröffentlichen und öffnen' in page.text
+    assert 'Teilnahme freischalten' in page.text and 'role="switch"' in page.text
     token=csrf_of(page.text)
     with SessionLocal() as db:
         poll=db.get(Poll,pid)

@@ -237,13 +237,28 @@ def invite(db, poll: Poll, actor: User, user_ids: list[int], group_ids: list[int
         p = PollParticipant(email=email, name=name or email.split("@")[0], user_id=uid, edit_token=new_link_token())
         poll.participants.append(p)
         db.flush()
-        if _mail(db, poll, p, "poll_invite", actor, cfg):
+        if is_open(poll) and _mail(db, poll, p, "poll_invite", actor, cfg):
             p.invited_at = utcnow()
         added += 1
     return added, skipped
 
 
+def send_pending_invites(db, poll: Poll, actor: User) -> int:
+    """Queue personal invitations only when participation is open, once per person."""
+    if not is_open(poll):
+        return 0
+    cfg = get_settings(db)
+    count = 0
+    for p in poll.participants:
+        if p.email and not p.answered_at and p.invited_at is None and _mail(db, poll, p, "poll_invite", actor, cfg):
+            p.invited_at = utcnow()
+            count += 1
+    return count
+
+
 def remind(db, poll: Poll, actor: User) -> int:
+    if not is_open(poll):
+        return 0
     cfg = get_settings(db)
     count = 0
     for p in poll.participants:
