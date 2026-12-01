@@ -11,7 +11,7 @@ MAX_BYTES=512*1024
 TTL=timedelta(days=14)
 KEY=re.compile(r"(poll|vote):(new|simple|[1-9][0-9]{0,9})|live:([1-9][0-9]{0,9}):([1-9][0-9]{0,9}|new-[a-z]+)")
 ALLOWED={
-    "poll":{"title","description","location","duration","expires_at","allow_maybe","single_choice","max_per_option","hidden","require_email","notify_votes","options_snapshot","suggestion_settings","allow_suggestions","approve_suggestions","suggestion_notify_owner","suggestion_notify_audience","options_json"},
+    "poll":{"title","description","location","duration","expires_at","allow_maybe","single_choice","max_per_option","hidden","require_email","notify_votes","options_snapshot","suggestion_settings","allow_suggestions","approve_suggestions","suggestion_notify_owner","suggestion_notify_proposer","suggestion_notify_audience","options_json"},
     "vote":{"title","description","ends_at","secrecy","access","results","chart","allow_change","questions_json","simple"},
     "live":{"title","options","max_choices","correct","points","seconds","top_n","partial","nickname","max_entries","max_len","approve","filter","kind","min","max","step","low","high","labels","placeholder","multiple","show_results","max_words","max_word_len","question_id","scale_min","scale_max","scale_step","label_min","label_max","chart","unit"},
 }
