@@ -120,8 +120,9 @@ def publish(db, poll, proposal, actor_id=None):
     return option
 
 
-def submit(db, poll, person, data):
-    lock(db, poll)
+def submit(db, poll, person, data, *, locked=False):
+    if not locked:
+        lock(db, poll)
     # The personal link proves participation; deleted participants cannot submit.
     if not available(poll) or not poll.allow_suggestions:
         raise HTTPException(409, "Für diese Umfrage können keine Termine vorgeschlagen werden.")
