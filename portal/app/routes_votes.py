@@ -118,7 +118,7 @@ def vote_detail(request: Request, vote_id: int, user: User = Depends(current_use
                   personal_link=vt.personal_link, format_code=vt.format_code, named=named, options=vt.options,
                   users=db.scalars(select(User).where(User.active.is_(True)).order_by(User.name)).all(),
                   groups=db.scalars(select(Group).order_by(Group.name)).all(), share_levels=sh.LEVELS["vote"],
-                  codes=[v for v in vote.voters if v.source == "code"], is_open=vt.is_open(vote), can_open_participation=bool(vote.questions) and not (vote.ends_at and vote.ends_at <= utcnow()), dms_areas=dms_areas)
+                  codes=[v for v in vote.voters if v.source == "code"], is_open=vt.is_open(vote), can_open_participation=bool(vote.questions) and not (vote.ends_at and vote.ends_at <= utcnow()), participation_expired=bool(vote.ends_at and vote.ends_at <= utcnow()), participation_ready=bool(vote.questions), dms_areas=dms_areas)
 
 
 @app.get("/votes/{vote_id:int}/edit")

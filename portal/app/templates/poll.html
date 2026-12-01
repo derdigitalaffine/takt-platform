@@ -91,7 +91,6 @@
 {% if tab == 'share' %}
 {% set participation_draft = not poll.published_at %}
 {% set participation_final = poll.final_option_id or poll.archived_at %}
-{% set participation_expired = poll.expires_at and poll.closed and not is_open and not can_open_participation %}
 {% set participation_count = poll.participants|length %}
 {% set participation_on_action = 'publish' if participation_draft else 'reopen' %}
 {% set participation_off_action = 'close' %}
@@ -136,7 +135,7 @@
   {% endif %}
 
   <div class="col-12" id="teilnehmende"><div class="card"><div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-    <span><i class="fa-solid fa-user-check me-2"></i>Teilnehmende ({{ answered | length }} geantwortet{% if waiting %}, {{ waiting | length }} offen{% endif %})</span>
+    <span><i class="fa-solid fa-user-check me-2"></i>Teilnehmende ({{ answered | length }} geantwortet{% if waiting %}, {{ waiting | length }} {{ 'vorgemerkt' if not poll.published_at else 'offen' }}{% endif %})</span>
     {% if waiting and level >= 2 and is_open %}<form method="post" action="/polls/{{ poll.id }}/remind"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn btn-sm btn-outline-primary" data-confirm-title="Erinnerung senden?" data-confirm="Alle Eingeladenen ohne Antwort bekommen eine Erinnerung." data-confirm-button="Senden"><i class="fa-regular fa-bell me-1"></i>Offene erinnern</button></form>{% endif %}
   </div><div class="card-body">
   {% if poll.participants %}

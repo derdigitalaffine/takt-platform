@@ -59,7 +59,6 @@
     {% if level >= 2 and tab == "share" %}
     {% set participation_draft = not vote.opened_at %}
     {% set participation_final = vote.status=='closed' or vote.archived_at %}
-    {% set participation_expired = vote.ends_at and not is_open and not can_open_participation %}
     {% set participation_count = vote.voters|rejectattr('source','equalto','code')|list|length %}
     {% set participation_on_action = 'start' %}
     {% set participation_off_action = 'pause' %}
@@ -91,7 +90,8 @@
         {% for v in listed %}<li class="list-group-item d-flex gap-2 align-items-center">
           <span class="flex-grow-1 text-truncate">{{ v.name or v.email }} <span class="text-secondary">{{ v.email if v.name }}</span>
             {% if v.source == 'public' %}<span class="badge text-bg-light border">öffentlich</span>{% endif %}</span>
-          {% if vote.secrecy == 'anonymous' %}<span class="text-secondary">–</span>
+          {% if not vote.opened_at and v.source=='invite' %}<span class="badge text-bg-secondary">vorgemerkt</span>
+          {% elif vote.secrecy == 'anonymous' %}<span class="text-secondary">–</span>
           {% elif v.voted %}<span class="badge text-bg-success" title="am {{ v.voted_on.strftime('%d.%m.%Y') if v.voted_on }}"><i class="fa-solid fa-check me-1"></i>abgestimmt</span>
           {% elif not is_open and not v.invited_at and v.source=='invite' %}<span class="badge text-bg-secondary">vorgemerkt</span>
           {% elif not v.confirmed %}<span class="badge text-bg-warning">nicht bestätigt</span>
