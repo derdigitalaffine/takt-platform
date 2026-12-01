@@ -463,3 +463,29 @@ def test_design_switch_preview_and_revision_preserve_publication():
     assert c.post(f"/signage/{sid}/revision/{original_revision}/restore",data={"csrf":csrf,"version":str(version+1)}).status_code==303
     assert 'data-sg-design="modern"' in c.get(f"/signage/{sid}/preview").text
     assert signage.theme({"design":"../../bad"})["design"]=="modern"
+
+
+def test_classic_directory_public_projection_and_table():
+    c=_admin()
+    sid=_screen(c,name="Klassisches Verzeichnis",kind="directory")
+    with SessionLocal() as db:
+        building=SignageBuilding(name="Teststandort Klassiker")
+        approved=User(name="Klassiker Freigegeben",email="sg-classic-yes@example.org",password_hash="unused")
+        private=User(name="Klassiker Vertraulich",email="sg-classic-no@example.org",password_hash="unused")
+        db.add_all([building,approved,private]);db.flush()
+        floor=SignageFloor(building_id=building.id,name="Erdgeschoss",level=0)
+        db.add(floor);db.flush()
+        room=SignageRoom(floor_id=floor.id,name="Ordnungsverwaltung",number="K-17")
+        db.add(room);db.flush()
+        db.add_all([SignageOffice(user_id=approved.id,room_id=room.id,public=True),SignageOffice(user_id=private.id,room_id=room.id,public=False)])
+        screen=db.get(SignageScreen,sid)
+        screen.visibility="public"
+        screen.layout_json='["directory"]'
+        screen.theme_json=json.dumps({"design":"vg_classic"})
+        db.commit()
+    response=client().get(f"/signage/view/{sid}")
+    assert response.status_code==200
+    assert 'class="sd-classic-table"' in response.text
+    assert "Klassiker Freigegeben" in response.text and "K-17" in response.text
+    assert "Ordnungsverwaltung" in response.text and "Teststandort Klassiker" in response.text
+    assert "Klassiker Vertraulich" not in response.text

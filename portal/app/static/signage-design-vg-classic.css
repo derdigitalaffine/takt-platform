@@ -52,3 +52,5 @@ body.sd-design-vg-classic {--sg-bg:#fff!important;--sg-fg:#123c5c!important;--sg
 .sd-design-vg-classic .sd-stale-overlay{color-scheme:dark}
 .sd-design-vg-classic [hidden]{display:none!important}
 @media (orientation:portrait),(max-width:650px){.sd-design-vg-classic .sd-stage{padding:16px 5%;}.sd-classic-heading{align-items:flex-start;gap:10px}.sd-classic-brand{flex-basis:30%}.sd-design-vg-classic .sd-widgets{grid-template-columns:1fr}.sd-classic-table th:last-child{width:28%}.sd-classic-table{font-size:clamp(.85rem,2.5vw,1.3rem)}}
+
+.sd-design-vg-classic .sd-special .sd-target{color:#123c5c}.sd-design-vg-classic .sd-special .sd-target-arrow{color:#c31421}.sd-design-vg-classic .sd-special .sd-target-info li{color:#254d6a}
