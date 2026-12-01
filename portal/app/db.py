@@ -2124,6 +2124,7 @@ class Poll(Base):
     allow_suggestions: Mapped[bool] = mapped_column(Boolean, default=False)
     approve_suggestions: Mapped[bool] = mapped_column(Boolean, default=True)
     suggestion_notify_owner: Mapped[bool] = mapped_column(Boolean, default=False)
+    suggestion_notify_proposer: Mapped[bool] = mapped_column(Boolean, default=False)
     suggestion_notify_audience: Mapped[str] = mapped_column(String(12), default="none")
     final_option_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     meeting_id: Mapped[int | None] = mapped_column(ForeignKey("meetings.id", ondelete="SET NULL"), nullable=True)
@@ -3124,7 +3125,7 @@ _NEW_COLUMNS = {
     "votes": {"chart": "VARCHAR(8) NOT NULL DEFAULT 'bar'", "archived_at": "DATETIME", "used_at": "DATETIME"},
     "polls": {"published_at": "DATETIME", "archived_at": "DATETIME", "used_at": "DATETIME",
               "allow_suggestions": "BOOLEAN NOT NULL DEFAULT 0", "approve_suggestions": "BOOLEAN NOT NULL DEFAULT 1",
-              "suggestion_notify_owner": "BOOLEAN NOT NULL DEFAULT 0", "suggestion_notify_audience": "VARCHAR(12) NOT NULL DEFAULT 'none'"},
+              "suggestion_notify_owner": "BOOLEAN NOT NULL DEFAULT 0", "suggestion_notify_proposer": "BOOLEAN NOT NULL DEFAULT 0", "suggestion_notify_audience": "VARCHAR(12) NOT NULL DEFAULT 'none'"},
     "live_polls": {"opened_at": "DATETIME", "archived_at": "DATETIME", "used_at": "DATETIME"},
     "resource_extras": {"per_n": "INTEGER NOT NULL DEFAULT 0", "tiers_json": "TEXT NOT NULL DEFAULT '[]'",
                         "min_cents": "INTEGER NOT NULL DEFAULT 0", "max_cents": "INTEGER NOT NULL DEFAULT 0",
