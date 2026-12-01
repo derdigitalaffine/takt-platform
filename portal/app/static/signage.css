@@ -122,3 +122,10 @@
 
 .sg-form-stack[hidden] { display: none; }
 .sg-form-stack fieldset { min-inline-size: 0; border: 0; padding: 0; margin: 0; }
+
+/* Preview miniature; independent from actual live data. */
+.sg-design-swatch{padding:.6rem;min-height:5rem;border:1px solid var(--bs-border-color);border-radius:.5rem;overflow:hidden;font-size:.72rem}
+.sg-swatch-modern{background:#111e30;color:#f8fafc}.sg-swatch-modern .sg-swatch-row{background:#223348;border-radius:.3rem;margin-top:.3rem;padding:.3rem}
+.sg-swatch-classic{background:#fff url('/static/signage-vg-waves.svg') top center/100% 2rem no-repeat;color:#123c5c}.sg-swatch-classic .sg-swatch-title{font-family:Georgia,serif;font-size:1.05rem}.sg-swatch-classic .sg-swatch-row{background:#e5edf0;border:1px solid #8199ac;padding:.3rem}.sg-swatch-classic .sg-swatch-row span:first-child{color:#123c5c;font-weight:bold}
+.sg-swatch-row{display:flex;gap:1rem}.sg-swatch-title{font-weight:bold;margin-bottom:.3rem}
+#sg-custom-colors[hidden],#sg-fixed-colors[hidden]{display:none!important}

@@ -80,3 +80,4 @@
 @media(max-width:1050px){.sg-home-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.sg-building-layout{grid-template-columns:minmax(240px,.8fr) minmax(0,1fr)}}
 @media(max-width:760px){.sg-home-grid{grid-template-columns:1fr}.sg-building-layout{grid-template-columns:1fr}.sg-building-browser{position:static;max-height:none}.sg-form-two{grid-template-columns:1fr}.sg-section-nav a{padding:9px 12px}}
 @media(prefers-reduced-motion:reduce){.sg-home-tile{transition:none}.sg-home-tile:hover{transform:none}}
+

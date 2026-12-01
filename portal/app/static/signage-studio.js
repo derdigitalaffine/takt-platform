@@ -106,6 +106,7 @@
       other.setAttribute('aria-pressed', String(other === btn));
     });
   }));
+  const designSelect=document.getElementById("sg-design-select");
   const colors = [...form.querySelectorAll('input[type=color]')];
   const contrastMessage = document.getElementById('sg-contrast-alert');
   function luminance(hex) {
@@ -114,6 +115,10 @@
     return .2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];
   }
   function applyColors() {
+    const option=designSelect?.selectedOptions[0];
+    const custom=!option||option.dataset.customColors==="1";
+    if(option){document.getElementById("sg-design-description").textContent=option.dataset.description;document.getElementById("sg-custom-colors").hidden=!custom;document.getElementById("sg-fixed-colors").hidden=custom;const swatch=document.getElementById("sg-design-swatch");swatch.classList.toggle("sg-swatch-classic",!custom);swatch.classList.toggle("sg-swatch-modern",custom);}
+    if(!custom){contrastMessage.textContent="Feste Farben der Designvorlage aktiv.";return;}
     const selected = Object.fromEntries(colors.map(color => [color.name, color.value]));
     if (frame?.contentDocument?.body) {
       const style = frame.contentDocument.body.style;
@@ -127,6 +132,7 @@
       ? 'Kontrastwarnung: Text und Hintergrund sind schwer lesbar ('+contrast.toFixed(1)+':1).'
       : 'Textkontrast '+contrast.toFixed(1)+':1 – gut lesbar.';
   }
+  designSelect?.addEventListener("change",applyColors);
   colors.forEach(color => color.addEventListener('input', applyColors));
   frame?.addEventListener('load', applyColors);
   applyColors();

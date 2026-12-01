@@ -1,0 +1,56 @@
+/* VG wayfinding: presentation only, all existing display projections and controls retained. */
+body.sd-design-vg-classic {--sg-bg:#fff!important;--sg-fg:#123c5c!important;--sg-accent:#245b7f!important;color-scheme:light;font-family:Arial,Helvetica,sans-serif;background:#fff;color:#123c5c;}
+.sd-design-vg-classic .sd-stage {background:#fff url('/static/signage-vg-waves.svg') center top/100% clamp(90px,18vh,210px) no-repeat;padding:clamp(16px,2.4vw,48px) clamp(20px,7.8vw,130px);gap:clamp(10px,1.8vh,22px);}
+.sd-design-vg-classic .sd-header,.sd-design-vg-classic .sd-title-row {display:none;}
+.sd-classic-heading{display:flex;align-items:center;justify-content:space-between;gap:clamp(12px,3vw,48px);min-height:clamp(76px,15vh,160px);padding-bottom:clamp(8px,1vh,18px);}
+.sd-classic-title{min-width:0;flex:1}
+.sd-classic-title h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(2rem,min(5.2vw,8vh),6.5rem);line-height:1.04;margin:0;font-weight:700;letter-spacing:-.025em;overflow-wrap:anywhere;color:#103d5f;}
+.sd-classic-title p{font-family:Georgia,"Times New Roman",serif;font-size:clamp(1rem,min(3vw,4.7vh),3rem);font-weight:700;line-height:1.15;margin:.25em 0 0;overflow-wrap:anywhere;}
+.sd-classic-brand{flex:0 1 32%;display:flex;align-items:center;justify-content:flex-end;gap:clamp(8px,1.5vw,24px);min-width:0}
+.sd-classic-brand img{max-width:100%;max-height:clamp(48px,12vh,115px);object-fit:contain}
+.sd-classic-brand img+span{display:none}
+.sd-classic-brand span{font-size:clamp(.8rem,1.6vw,1.65rem);letter-spacing:.13em;text-transform:uppercase;overflow-wrap:anywhere;text-align:right;font-weight:600;}
+.sd-design-vg-classic .sd-widgets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(8px,1.4vh,20px)}
+.sd-design-vg-classic .sd-tile{background:#e5edf0;border:1px solid #718b9c;border-radius:0;padding:clamp(12px,1.6vw,28px)}
+.sd-design-vg-classic .sd-tile h2{color:#315a79;margin-bottom:.5em;letter-spacing:0;font-size:clamp(1.05rem,min(2.4vw,3.8vh),2.6rem)}
+.sd-design-vg-classic .sd-directory,.sd-design-vg-classic .sd-wayfinder{padding:0;background:#fff;border:0}
+.sd-design-vg-classic .sd-directory>h2,.sd-design-vg-classic .sd-wayfinder>h2{padding:.35em 0}
+.sd-design-vg-classic .sd-search-label{margin-bottom:clamp(8px,1vh,16px)}
+.sd-design-vg-classic .sd-search{background:#fff;border:1px solid #718b9c;border-radius:0;padding:.45em;min-height:2em}
+.sd-classic-table-wrap{overflow-x:auto;border:1px solid #718b9c}
+.sd-classic-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:clamp(1rem,min(2.2vw,3.4vh),2.5rem);line-height:1.2}
+.sd-classic-table th,.sd-classic-table td{text-align:left;padding:.4em .65em;overflow-wrap:anywhere;border-bottom:1px solid #8199ac}
+.sd-classic-table th{background:#9db7d6;color:#123c5c;font-weight:700}
+.sd-classic-table td{background:#e5edf0;vertical-align:middle}
+.sd-classic-table tr:nth-child(even) td{background:#d9e5eb}
+.sd-classic-table tr:last-child td{border-bottom:0}
+.sd-classic-table th:first-child{width:18%}.sd-classic-table th:last-child{width:30%}
+.sd-classic-table td span{display:block;font-size:.8em;margin-top:.18em;color:#254d6a}
+.sd-classic-table td.sd-classic-room{font-weight:750;font-size:1.25em;background:#a5bedb}
+.sd-design-vg-classic .sd-directory-grid,.sd-design-vg-classic .sd-targets{grid-template-columns:minmax(0,1fr);gap:0;border:1px solid #8199ac}
+.sd-design-vg-classic .sd-person,.sd-design-vg-classic .sd-target{border:0;border-bottom:1px solid #8199ac;border-radius:0;background:#e5edf0;padding:clamp(8px,1.4vh,24px) clamp(10px,1.7vw,32px);gap:clamp(8px,1.4vw,22px)}
+.sd-design-vg-classic .sd-target:last-child,.sd-design-vg-classic .sd-person:last-child{border-bottom:0}
+.sd-design-vg-classic .sd-target:nth-child(even),.sd-design-vg-classic .sd-person:nth-child(even){background:#dce7eb}
+.sd-design-vg-classic .sd-target-arrow{color:#c31421;min-width:clamp(55px,9vw,135px)}
+.sd-design-vg-classic .sd-target-arrow strong{font-size:clamp(2rem,min(4.5vw,7vh),5.5rem)}
+.sd-design-vg-classic .sd-target-no-route{color:#315a79}
+.sd-design-vg-classic .sd-target-info{flex:1}
+.sd-design-vg-classic .sd-target-info strong{color:#123c5c}
+.sd-design-vg-classic .sd-target-info span,.sd-design-vg-classic .sd-target-info li,.sd-design-vg-classic .sd-person span{color:#254d6a;opacity:1}
+.sd-design-vg-classic .sd-target-room{background:#9db7d6!important;color:#123c5c!important;border-radius:0!important}
+.sd-design-vg-classic .sd-target-accessible,.sd-design-vg-classic .sd-route-accessible{color:#155d39}
+.sd-design-vg-classic .sd-floor-bar{background:#9db7d6;border:1px solid #718b9c;padding:clamp(5px,1vh,16px);margin:0;gap:12px}
+.sd-design-vg-classic .sd-floor-mark{background:transparent;color:#123c5c;border-radius:0}
+.sd-design-vg-classic .sd-floor-heading{color:#123c5c;font-size:clamp(1.2rem,min(3vw,4.3vh),3.2rem)}
+.sd-design-vg-classic .sd-directory-page{gap:0}
+.sd-design-vg-classic .sd-special{border-radius:0;background:#a90e1a;color:#fff4d3;border:1px solid #7e0b15}
+.sd-design-vg-classic .sd-special .sd-target-info strong,.sd-design-vg-classic .sd-special .sd-target-info span{color:#123c5c}
+.sd-design-vg-classic .sd-event{border-radius:0;border:1px solid #8199ac;background:#f4f8fa}
+.sd-design-vg-classic .sd-free strong{color:#155d39}
+.sd-design-vg-classic .sd-occupied strong{color:#a41625}
+.sd-design-vg-classic .sd-footer{border-top:1px solid #8199ac;color:#38586e;padding-top:.45em}
+.sd-design-vg-classic .sd-stale-overlay{color-scheme:dark}
+.sd-design-vg-classic [hidden]{display:none!important}
+@media (orientation:portrait),(max-width:650px){.sd-design-vg-classic .sd-stage{padding:16px 5%;}.sd-classic-heading{align-items:flex-start;gap:10px}.sd-classic-brand{flex-basis:30%}.sd-design-vg-classic .sd-widgets{grid-template-columns:1fr}.sd-classic-table th:last-child{width:28%}.sd-classic-table{font-size:clamp(.85rem,2.5vw,1.3rem)}}
+
+.sd-design-vg-classic .sd-special .sd-target{color:#123c5c}.sd-design-vg-classic .sd-special .sd-target-arrow{color:#c31421}.sd-design-vg-classic .sd-special .sd-target-info li{color:#254d6a}
