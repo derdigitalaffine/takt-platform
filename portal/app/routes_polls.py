@@ -63,6 +63,7 @@ def _apply_settings(poll: Poll, data) -> None:
         poll.allow_suggestions = flag("allow_suggestions")
         poll.approve_suggestions = flag("approve_suggestions")
         poll.suggestion_notify_owner = flag("suggestion_notify_owner")
+        poll.suggestion_notify_proposer = flag("suggestion_notify_proposer")
         audience = str(data.get("suggestion_notify_audience", "none"))
         poll.suggestion_notify_audience = audience if audience in ps.AUDIENCES else "none"
 
@@ -131,7 +132,8 @@ def poll_detail(request: Request, poll_id: int, user: User = Depends(current_use
         ranking.append({"option": o, **c, "missing": max(answered_n - c["yes"] - c["maybe"] - c["no"], 0),
                         "yes_pct": round(100 * c["yes"] / answered_n), "maybe_pct": round(100 * c["maybe"] / answered_n)})
     suggestions = ps.pending(db, poll) if level >= sh.EDIT and not poll.archived_at else []
-    return render(request, "poll.html", user, tab=tab, poll=poll, suggestions=suggestions,
+    suggestion_history = [s for s in ps.history(db, poll) if s.status != "pending"] if level >= sh.EDIT and tab == "conduct" and not poll.archived_at else []
+    return render(request, "poll.html", user, tab=tab, poll=poll, suggestions=suggestions, suggestion_history=suggestion_history,
                   can_approve_suggestions=ps.available(poll) and poll.allow_suggestions, counts=counts, best=pl.best(poll, counts), ranking=ranking,
                   parts=pl.option_parts, answers=pl.ANSWERS, is_open=pl.is_open(poll), can_open_participation=bool(poll.options) and not (poll.expires_at and poll.expires_at < utcnow()), participation_expired=bool(poll.expires_at and poll.expires_at < utcnow()), participation_ready=bool(poll.options), public_url=public,
                   personal_link=pl.personal_link, users=users, groups=groups, errors=sl.QR_ERRORS,
@@ -333,7 +335,8 @@ def poll_copy(request: Request, poll_id: int, user: User = Depends(poll_user), d
                  hidden=poll.hidden, single_choice=poll.single_choice, max_per_option=poll.max_per_option,
                  require_email=poll.require_email, notify_votes=poll.notify_votes, closed=True, published_at=None,
                  allow_suggestions=poll.allow_suggestions, approve_suggestions=poll.approve_suggestions,
-                 suggestion_notify_owner=poll.suggestion_notify_owner, suggestion_notify_audience=poll.suggestion_notify_audience)
+                 suggestion_notify_owner=poll.suggestion_notify_owner, suggestion_notify_proposer=poll.suggestion_notify_proposer,
+                 suggestion_notify_audience=poll.suggestion_notify_audience)
     db.add(clone)
     pl.set_options(db, clone, [{"starts_at": o.starts_at, "ends_at": o.ends_at, "all_day": o.all_day,
                                 "note": o.note} for o in poll.options])
