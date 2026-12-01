@@ -109,7 +109,8 @@
       root.querySelectorAll('.is-invalid').forEach(el=>{el.classList.remove('is-invalid');el.removeAttribute('aria-invalid');});
       var error=null;
       items.some(function(q,i){var row=root.querySelector('[data-q="'+i+'"]');if(!String(q.title||'').trim())error=row.querySelector('[data-f="title"]');else if(q.options.filter(o=>String(o.label||'').trim()).length<2)error=row.querySelector('[data-of="label"]');return !!error;});
-      if(!items.length||error){ev.preventDefault();if(error){error.classList.add('is-invalid');error.setAttribute('aria-invalid','true');error.focus();error.scrollIntoView({block:'center'});}else if(add)add.focus();return;}
+      const old=root.querySelector("[data-vote-validation]");if(old)old.remove();
+      if(!items.length||error){ev.preventDefault();const msg=document.createElement("p");msg.className="alert alert-danger small mb-2";msg.dataset.voteValidation="1";msg.setAttribute("role","alert");msg.textContent=!items.length?"Bitte mindestens eine Frage anlegen.":error.dataset.f==="title"?"Bitte einen Fragetext eingeben.":"Bitte mindestens zwei Antwortmöglichkeiten eingeben.";if(error){error.closest("[data-q]").prepend(msg);error.classList.add("is-invalid");error.setAttribute("aria-invalid","true");error.focus();error.scrollIntoView({block:"center"});}else{root.prepend(msg);if(add)add.focus();}return;}
     }
     document.getElementById('questions-json').value = locked ? '' : JSON.stringify(items);
     if (locked) document.getElementById('questions-json').removeAttribute('name');

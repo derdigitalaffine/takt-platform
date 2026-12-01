@@ -13,7 +13,7 @@ KEY=re.compile(r"(poll|vote):(new|simple|[1-9][0-9]{0,9})|live:([1-9][0-9]{0,9})
 ALLOWED={
     "poll":{"title","description","location","duration","expires_at","allow_maybe","single_choice","max_per_option","hidden","require_email","notify_votes","options_json"},
     "vote":{"title","description","ends_at","secrecy","access","results","chart","allow_change","questions_json","simple"},
-    "live":{"title","options","max_choices","correct","points","seconds","top_n","partial","nickname","max_entries","max_len","approve","filter","kind","min","max","step","low","high","labels","placeholder","multiple","show_results","max_words","max_word_len","question_id","scale_min","scale_max","scale_step","label_min","label_max"},
+    "live":{"title","options","max_choices","correct","points","seconds","top_n","partial","nickname","max_entries","max_len","approve","filter","kind","min","max","step","low","high","labels","placeholder","multiple","show_results","max_words","max_word_len","question_id","scale_min","scale_max","scale_step","label_min","label_max","chart","unit"},
 }
 def authorize(db,user,key):
     if not KEY.fullmatch(key):raise HTTPException(404)

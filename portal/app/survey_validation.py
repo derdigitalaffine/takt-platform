@@ -7,8 +7,8 @@ def poll_rows(raw):
     try: rows=json.loads(raw or "[]")
     except (ValueError,TypeError):return [],["Terminvorschläge konnten nicht gelesen werden."]
     if not isinstance(rows,list):return [],["Terminvorschläge konnten nicht gelesen werden."]
-    if len(rows)>polls.MAX_OPTIONS:return rows[:polls.MAX_OPTIONS],["Höchstens 200 Terminvorschläge sind zulässig."]
     clean=[];errors=[];seen=set()
+    if len(rows)>polls.MAX_OPTIONS:errors.append("Höchstens 200 Terminvorschläge sind zulässig. Bitte überzählige Einträge entfernen.")
     for i,r in enumerate(rows,1):
         if not isinstance(r,dict):
             errors.append(f"Termin {i}: ungültiger Eintrag.");continue

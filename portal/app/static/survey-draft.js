@@ -18,7 +18,7 @@
       for(const [k,v] of new FormData(form)){if(k!=='csrf'&&typeof v==='string')(values[k]??=[]).push(v);}
       return values;
     };
-    const call=(op,payload)=>fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({csrf:csrf.value,operation:op,payload:payload||''})}).then(r=>{if(!r.ok)throw Error('save');return r.json();});
+    const call=(op,payload)=>fetch(url,{method:'POST',credentials:'same-origin',signal:AbortSignal.timeout(12000),headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({csrf:csrf.value,operation:op,payload:payload||''})}).then(r=>{if(!r.ok)throw Error('save');return r.json();});
     function save(){
       clearTimeout(timer);
       if(paused||!dirty||submitting)return;
@@ -39,6 +39,7 @@
         else if(el.multiple)Array.from(el.options).forEach(o=>o.selected=vs.includes(o.value));
         else if(vs.length)el.value=vs[0];
       }
+      const duration=form.querySelector('[name="duration"]');if(duration)duration.dispatchEvent(new Event("change"));
       form.dispatchEvent(new Event('survey-editor-change'));
     }
     function ready(){paused=false;restore.classList.add('d-none');discard.classList.add('d-none');}
@@ -46,11 +47,12 @@
     discard.addEventListener('click',()=>{if(!confirm('Gesicherten Entwurf verwerfen?'))return;call('discard').then(()=>{ready();status.textContent='Entwurf verworfen.';if(dirty)changed();}).catch(()=>{status.textContent='Entwurf konnte nicht verworfen werden.';});});
     fetch(url,{credentials:'same-origin',cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(data=>{
       if(submitting)return;
-      if(data&&data.fields&&!summary){saved=data;status.textContent='Ungesicherte Arbeit wiederherstellen? Gespeichert am '+new Date(data.at).toLocaleString('de-DE');restore.classList.remove('d-none');discard.classList.remove('d-none');}
+      if(data&&data.fields&&!summary){saved=data;status.textContent='Gesicherten Entwurf wiederherstellen? Gespeichert am '+new Date(data.at).toLocaleString('de-DE');restore.classList.remove('d-none');discard.classList.remove('d-none');}
       else{ready();status.textContent='Persönliche Entwurfssicherung aktiv (14 Tage).';if(dirty||summary){dirty=true;changed();}}
     }).catch(()=>{ready();status.textContent='Entwurfssicherung momentan nicht verfügbar.';});
     form.addEventListener('submit',ev=>{
       if(bypass||ev.defaultPrevented)return;
+      if(submitting){ev.preventDefault();return;}
       ev.preventDefault();clearTimeout(timer);
       const submitter=ev.submitter;
       // Save before navigating; successful server mutation deletes this snapshot.

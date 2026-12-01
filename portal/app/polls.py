@@ -78,7 +78,7 @@ def option_parts(opt: PollOption) -> dict:
                 "label": f"{WEEKDAYS_LONG[day.weekday()]}, {day:%d.%m.%Y} (ganztägig)"}
     start = to_local(opt.starts_at)
     # An omitted end inherits the selected meeting duration, also in public views.
-    duration = getattr(opt.poll, "duration_minutes", None) if opt.poll else None
+    duration = getattr(getattr(opt, "poll", None), "duration_minutes", None)
     end = to_local(opt.ends_at or (opt.starts_at + timedelta(minutes=duration or 60)))
     time = f"{start:%H:%M}–{end:%H:%M}" + (f" ({end:%d.%m.})" if end.date()!=start.date() else "")
     return {"month": MONTHS[start.month - 1], "year": start.year, "day": start.strftime("%d"),

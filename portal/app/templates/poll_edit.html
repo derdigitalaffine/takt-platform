@@ -10,10 +10,10 @@
   <a class="ds-back btn btn-outline-secondary" href="{{ '/polls/' ~ poll.id if poll else '/umfragen' }}"><i class="fa-solid fa-arrow-left me-1"></i>Zurück</a>
 {% endcall %}
 {% if poll %}{{ m.survey_nav([('build','/polls/' ~ poll.id ~ '/edit','Fragen','fa-pen-ruler'),('share','/polls/' ~ poll.id ~ '?tab=share','Teilnahme','fa-share-nodes'),('conduct','/polls/' ~ poll.id ~ '?tab=conduct','Durchführung','fa-sliders'),('results','/polls/' ~ poll.id ~ '?tab=results','Ergebnisse','fa-chart-column'),('settings','/polls/' ~ poll.id ~ '?tab=settings','Einstellungen','fa-gear')], 'build') }}{% endif %}
-{% if poll and poll.participants %}<div class="alert alert-info small"><i class="fa-solid fa-circle-info me-1"></i>Es gibt schon Antworten. Unveränderte Vorschläge behalten ihre Stimmen; für neue Vorschläge stimmen bisherige Teilnehmende erst ab, wenn sie ihre Antwort bearbeiten.</div>{% endif %}
+{% if poll and poll.participants|selectattr("answered_at")|list %}<div class="alert alert-info small"><i class="fa-solid fa-circle-info me-1"></i>Es gibt schon Antworten. Unveränderte Vorschläge behalten ihre Stimmen; für neue Vorschläge stimmen bisherige Teilnehmende erst ab, wenn sie ihre Antwort bearbeiten.</div>{% endif %}
 {% set d=draft or {} %}
 {% include '_survey_editor_errors.html' %}
-<form method="post" class="row g-4" id="poll-form" data-survey-draft="poll:{{ poll.id if poll else 'new' }}">
+<form data-unsaved method="post" class="row g-4" id="poll-form" data-survey-draft="poll:{{ poll.id if poll else 'new' }}">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="options_json" id="options-json">
   <div class="col-12 col-xl-5">
@@ -72,4 +72,4 @@
 </form>
 <script type="application/json" id="poll-options">{{ options_data | tojson }}</script>
 {% endblock %}
-{% block scripts %}<script src="/static/poll-edit.js"></script><script src="/static/survey-draft.js"></script>{% endblock %}
+{% block scripts %}<script src="/static/unsaved-form.js"></script><script src="/static/poll-edit.js"></script><script src="/static/survey-draft.js"></script>{% endblock %}
