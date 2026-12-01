@@ -106,9 +106,13 @@
     options.push({ date: last ? last.date : new Date().toISOString().slice(0, 10), start: last ? last.start : '', end: last ? last.end : '', note: '' });
     render();
   });
+  form.surveyValidateContent = function () {
+    if (!options.length) { document.getElementById('gen-hint').textContent = 'Bitte mindestens einen Terminvorschlag anlegen.'; document.getElementById('opt-add').focus();return false; }
+    var bad=validateRows();if(bad){bad.focus();bad.scrollIntoView({block:'center'});return false;}
+    return true;
+  };
   form.addEventListener('submit', function (ev) {
-    if (!options.length) { ev.preventDefault(); document.getElementById('gen-hint').textContent = 'Bitte mindestens einen Terminvorschlag anlegen.'; document.getElementById('opt-add').focus();return; }
-    var bad=validateRows();if(bad){ev.preventDefault();bad.focus();bad.scrollIntoView({block:'center'});return;}
+    if (!form.surveyValidateContent()) { ev.preventDefault(); return; }
     document.getElementById('options-json').value = JSON.stringify(options);
   });
   form.taktAgentPopulate = function (fields) {

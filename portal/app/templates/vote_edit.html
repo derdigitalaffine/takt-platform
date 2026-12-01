@@ -7,16 +7,26 @@
 {% if vote %}{{ m.survey_nav([('build','/votes/' ~ vote.id ~ '/edit','Fragen','fa-pen-ruler'),('share','/votes/' ~ vote.id ~ '?tab=share','Teilnahme','fa-share-nodes'),('conduct','/votes/' ~ vote.id ~ '?tab=conduct','Durchführung','fa-sliders'),('results','/votes/' ~ vote.id ~ '?tab=results','Ergebnisse','fa-chart-column'),('settings','/votes/' ~ vote.id ~ '?tab=settings','Einstellungen','fa-gear')], 'build') }}{% endif %}
 {% set d = draft or {} %}
 {% include '_survey_editor_errors.html' %}
-<form data-unsaved method="post" action="{{ '/votes/' ~ vote.id ~ '/edit' if vote else '/votes/new' }}" id="vote-form" class="row g-4" data-survey-draft="vote:{{ vote.id if vote else 'simple' if simple else 'new' }}">
+<form data-unsaved method="post" action="{{ '/votes/' ~ vote.id ~ '/edit' if vote else '/votes/new' }}" id="vote-form" class="row g-4" data-survey-wizard data-wizard-editing="{{ '1' if vote else '0' }}" data-survey-draft="vote:{{ vote.id if vote else 'simple' if simple else 'new' }}">
   <input type="hidden" name="simple" value="{{ '1' if simple else '0' }}">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="questions_json" id="questions-json">
-  <div class="col-12 col-xl-5">
+  <div class="col-12 d-none" data-wizard-nav></div>
+  <section class="col-12" id="wizard-basics" data-wizard-step="Grunddaten"><h2 class="h5" tabindex="-1" data-wizard-heading>Worum geht es?</h2><p class="text-secondary small">Titel, Beschreibung und optionales Ende festlegen.</p>
     <div class="card mb-4"><div class="card-header"><i class="fa-solid fa-circle-info me-2"></i>Allgemein</div><div class="card-body">
       <div class="mb-3"><label class="form-label" for="v-title">Titel</label><input class="form-control" id="v-title" name="title" required maxlength="255" value="{{ d.get('title','') if draft else vote.title if vote else '' }}" placeholder="z. B. Wahl des Jugendgemeinderats 2026"></div>
       <div class="mb-3"><label class="form-label" for="v-desc">Beschreibung</label><textarea class="form-control" id="v-desc" name="description" rows="3" placeholder="Worum geht es? Wer darf abstimmen?">{{ d.get('description','') if draft else vote.description if vote else '' }}</textarea></div>
       <div><label class="form-label" for="v-end">Ende (optional)</label><input class="form-control" type="datetime-local" id="v-end" name="ends_at" value="{{ ends }}"><div class="form-text">Danach wird die Abstimmung automatisch beendet. Ohne Ende beenden Sie sie von Hand (z. B. im Live-Modus).</div></div>
     </div></div>
+  </section>
+  <section class="col-12" id="wizard-content" data-wizard-step="Fragen & Antworten"><h2 class="h5" tabindex="-1" data-wizard-heading>Was soll gefragt werden?</h2><p class="text-secondary small">Beliebig mehrere Fragen mit eigenen Antwortmöglichkeiten und Fragetypen hinzufügen. Bereits abgegebene Stimmen schützen die Fragen vor Änderungen.</p>
+    <div class="d-flex align-items-center mb-2"><h2 class="h5 mb-0 flex-grow-1">Fragen</h2>
+      {% if locked %}<span class="badge text-bg-warning"><i class="fa-solid fa-lock me-1"></i>Es wurde schon abgestimmt – Fragen gesperrt</span>{% endif %}</div>
+    <div id="vote-questions" data-locked="{{ '1' if locked else '' }}" data-kinds='{{ kinds | tojson }}' data-kind-order='{{ kinds.keys() | list | tojson }}'
+         data-items='{{ (draft_questions if draft_questions is defined else questions_data) | tojson }}'></div>
+    {% if not locked %}<button class="btn btn-outline-primary mt-2" type="button" id="vote-add-q"><i class="fa-solid fa-plus me-1"></i>Frage hinzufügen</button>{% endif %}
+  </section>
+  <section class="col-12" id="wizard-rules" data-wizard-step="Abstimmungsregeln"><h2 class="h5" tabindex="-1" data-wizard-heading>Wie soll abgestimmt werden?</h2><p class="text-secondary small">Zugang, Geheimhaltung, Ergebnissichtbarkeit und weitere Regeln bestimmen.</p>
     <details class="card" id="vote-rules" {{ 'open' if vote or not simple }}><summary class="card-header"><i class="fa-solid fa-shield-halved me-2" aria-hidden="true"></i>Teilnahme & Wahlregeln</summary><div class="card-body">
       <fieldset class="mb-3" {% if vote and vote.voters and vote.status != 'draft' %}disabled{% endif %}><legend class="form-label fs-6">Geheimhaltung</legend>
         {% for k, s in secrecy.items() %}<div class="form-check mb-1"><input class="form-check-input" type="radio" name="secrecy" id="sec-{{ k }}" value="{{ k }}" {% if (d.get('secrecy',vote.secrecy if vote else 'anonymous' if simple else 'secret') if draft else vote.secrecy if vote else 'anonymous' if simple else 'secret') == k %}checked{% endif %}><label class="form-check-label" for="sec-{{ k }}"><strong>{{ s[0] }}</strong> <span class="small text-secondary d-block">{{ s[1] }}</span></label></div>{% endfor %}
@@ -33,20 +43,20 @@
           <input type="radio" class="btn-check" name="chart" id="v-chart-bar" value="bar" {% if (d.get('chart','bar') if draft else vote.chart if vote else 'bar') != 'column' %}checked{% endif %}><label class="btn btn-outline-secondary btn-sm" for="v-chart-bar"><i class="fa-solid fa-chart-bar me-1"></i>liegend</label>
           <input type="radio" class="btn-check" name="chart" id="v-chart-col" value="column" {% if (d.get('chart','bar') if draft else vote.chart if vote else 'bar') == 'column' %}checked{% endif %}><label class="btn btn-outline-secondary btn-sm" for="v-chart-col"><i class="fa-solid fa-chart-column me-1"></i>stehend</label></div>
         <div class="form-text">Voreinstellung – in der Live-Ansicht jederzeit umschaltbar.</div></div>
-      <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="v-change" name="allow_change" value="1" {% if d.get('allow_change')=='1' if draft else vote and vote.allow_change %}checked{% endif %}><label class="form-check-label" for="v-change">Stimme bis zum Ende änderbar <span class="small text-secondary">(nur bei offener Abstimmung)</span></label></div>
+      <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="v-change" name="allow_change" value="1" {% if (d.get('allow_change')=='1' if draft else vote and vote.allow_change) %}checked{% endif %}><label class="form-check-label" for="v-change">Stimme bis zum Ende änderbar <span class="small text-secondary">(nur bei offener Abstimmung)</span></label></div>
     </div></details>
     {% if simple and not vote %}<p class="small text-secondary mt-3">Voreinstellung: anonym, Ergebnis sofort sichtbar, Teilnahme mit einer Stimme je bestätigter E-Mail-Adresse. Unter „Teilnahme & Wahlregeln“ können Sie Einladungen, Geheimhaltung und Zugangscodes festlegen.</p>{% endif %}
-  </div>
+  </section>
 
-  <div class="col-12 col-xl-7">
-    <div class="d-flex align-items-center mb-2"><h2 class="h5 mb-0 flex-grow-1">Fragen</h2>
-      {% if locked %}<span class="badge text-bg-warning"><i class="fa-solid fa-lock me-1"></i>Es wurde schon abgestimmt – Fragen gesperrt</span>{% endif %}</div>
-    <div id="vote-questions" data-locked="{{ '1' if locked else '' }}" data-kinds='{{ kinds | tojson }}' data-kind-order='{{ kinds.keys() | list | tojson }}'
-         data-items='{{ (draft_questions if draft_questions is defined else questions_data) | tojson }}'></div>
-    {% if not locked %}<button class="btn btn-outline-primary mt-2" type="button" id="vote-add-q"><i class="fa-solid fa-plus me-1"></i>Frage hinzufügen</button>{% endif %}
-  </div>
-  <div class="col-12 d-flex gap-2"><button class="btn btn-primary" type="submit"><i class="fa-solid fa-floppy-disk me-1"></i>{{ 'Speichern' if vote else 'Abstimmung anlegen' }}</button>
+  <section class="col-12" id="wizard-participation" data-wizard-step="Teilnahme"><h2 class="h5" tabindex="-1" data-wizard-heading>Wer soll teilnehmen?</h2><p class="text-secondary small">Einladungen, Einmalcodes und Teilnahmefreigabe werden auf der Teilnahmeseite verwaltet.</p>
+    <div class="alert alert-info mb-0">{% if vote %}Vorhandene Teilnehmende bleiben erhalten. Nach dem Speichern können Sie sie unter <a class="alert-link" href="/votes/{{ vote.id }}?tab=share">Teilnahme</a> verwalten.{% else %}Die Abstimmung wird zunächst als Entwurf angelegt. Danach können Sie Wahlberechtigte festlegen und die Abstimmung bewusst starten.{% endif %}</div>
+  </section>
+  <section class="col-12" id="wizard-review" data-wizard-step="Überprüfen"><h2 class="h5" tabindex="-1" data-wizard-heading>Alles bereit?</h2><p class="text-secondary small">Kontrollieren Sie alle Fragen und Regeln, bevor Sie speichern.</p>
+    <div data-wizard-review></div>
+    <p class="text-secondary small mb-0">{% if vote %}Speichern startet oder beendet die Abstimmung nicht.{% else %}Die Abstimmung wird noch nicht gestartet.{% endif %}</p>
+  </section>
+  <div class="col-12 d-flex flex-wrap align-items-center gap-2" data-wizard-footer><button class="btn btn-primary" type="submit"><i class="fa-solid fa-floppy-disk me-1"></i>{{ 'Speichern' if vote else 'Entwurf anlegen und Teilnahme vorbereiten' }}</button>
     <a class="btn btn-outline-secondary" href="{{ '/votes/' ~ vote.id if vote else '/umfragen' }}">Abbrechen</a></div>
 </form>
 {% endblock %}
-{% block scripts %}<script src="/static/unsaved-form.js"></script><script src="/static/vote-editor.js"></script><script src="/static/survey-draft.js"></script>{% endblock %}
+{% block scripts %}<script src="/static/unsaved-form.js"></script><script src="/static/vote-editor.js"></script><script src="/static/survey-draft.js"></script><script src="/static/survey-wizard.js"></script>{% endblock %}
