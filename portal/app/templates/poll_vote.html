@@ -89,6 +89,7 @@
     <div class="card-header fw-semibold"><i class="fa-solid fa-calendar-plus me-2"></i>Eigene Terminvorschläge</div>
     <div class="card-body">
       {% if own_suggestions %}
+      {% if participant and not participant.answered_at and personal_url %}<div class="mb-3"><label class="form-label small" for="suggest-private-link">Ihr persönlicher Teilnahmelink</label><div class="input-group"><input class="form-control" id="suggest-private-link" value="{{ personal_url }}" readonly><button type="button" class="btn btn-outline-secondary" data-copy="#suggest-private-link"><i class="fa-regular fa-copy me-1"></i>Link kopieren</button></div><div class="form-text">Speichern Sie den Link, um Ihre Vorschläge und Ihre späteren Antworten wiederzufinden.</div></div>{% endif %}
       <ul class="list-group mb-3">
         {% for suggestion in own_suggestions %}<li class="list-group-item d-flex flex-wrap gap-2 justify-content-between align-items-center">
           <span>{{ parts(suggestion).label }}{% if suggestion.note %} · {{ suggestion.note }}{% endif %}</span>
