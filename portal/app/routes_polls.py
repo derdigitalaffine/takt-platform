@@ -513,29 +513,73 @@ async def poll_personal_save(request: Request, token: str, db: Session = Depends
     return await _save_vote(request, db, p.poll, p, f"/t/p/{token}")
 
 
-@app.post("/t/p/{token}/suggest", dependencies=[Depends(check_csrf)])
-async def poll_suggest(request: Request, token: str, db: Session = Depends(get_db)):
+async def _save_suggestion(request, db, poll, participant, action):
     rate_limit(request, "poll-suggestion", limit=15)
-    p = _participant_by_token(db, token)
-    if p is None or not p.poll.published_at:
-        return _closed_page(request, None)
-    poll = p.poll
-    action = f"/t/p/{token}"
     data = await request.form()
     if data.get("website"):
         return redirect(action)
+    values = {k: str(data.get(k, ""))[:255] for k in ("date","start","end","note","name","email")}
+    original = participant
     try:
-        proposal = ps.submit(db, poll, p, data)
+        ps.lock(db, poll)
+        if not ps.available(poll) or not poll.allow_suggestions:
+            raise HTTPException(409, "Für diese Umfrage können keine Termine vorgeschlagen werden.")
+        if participant is None:
+            member = session_user(request, db)
+            if member:
+                participant = db.scalar(select(PollParticipant).where(
+                    PollParticipant.poll_id == poll.id, PollParticipant.user_id == member.id
+                ).order_by(PollParticipant.answered_at.desc(), PollParticipant.id.desc()))
+            if participant is None:
+                own = _participant_by_token(db, request.cookies.get(COOKIE + str(poll.id), ""))
+                if own is not None and own.poll_id == poll.id:
+                    participant = own
+            if participant is None:
+                name = pl.clean_name(values["name"])
+                email = values["email"].strip().lower()[:255]
+                if not name:
+                    raise HTTPException(422, "Bitte geben Sie Ihren Namen an.")
+                if email and not planning.EMAIL_RE.match(email):
+                    raise HTTPException(422, "Die E-Mail-Adresse ist ungültig.")
+                if poll.require_email and not email:
+                    raise HTTPException(422, "Bitte geben Sie Ihre E-Mail-Adresse an.")
+                participant = PollParticipant(poll_id=poll.id, name=name, email=email,
+                                              edit_token=new_link_token(), user_id=member.id if member else None)
+                db.add(participant)
+                db.flush()
+                db.expire(poll, ["participants"])
+        proposal = ps.submit(db, poll, participant, data, locked=True)
         pending = proposal.status == "pending"
+        private = f"/t/p/{participant.edit_token}"
+        lifecycle.mark_used(poll)
         db.commit()
     except HTTPException as exc:
         db.rollback()
-        return _vote_page(request, db, poll, p, action, str(exc.detail), exc.status_code,
-                          suggestion_values={k: str(data.get(k, ""))[:120] for k in ("date","start","end","note")})
+        return _vote_page(request, db, poll, original, action, str(exc.detail), exc.status_code,
+                          suggestion_values=values)
     worker.wake()
     flash(request, "Terminvorschlag eingereicht. Er wird nach Freigabe sichtbar." if pending
           else "Ihr Terminvorschlag wurde hinzugefügt. Sie können nun auch dafür abstimmen.")
-    return redirect(action + "#eigene-vorschlaege")
+    response = redirect(private + "#eigene-vorschlaege")
+    response.set_cookie(COOKIE + str(poll.id), participant.edit_token, max_age=180 * 86400,
+                        httponly=True, samesite="lax", secure=request.url.scheme == "https")
+    return response
+
+
+@app.post("/t/p/{token}/suggest", dependencies=[Depends(check_csrf)])
+async def poll_suggest(request: Request, token: str, db: Session = Depends(get_db)):
+    p = _participant_by_token(db, token)
+    if p is None or not p.poll.published_at:
+        return _closed_page(request, None)
+    return await _save_suggestion(request, db, p.poll, p, f"/t/p/{token}")
+
+
+@app.post("/t/{token}/suggest", dependencies=[Depends(check_csrf)])
+async def poll_public_suggest(request: Request, token: str, db: Session = Depends(get_db)):
+    poll = _poll_by_token(db, token)
+    if poll is None:
+        return _closed_page(request, None)
+    return await _save_suggestion(request, db, poll, None, f"/t/{token}")
 
 
 @app.post("/polls/{poll_id}/suggestions/{proposal_id}", dependencies=[Depends(check_csrf)])
