@@ -84,6 +84,36 @@
   <p class="small text-secondary"><i class="fa-solid fa-eye-slash me-1"></i>Verdeckte Umfrage: Die Antworten der anderen sind nicht sichtbar.</p>
   {% endif %}
 
+  {% if own_suggestions or can_suggest %}
+  <section class="card mb-4" id="eigene-vorschlaege">
+    <div class="card-header fw-semibold"><i class="fa-solid fa-calendar-plus me-2"></i>Eigene Terminvorschläge</div>
+    <div class="card-body">
+      {% if own_suggestions %}
+      <ul class="list-group mb-3">
+        {% for suggestion in own_suggestions %}<li class="list-group-item d-flex flex-wrap gap-2 justify-content-between align-items-center">
+          <span>{{ parts(suggestion).label }}{% if suggestion.note %} · {{ suggestion.note }}{% endif %}</span>
+          {% if suggestion.status == 'pending' %}<span class="badge text-bg-warning">Wartet auf Freigabe</span>{% elif suggestion.status == 'approved' %}<span class="badge text-bg-success">Freigegeben{% if not suggestion.option_id %} (nicht mehr in Auswahl){% endif %}</span>{% else %}<span class="badge text-bg-secondary">Abgelehnt</span>{% endif %}
+        </li>{% endfor %}
+      </ul>{% endif %}
+      {% if can_suggest and participant %}
+      <p class="small text-secondary">{% if poll.approve_suggestions %}Ihr Vorschlag wird erst nach Prüfung durch die planende Person zur Abstimmung gestellt.{% else %}Ihr Vorschlag steht unmittelbar allen Teilnehmenden zur Auswahl.{% endif %} Ihre bisherigen Antworten bleiben unverändert.</p>
+      <form method="post" action="{{ action }}/suggest">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <div class="d-none" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></div>
+        <div class="row g-2">
+          <div class="col-12 col-sm-4"><label class="form-label" for="suggest-date">Datum</label><input class="form-control" id="suggest-date" type="date" name="date" required value="{{ suggestion_values.get('date','') }}"></div>
+          <div class="col-6 col-sm-4"><label class="form-label" for="suggest-start">Beginn (optional)</label><input class="form-control" id="suggest-start" type="time" name="start" value="{{ suggestion_values.get('start','') }}"></div>
+          <div class="col-6 col-sm-4"><label class="form-label" for="suggest-end">Ende (optional)</label><input class="form-control" id="suggest-end" type="time" name="end" value="{{ suggestion_values.get('end','') }}"></div>
+          <div class="col-12"><div class="form-text">Ohne Beginn: ganztägig. Ohne Ende: Standarddauer {{ poll.duration_minutes }} Minuten.</div><label class="form-label mt-2" for="suggest-note">Hinweis (optional, für alle sichtbar nach Freigabe)</label><input class="form-control" id="suggest-note" name="note" maxlength="120" value="{{ suggestion_values.get('note','') }}"></div>
+        </div>
+        <button class="btn btn-outline-primary mt-3" type="submit"><i class="fa-solid fa-plus me-1"></i>{{ 'Vorschlag einreichen' if poll.approve_suggestions else 'Termin hinzufügen' }}</button>
+      </form>
+      {% elif can_suggest %}<p class="mb-0 text-secondary">Sie können weitere Termine vorschlagen, sobald Sie Ihre erste Antwort gespeichert haben. Eingeladene Personen können direkt über ihren persönlichen Link vorschlagen.</p>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+
   {% if is_open %}
   {% set mine = participant.answers if participant else {} %}
   <form method="post" action="{{ action }}" class="card mb-5">
