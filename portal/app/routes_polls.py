@@ -157,6 +157,9 @@ async def poll_update(request: Request, poll_id: int, user: User = Depends(curre
     if errors:
         return _poll_error(request,user,poll,data,rows,errors)
     options=pl.parse_options(json.dumps(rows))
+    options=ps.preserve_concurrent_options(db, poll, options, data.get("options_snapshot"))
+    if len(options) > pl.MAX_OPTIONS:
+        return _poll_error(request,user,poll,data,rows,["Inzwischen wurden neue Teilnehmervorschläge freigegeben. Bitte reduzieren Sie die Zahl der Termine."])
     _apply_settings(poll, data)
     pl.set_options(db, poll, options)
     sd.clear(db,user,f"poll:{poll.id}")
@@ -452,6 +455,8 @@ def poll_public(request: Request, token: str, db: Session = Depends(get_db)):
 
 async def _save_vote(request: Request, db: Session, poll: Poll, p: PollParticipant | None, action: str):
     rate_limit(request, "poll-vote", limit=40)
+    data = await request.form()
+    ps.lock(db, poll)
     if not pl.is_open(poll):
         return _vote_page(request, db, poll, p, action, "Die Abstimmung ist beendet.", 409)
     if p is None:
@@ -460,7 +465,6 @@ async def _save_vote(request: Request, db: Session, poll: Poll, p: PollParticipa
             p = db.scalar(select(PollParticipant).where(
                 PollParticipant.poll_id == poll.id, PollParticipant.user_id == member.id
             ).order_by(PollParticipant.answered_at.desc(), PollParticipant.id.desc()))
-    data = await request.form()
     if data.get("website"):  # Honigtopf gegen Spam-Bots
         return redirect(action)
     name = pl.clean_name(str(data.get("name", "")))
