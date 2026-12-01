@@ -69,7 +69,7 @@ def history(db, poll, participant=None):
     return list(db.scalars(query.order_by(PollSuggestion.created_at.desc(), PollSuggestion.id.desc()).limit(100)))
 
 
-def announce(db, poll, option, proposer_id):
+def announce(db, poll, option, proposer_id, moderated):
     """Only call after a proposal has been accepted, in the same transaction."""
     cfg = get_settings(db)
     label = polls.option_parts(option)["label"]
@@ -80,14 +80,16 @@ def announce(db, poll, option, proposer_id):
         subject, body = mailtpl.render(db, "poll_suggestion_owner", {
             "name": owner.name, "titel": poll.title, "termin": label,
             "link": settings.portal_base_url.rstrip("/") + f"/polls/{poll.id}?tab=conduct"}, cfg)
-        if notify.enqueue(db, owner.email, subject, body, "poll_suggestion_owner", cfg, per_hour=20):
-            sent.add(owner.email.casefold())
+        notify.enqueue(db, owner.email, subject, body, "poll_suggestion_owner", cfg, per_hour=20)
+        sent.add(owner.email.casefold())
     audience = poll.suggestion_notify_audience
-    if audience not in ("all", "answered"):
-        return
     for person in poll.participants:
-        # No notifications to anonymous visitors, uncontactable people, or the proposer.
-        if person.id == proposer_id or not person.email or (audience == "answered" and not person.answered_at):
+        if not person.email:
+            continue
+        if person.id == proposer_id:
+            if not (moderated and poll.suggestion_notify_proposer):
+                continue
+        elif audience == "none" or (audience == "answered" and not person.answered_at):
             continue
         if person.email.casefold() in sent:
             continue
@@ -114,7 +116,7 @@ def publish(db, poll, proposal, actor_id=None):
     proposal.decided_at = utcnow()
     proposal.decided_by = actor_id
     poll_lifecycle.mark_used(poll)
-    announce(db, poll, option, proposal.participant_id)
+    announce(db, poll, option, proposal.participant_id, actor_id is not None)
     return option
 
 
@@ -170,13 +172,18 @@ def preserve_concurrent_options(db, poll, wanted, snapshot):
     published_ids = set(db.scalars(select(PollSuggestion.option_id).where(
         PollSuggestion.poll_id == poll.id, PollSuggestion.status == "approved",
         PollSuggestion.option_id.is_not(None))))
-    existing_keys = {key(o, poll.duration_minutes) for o in wanted}
+    existing_keys = {key(o, poll.duration_minutes): i for i, o in enumerate(wanted)}
     for option in poll.options:
         if option.id not in published_ids or option.id in shown:
             continue
         k = key(option, poll.duration_minutes)
-        if k not in existing_keys:
-            wanted.append({"starts_at": option.starts_at, "ends_at": option.ends_at,
-                           "all_day": option.all_day, "note": option.note})
-            existing_keys.add(k)
+        row = {"starts_at": option.starts_at, "ends_at": option.ends_at,
+               "all_day": option.all_day, "note": option.note}
+        if k in existing_keys:
+            # Keep the actual published row and its option ID even if the stale
+            # editor independently added an equivalent date with another end format.
+            wanted[existing_keys[k]] = row
+        else:
+            existing_keys[k] = len(wanted)
+            wanted.append(row)
     return wanted
