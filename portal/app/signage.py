@@ -11,7 +11,7 @@ from .db import LOCAL_TZ, Resource, ResourceBooking, User, utcnow
 from .signage_models import (SignageBuilding, SignageFloor, SignageOffice, SignageRoom, SignageScreen,
                              SignageWayNode, SignageWayEdge, SignageDisplayAnchor)
 from .calendar_models import Calendar, CalendarEvent
-from . import signage_passive
+from . import signage_passive, signage_designs
 
 KINDS = {"agenda": "Terminübersicht", "room": "Digitales Türschild",
          "directory": "Personen und Büros", "wayfinder": "Wegweiser",
@@ -47,8 +47,12 @@ def theme(raw) -> dict[str, str]:
             raw = {}
     if not isinstance(raw, dict):
         raw = {}
-    return {key: value if isinstance((value := raw.get(key)), str) and HEX.fullmatch(value) else fallback
-            for key, fallback in THEME_DEFAULTS.items()}
+    colors = {key: value if isinstance((value := raw.get(key)), str) and HEX.fullmatch(value) else fallback
+              for key, fallback in THEME_DEFAULTS.items()}
+    # Old JSON and historical revisions intentionally keep the modern default.
+    if "design" in raw:
+        colors["design"] = signage_designs.key(raw["design"])
+    return colors
 
 
 def widgets(raw, kind="agenda") -> list[str]:
@@ -265,7 +269,9 @@ def context(db, screen: SignageScreen, public=True, viewer=None) -> dict:
     busy = next((ev for ev in day if ev["ongoing"]), None)
     later = [ev for ev in day if ev["start"] > now]
     room = db.get(SignageRoom, screen.room_id) if screen.room_id else None
-    return dict(screen=screen, theme=theme(screen.theme_json),
+    selected_theme=theme(screen.theme_json)
+    design=signage_designs.resolve(selected_theme.get("design"))
+    return dict(screen=screen, theme=selected_theme, design=design, design_key=signage_designs.key(selected_theme.get("design")),
                 widgets=[] if passive else widgets(screen.layout_json, screen.kind),
                 now=now, events=day, busy=busy, next_event=later[0] if later else None,
                 room=room, staff=staff_directory(db, screen) if screen.kind == "directory" else [],

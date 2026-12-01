@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import branding, links, notify, signage, calendars, signage_passive, signage_fleet
+from . import branding, links, notify, signage, calendars, signage_passive, signage_fleet, signage_designs
 from .db import LOCAL_TZ, Organization, PortalLocation, Resource, User, get_settings, utcnow
 from .main import app, check_csrf, current_user, enabled_modules, flash, get_db, rate_limit, redirect, render, require, templates
 from .calendar_models import Calendar, CalendarEvent
@@ -201,7 +201,7 @@ def signage_edit(sid: int, request: Request, user: User = Depends(manage_user), 
         specials=specials, editing_special=editing_special, special_calendars=special_calendars,
         format_local=_format_local,
         source_calendars=source_calendars, source_id=source_id, source_events=source_events,
-        kinds=signage.KINDS, theme=signage.theme(screen.theme_json),
+        kinds=signage.KINDS, theme=signage.theme(screen.theme_json), designs=signage_designs.DESIGNS,
         selected_widgets=signage.widgets(screen.layout_json, screen.kind),
         resources=list(db.scalars(select(Resource).where(Resource.active.is_(True)).order_by(Resource.name))),
         rooms=list(db.scalars(select(SignageRoom).order_by(SignageRoom.number))),
@@ -232,8 +232,10 @@ async def signage_save(sid: int, request: Request, user: User = Depends(manage_u
     screen.subtitle = str(form.get("subtitle") or "").strip()[:250]
     screen.direction = str(form.get("direction") or "").strip()[:100]
     screen.enabled = form.get("enabled") == "1"
+    previous_theme=signage.theme(screen.theme_json)
     screen.theme_json = json.dumps(signage.theme({
-        key: str(form.get(key) or "") for key in signage.THEME_DEFAULTS
+        **{key: str(form.get(key) or previous_theme[key]) for key in signage.THEME_DEFAULTS},
+        "design": form.get("design", previous_theme.get("design","modern")),
     }))
     screen.layout_json = json.dumps(signage.widgets(form.get("layout_json"), kind))
     rid = _int(form.get("resource_id"))
@@ -318,7 +320,8 @@ async def signage_live_preview(sid: int, request: Request,
         kind=kind, resource_id=rid, room_id=room_id, org_id=org_id,
         enabled=True, data_level="title" if form.get("data_level") == "title" else "busy",
         theme_json=json.dumps(signage.theme({
-            key: str(form.get(key) or "") for key in signage.THEME_DEFAULTS
+            **{key: str(form.get(key) or signage.theme(original.theme_json)[key]) for key in signage.THEME_DEFAULTS},
+            "design": form.get("design",signage.theme(original.theme_json).get("design","modern")),
         })),
         layout_json=json.dumps(signage.widgets(form.get("layout_json"), kind)),
     )

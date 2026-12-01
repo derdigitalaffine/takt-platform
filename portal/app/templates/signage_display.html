@@ -10,9 +10,11 @@
   <title>{{ screen.name }} · TAKT Signage</title>
   <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css">
   <link rel="stylesheet" href="/static/signage-display.css">
+  {% if design.stylesheet %}<link rel="stylesheet" href="{{ design.stylesheet }}">{% endif %}
 </head>
-<body data-sg-auto-refresh="{{ (30 if passive or special else 60) if refresh else 0 }}" style="--sg-bg:{{ theme.background }};--sg-fg:{{ theme.foreground }};--sg-accent:{{ theme.accent }}">
+<body class="{{ design.css_class }}" data-sg-design="{{ design_key }}" data-sg-auto-refresh="{{ (30 if passive or special else 60) if refresh else 0 }}" style="--sg-bg:{{ theme.background }};--sg-fg:{{ theme.foreground }};--sg-accent:{{ theme.accent }}">
   <main class="sd-stage{{ ' sd-passive' if passive else '' }}" aria-label="Digitale Anzeige {{ screen.name }}">
+    {% if design_key == "vg_classic" %}<header class="sd-classic-heading"><div class="sd-classic-title"><h1>{{ (room.number ~ ' · ' if room else '') ~ screen.name }}</h1>{% if screen.subtitle %}<p>{{ screen.subtitle }}</p>{% endif %}</div><div class="sd-classic-brand">{% if org_logo %}<img src="{{ org_logo }}" alt="{{ ui.name }}">{% elif ui.logo %}<img src="{{ ui.logo }}" alt="{{ ui.name }}">{% endif %}<span>{{ ui.name }}</span></div></header>{% endif %}
     <header class="sd-header">
       <div class="sd-brand">
         {% if org_logo %}<img src="{{ org_logo }}" alt="Organisationswappen" class="sd-logo">
@@ -84,7 +86,8 @@
         {% elif widget == 'directory' %}
         <section class="sd-tile sd-directory" aria-label="Öffentlich freigegebene Mitarbeiter"><h2><i class="fa-solid fa-users" aria-hidden="true"></i> Personen und Büros</h2>
           <label class="sd-search-label">Person oder Raum suchen<input type="search" class="sd-search" data-sg-search="staff" placeholder="Namen, Gebäude oder Zimmer eingeben" autocomplete="off" aria-label="Person oder Raum suchen"></label>
-          {% if staff %}<div class="sd-directory-grid">{% for person in staff %}<article class="sd-person" data-sg-entry><strong>{{ person.name }}</strong><span>{{ person.building }} · {{ person.floor }} · Raum {{ person.room }}</span></article>{% endfor %}</div>
+          {% if staff and design_key == "vg_classic" %}<div class="sd-classic-table-wrap"><table class="sd-classic-table"><thead><tr><th scope="col">Raum</th><th scope="col">Person / Büro</th><th scope="col">Geschoss / Standort</th></tr></thead><tbody>{% for person in staff %}<tr data-sg-entry><td class="sd-classic-room">{{ person.room }}</td><td><strong>{{ person.name }}</strong>{% if person.room_name %}<span>{{ person.room_name }}</span>{% endif %}</td><td>{{ person.floor }}<span>{{ person.building }}</span></td></tr>{% endfor %}</tbody></table></div>
+          {% elif staff %}<div class="sd-directory-grid">{% for person in staff %}<article class="sd-person" data-sg-entry><strong>{{ person.name }}</strong><span>{{ person.building }} · {{ person.floor }} · Raum {{ person.room }}</span></article>{% endfor %}</div>
           {% else %}<div class="sd-empty">Es sind keine Personen für dieses Verzeichnis freigegeben.</div>{% endif %}
         </section>
         {% elif widget == 'wayfinder' %}

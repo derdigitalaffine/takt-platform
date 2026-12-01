@@ -433,3 +433,33 @@ def test_signage_access_log_redaction_avoids_bearer_token_leak():
     assert _RedactSignageLinks().filter(record)
     assert secret not in record.args[0]
     assert "/signage/l/91/[redacted]" in record.args[0]
+
+
+def test_design_switch_preview_and_revision_preserve_publication():
+    c=_admin()
+    sid=_screen(c,name="Erdgeschoss",kind="directory")
+    page=c.get(f"/signage/{sid}/edit")
+    assert "VG-Wegweiser" in page.text and "TAKT – modern" in page.text
+    csrf=csrf_of(page.text)
+    with SessionLocal() as db:
+        row=db.get(SignageScreen,sid)
+        revision=db.scalar(select(SignageRevision).where(SignageRevision.screen_id==sid,SignageRevision.version==row.version))
+        original_revision=revision.id
+        version=row.version
+    values={"csrf":csrf,"name":"Erdgeschoss","kind":"directory","enabled":"1","visibility":"private","subtitle":"Standort Otterbach","background":"#111e30","foreground":"#f8fafc","accent":"#42d4ad","layout_json":'["directory"]',"design":"vg_classic"}
+    preview=c.post(f"/signage/{sid}/preview-live",data=values)
+    assert preview.status_code==200 and 'data-sg-design="vg_classic"' in preview.text and "signage-design-vg-classic.css" in preview.text
+    assert "Standort Otterbach" in preview.text
+    assert 'data-sg-design="modern"' in c.get(f"/signage/{sid}/preview").text
+    saved=c.post(f"/signage/{sid}/save",data={**values,"version":str(version)})
+    assert saved.status_code==303
+    assert 'data-sg-design="vg_classic"' in c.get(f"/signage/{sid}/preview").text
+    with SessionLocal() as db:
+        row=db.get(SignageScreen,sid)
+        assert signage.theme(row.theme_json)["design"]=="vg_classic"
+        assert signage.theme(row.theme_json)["background"]=="#111e30"
+        assert row.visibility=="private"
+        assert json.loads(signage.design_snapshot(row))["theme"]["design"]=="vg_classic"
+    assert c.post(f"/signage/{sid}/revision/{original_revision}/restore",data={"csrf":csrf,"version":str(version+1)}).status_code==303
+    assert 'data-sg-design="modern"' in c.get(f"/signage/{sid}/preview").text
+    assert signage.theme({"design":"../../bad"})["design"]=="modern"

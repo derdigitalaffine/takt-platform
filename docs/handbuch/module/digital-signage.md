@@ -50,3 +50,8 @@ Du möchtest auf einem Bildschirm zeigen, wer wo sitzt oder wohin Besucher gehen
 5. Anzeige für den vorgesehenen Bildschirm bereitstellen und dort prüfen.
 
 **Merksatz:** Eine Zuordnung im Editor ist erst gut, wenn sie auch auf dem echten Bildschirm richtig aussieht.
+
+
+### Designvorlagen
+
+Im Anzeigeneditor unter **Designsystem → Designvorlage** zwischen **TAKT – modern** (bisherige Kacheln und individuelle Farben) und **VG-Wegweiser – klassisch** (weißer Hintergrund, blau-grüne Wellen, Serifentitel, blaue Tabellenzeilen und rote Richtungspfeile) wählen. Die Vorschau zeigt die ungespeicherte Wahl; **Speichern** übernimmt sie für den Bildschirm. Die klassischen Farben sind fest, individuelle Farben der modernen Vorlage bleiben erhalten. Raum- und Personenfreigaben, Wege, Sonderbetrieb und Anzeigetypen werden dadurch nicht verändert. Logo und Organisationsname kommen weiterhin aus dem bestehenden Branding. Alte Anzeigen und Designrevisionen ohne Vorlagenkennung bleiben modern. Weitere Vorlagen werden über die registrierten Designs in `signage_designs.py` ergänzt.
