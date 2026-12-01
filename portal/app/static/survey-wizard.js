@@ -62,7 +62,7 @@
         for (const line of lines) card.append(make('div', 'small mt-1 text-break', line));
         root.append(card);
       };
-      add('Grunddaten', [value('title') || 'Kein Titel', value('description')].filter(Boolean), 0);
+      add('Grunddaten', [value('title') || 'Kein Titel', value('description'), value('location') && 'Ort: ' + value('location'), value('duration') && 'Standarddauer: ' + value('duration') + ' Minuten', value('ends_at') && 'Ende: ' + value('ends_at').replace('T', ' ')].filter(Boolean), 0);
       form.taktAgentSerialize?.();
       const poll = form.id === 'poll-form';
       let items = [];
@@ -103,6 +103,7 @@
       next.classList.toggle('d-none', current === panels.length - 1);
       submit.classList.toggle('d-none', current !== panels.length - 1);
       next.textContent = current < panels.length - 1 ? 'Weiter: ' + panels[current + 1].dataset.wizardStep + ' ›' : '';
+      if (current === 2) { const rules = panels[current].querySelector('#vote-rules'); if (rules) rules.open = true; }
       if (current === panels.length - 1) review();
       if (focus) {
         const heading = panels[current].querySelector('[data-wizard-heading]');
