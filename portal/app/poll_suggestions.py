@@ -80,7 +80,7 @@ def announce(db, poll, option, proposer_id):
         subject, body = mailtpl.render(db, "poll_suggestion_owner", {
             "name": owner.name, "titel": poll.title, "termin": label,
             "link": settings.portal_base_url.rstrip("/") + f"/polls/{poll.id}?tab=conduct"}, cfg)
-        if notify.enqueue(db, owner.email, subject, body, "poll_suggestion_owner", cfg):
+        if notify.enqueue(db, owner.email, subject, body, "poll_suggestion_owner", cfg, per_hour=20):
             sent.add(owner.email.casefold())
     audience = poll.suggestion_notify_audience
     if audience not in ("all", "answered"):
@@ -91,13 +91,15 @@ def announce(db, poll, option, proposer_id):
             continue
         if person.email.casefold() in sent:
             continue
-        if polls._mail(db, poll, person, "poll_suggestion_participant", None, cfg, extra):
+        if polls._mail(db, poll, person, "poll_suggestion_participant", None, cfg, extra, per_hour=20):
             sent.add(person.email.casefold())
 
 
 def publish(db, poll, proposal, actor_id=None):
     if not available(poll):
         raise HTTPException(409, "Die Abstimmung ist nicht mehr offen.")
+    if (proposal.starts_at.date() if proposal.all_day else to_local(proposal.starts_at).date()) < to_local(utcnow()).date() or (not proposal.all_day and proposal.starts_at < utcnow()):
+        raise HTTPException(409, "Dieser Terminvorschlag liegt bereits in der Vergangenheit.")
     if len(poll.options) >= polls.MAX_OPTIONS:
         raise HTTPException(409, "Die Höchstzahl der Terminvorschläge ist erreicht.")
     k = key(proposal, poll.duration_minutes)
@@ -121,7 +123,7 @@ def submit(db, poll, person, data):
     # The personal link proves participation; deleted participants cannot submit.
     if not available(poll) or not poll.allow_suggestions:
         raise HTTPException(409, "Für diese Umfrage können keine Termine vorgeschlagen werden.")
-    if person is None or person.poll_id != poll.id or db.get(PollParticipant, person.id) is None:
+    if person is None or person.poll_id != poll.id or db.get(PollParticipant, person.id, populate_existing=True) is None:
         raise HTTPException(403, "Bitte zuerst an der Umfrage teilnehmen.")
     row = validate(data)
     k = key(row, poll.duration_minutes)
@@ -161,3 +163,20 @@ def decide(db, poll, proposal_id, actor, action):
     else:
         raise HTTPException(422, "Unbekannte Aktion.")
     return proposal
+
+def preserve_concurrent_options(db, poll, wanted, snapshot):
+    """An old editor or restored draft must not silently erase newly published proposals."""
+    shown = {int(v) for v in str(snapshot or "").split(",") if v.isdigit()}
+    published_ids = set(db.scalars(select(PollSuggestion.option_id).where(
+        PollSuggestion.poll_id == poll.id, PollSuggestion.status == "approved",
+        PollSuggestion.option_id.is_not(None))))
+    existing_keys = {key(o, poll.duration_minutes) for o in wanted}
+    for option in poll.options:
+        if option.id not in published_ids or option.id in shown:
+            continue
+        k = key(option, poll.duration_minutes)
+        if k not in existing_keys:
+            wanted.append({"starts_at": option.starts_at, "ends_at": option.ends_at,
+                           "all_day": option.all_day, "note": option.note})
+            existing_keys.add(k)
+    return wanted
