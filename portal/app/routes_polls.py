@@ -9,7 +9,7 @@ from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import poll_lifecycle as lifecycle, access, planning, polls as pl, shares as sh, shortlinks as sl, worker
+from . import poll_lifecycle as lifecycle, access, planning, polls as pl, poll_suggestions as ps, shares as sh, shortlinks as sl, worker
 from .db import LOCAL_TZ, Group, Meeting, Poll, PollParticipant, User, to_local, utcnow
 from .main import (
     app, check_csrf, current_user, home_for, ensure_guest_token, flash, get_db, rate_limit, redirect, render, require,
@@ -59,6 +59,13 @@ def _apply_settings(poll: Poll, data) -> None:
     poll.max_per_option = int(limit) if limit.isdigit() and int(limit) > 0 else None
     poll.require_email = flag("require_email")
     poll.notify_votes = flag("notify_votes")
+    if flag("suggestion_settings"):
+        poll.allow_suggestions = flag("allow_suggestions")
+        poll.approve_suggestions = flag("approve_suggestions")
+        poll.suggestion_notify_owner = flag("suggestion_notify_owner")
+        poll.suggestion_notify_proposer = flag("suggestion_notify_proposer")
+        audience = str(data.get("suggestion_notify_audience", "none"))
+        poll.suggestion_notify_audience = audience if audience in ps.AUDIENCES else "none"
 
 
 def _form_ctx(poll: Poll | None) -> dict:
@@ -124,7 +131,12 @@ def poll_detail(request: Request, poll_id: int, user: User = Depends(current_use
         c = counts[o.id]
         ranking.append({"option": o, **c, "missing": max(answered_n - c["yes"] - c["maybe"] - c["no"], 0),
                         "yes_pct": round(100 * c["yes"] / answered_n), "maybe_pct": round(100 * c["maybe"] / answered_n)})
-    return render(request, "poll.html", user, tab=tab, poll=poll, counts=counts, best=pl.best(poll, counts), ranking=ranking,
+    may_moderate = level >= sh.EDIT and lifecycle.owner(poll, user) and not poll.archived_at
+    suggestions = ps.pending(db, poll) if may_moderate else []
+    suggestion_history = [s for s in ps.history(db, poll) if s.status != "pending"] if may_moderate and tab == "conduct" else []
+    return render(request, "poll.html", user, tab=tab, poll=poll, suggestions=suggestions, suggestion_history=suggestion_history,
+                  can_approve_suggestions=may_moderate and ps.available(poll) and poll.allow_suggestions,
+                  may_moderate_suggestions=may_moderate, counts=counts, best=pl.best(poll, counts), ranking=ranking,
                   parts=pl.option_parts, answers=pl.ANSWERS, is_open=pl.is_open(poll), can_open_participation=bool(poll.options) and not (poll.expires_at and poll.expires_at < utcnow()), participation_expired=bool(poll.expires_at and poll.expires_at < utcnow()), participation_ready=bool(poll.options), public_url=public,
                   personal_link=pl.personal_link, users=users, groups=groups, errors=sl.QR_ERRORS,
                   answered=[p for p in poll.participants if p.answered_at],
@@ -143,10 +155,15 @@ def poll_edit(request: Request, poll_id: int, user: User = Depends(current_user)
 async def poll_update(request: Request, poll_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     poll, level = _poll(db, poll_id, user, sh.EDIT)
     data = await request.form()
+    ps.lock(db, poll)
+    lifecycle.mutable(poll)
     rows,errors=sv.poll_errors(data)
     if errors:
         return _poll_error(request,user,poll,data,rows,errors)
     options=pl.parse_options(json.dumps(rows))
+    options=ps.preserve_concurrent_options(db, poll, options, data.get("options_snapshot"))
+    if len(options) > pl.MAX_OPTIONS:
+        return _poll_error(request,user,poll,data,rows,["Inzwischen wurden neue Teilnehmervorschläge freigegeben. Bitte reduzieren Sie die Zahl der Termine."])
     _apply_settings(poll, data)
     pl.set_options(db, poll, options)
     sd.clear(db,user,f"poll:{poll.id}")
@@ -318,7 +335,10 @@ def poll_copy(request: Request, poll_id: int, user: User = Depends(poll_user), d
     clone = Poll(owner_id=user.id, title=(poll.title + " (Kopie)")[:255], description=poll.description,
                  location=poll.location, duration_minutes=poll.duration_minutes, allow_maybe=poll.allow_maybe,
                  hidden=poll.hidden, single_choice=poll.single_choice, max_per_option=poll.max_per_option,
-                 require_email=poll.require_email, notify_votes=poll.notify_votes, closed=True, published_at=None)
+                 require_email=poll.require_email, notify_votes=poll.notify_votes, closed=True, published_at=None,
+                 allow_suggestions=poll.allow_suggestions, approve_suggestions=poll.approve_suggestions,
+                 suggestion_notify_owner=poll.suggestion_notify_owner, suggestion_notify_proposer=poll.suggestion_notify_proposer,
+                 suggestion_notify_audience=poll.suggestion_notify_audience)
     db.add(clone)
     pl.set_options(db, clone, [{"starts_at": o.starts_at, "ends_at": o.ends_at, "all_day": o.all_day,
                                 "note": o.note} for o in poll.options])
@@ -365,7 +385,7 @@ def poll_share_update(request: Request, poll_id: int, share_id: int, action: str
 # --- Abstimmen (öffentlich) ----------------------------------------------------------------
 
 def _vote_page(request: Request, db: Session, poll: Poll, participant: PollParticipant | None, action: str,
-               error: str = "", status: int = 200):
+               error: str = "", status: int = 200, suggestion_values=None):
     counts = pl.tally(poll)
     others = [p for p in poll.participants if p.answered_at and (participant is None or p.id != participant.id)]
     member = session_user(request, db)
@@ -373,7 +393,10 @@ def _vote_page(request: Request, db: Session, poll: Poll, participant: PollParti
                   others=[] if poll.hidden else others, counts=counts, best=pl.best(poll, counts),
                   parts=pl.option_parts, answers=pl.ANSWERS, is_open=pl.is_open(poll),
                   full=pl.full_options(poll, participant), error=error, member=member,
-                  personal_url=pl.personal_link(participant) if participant and participant.answered_at else "",
+                  own_suggestions=ps.history(db, poll, participant) if participant else [],
+                  can_suggest=ps.available(poll) and poll.allow_suggestions,
+                  suggestion_values=suggestion_values or {},
+                  personal_url=pl.personal_link(participant) if participant else "",
                   answered_count=sum(1 for p in poll.participants if p.answered_at))
     page.status_code = status
     return page
@@ -437,6 +460,12 @@ def poll_public(request: Request, token: str, db: Session = Depends(get_db)):
 
 async def _save_vote(request: Request, db: Session, poll: Poll, p: PollParticipant | None, action: str):
     rate_limit(request, "poll-vote", limit=40)
+    data = await request.form()
+    ps.lock(db, poll)
+    if p is not None:
+        p = db.get(PollParticipant, p.id, populate_existing=True)
+        if p is None:
+            return _closed_page(request, None)
     if not pl.is_open(poll):
         return _vote_page(request, db, poll, p, action, "Die Abstimmung ist beendet.", 409)
     if p is None:
@@ -445,7 +474,6 @@ async def _save_vote(request: Request, db: Session, poll: Poll, p: PollParticipa
             p = db.scalar(select(PollParticipant).where(
                 PollParticipant.poll_id == poll.id, PollParticipant.user_id == member.id
             ).order_by(PollParticipant.answered_at.desc(), PollParticipant.id.desc()))
-    data = await request.form()
     if data.get("website"):  # Honigtopf gegen Spam-Bots
         return redirect(action)
     name = pl.clean_name(str(data.get("name", "")))
@@ -489,6 +517,92 @@ async def poll_personal_save(request: Request, token: str, db: Session = Depends
     if p is None or not p.poll.published_at:
         return _closed_page(request, None)
     return await _save_vote(request, db, p.poll, p, f"/t/p/{token}")
+
+
+async def _save_suggestion(request, db, poll, participant, action):
+    rate_limit(request, "poll-suggestion", limit=15)
+    data = await request.form()
+    if data.get("website"):
+        return redirect(action)
+    values = {k: str(data.get(k, ""))[:255] for k in ("date","start","end","note","name","email")}
+    original = participant
+    try:
+        ps.lock(db, poll)
+        if not ps.available(poll) or not poll.allow_suggestions:
+            raise HTTPException(409, "Für diese Umfrage können keine Termine vorgeschlagen werden.")
+        if participant is None:
+            member = session_user(request, db)
+            if member:
+                participant = db.scalar(select(PollParticipant).where(
+                    PollParticipant.poll_id == poll.id, PollParticipant.user_id == member.id
+                ).order_by(PollParticipant.answered_at.desc(), PollParticipant.id.desc()))
+            if participant is None:
+                own = _participant_by_token(db, request.cookies.get(COOKIE + str(poll.id), ""))
+                if own is not None and own.poll_id == poll.id:
+                    participant = own
+            if participant is None:
+                name = pl.clean_name(values["name"])
+                email = values["email"].strip().lower()[:255]
+                if not name:
+                    raise HTTPException(422, "Bitte geben Sie Ihren Namen an.")
+                if email and not planning.EMAIL_RE.match(email):
+                    raise HTTPException(422, "Die E-Mail-Adresse ist ungültig.")
+                if poll.require_email and not email:
+                    raise HTTPException(422, "Bitte geben Sie Ihre E-Mail-Adresse an.")
+                participant = PollParticipant(poll_id=poll.id, name=name, email=email,
+                                              edit_token=new_link_token(), user_id=member.id if member else None)
+                db.add(participant)
+                db.flush()
+                db.expire(poll, ["participants"])
+        proposal = ps.submit(db, poll, participant, data, locked=True)
+        pending = proposal.status == "pending"
+        private = f"/t/p/{participant.edit_token}"
+        lifecycle.mark_used(poll)
+        db.commit()
+    except HTTPException as exc:
+        db.rollback()
+        return _vote_page(request, db, poll, original, action, str(exc.detail), exc.status_code,
+                          suggestion_values=values)
+    worker.wake()
+    flash(request, "Terminvorschlag eingereicht. Er wird nach Freigabe sichtbar." if pending
+          else "Ihr Terminvorschlag wurde hinzugefügt. Sie können nun auch dafür abstimmen.")
+    response = redirect(private + "#eigene-vorschlaege")
+    response.set_cookie(COOKIE + str(poll.id), participant.edit_token, max_age=180 * 86400,
+                        httponly=True, samesite="lax", secure=request.url.scheme == "https")
+    return response
+
+
+@app.post("/t/p/{token}/suggest", dependencies=[Depends(check_csrf)])
+async def poll_suggest(request: Request, token: str, db: Session = Depends(get_db)):
+    p = _participant_by_token(db, token)
+    if p is None or not p.poll.published_at:
+        return _closed_page(request, None)
+    return await _save_suggestion(request, db, p.poll, p, f"/t/p/{token}")
+
+
+@app.post("/t/{token}/suggest", dependencies=[Depends(check_csrf)])
+async def poll_public_suggest(request: Request, token: str, db: Session = Depends(get_db)):
+    poll = _poll_by_token(db, token)
+    if poll is None:
+        return _closed_page(request, None)
+    return await _save_suggestion(request, db, poll, None, f"/t/{token}")
+
+
+@app.post("/polls/{poll_id}/suggestions/{proposal_id}", dependencies=[Depends(check_csrf)])
+def poll_suggestion_decide(request: Request, poll_id: int, proposal_id: int, action: str = Form(...),
+                           user: User = Depends(current_user), db: Session = Depends(get_db)):
+    poll, _ = _poll(db, poll_id, user, sh.EDIT)
+    lifecycle.require_owner(poll, user)
+    try:
+        ps.decide(db, poll, proposal_id, user, action)
+        db.commit()
+    except HTTPException as exc:
+        db.rollback()
+        flash(request, str(exc.detail), "error")
+        return redirect(f"/polls/{poll_id}?tab=conduct#terminvorschlaege")
+    worker.wake()
+    flash(request, "Terminvorschlag freigegeben." if action == "approve" else "Terminvorschlag abgelehnt.")
+    return redirect(f"/polls/{poll_id}?tab=conduct#terminvorschlaege")
 
 
 @app.post("/t/{token}", dependencies=[Depends(check_csrf)])

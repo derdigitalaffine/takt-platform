@@ -84,10 +84,46 @@
   <p class="small text-secondary"><i class="fa-solid fa-eye-slash me-1"></i>Verdeckte Umfrage: Die Antworten der anderen sind nicht sichtbar.</p>
   {% endif %}
 
+  {% if own_suggestions or can_suggest %}
+  <section class="card mb-4" id="eigene-vorschlaege">
+    <div class="card-header fw-semibold"><i class="fa-solid fa-calendar-plus me-2"></i>Eigene Terminvorschläge</div>
+    <div class="card-body">
+      {% if own_suggestions %}
+      {% if participant and not participant.answered_at and personal_url %}<div class="mb-3"><label class="form-label small" for="suggest-private-link">Ihr persönlicher Teilnahmelink</label><div class="input-group"><input class="form-control" id="suggest-private-link" value="{{ personal_url }}" readonly><button type="button" class="btn btn-outline-secondary" data-copy="#suggest-private-link"><i class="fa-regular fa-copy me-1"></i>Link kopieren</button></div><div class="form-text">Speichern Sie den Link, um Ihre Vorschläge und Ihre späteren Antworten wiederzufinden.</div></div>{% endif %}
+      <ul class="list-group mb-3">
+        {% for suggestion in own_suggestions %}<li class="list-group-item d-flex flex-wrap gap-2 justify-content-between align-items-center">
+          <span>{{ parts(suggestion).label }}{% if suggestion.note %} · {{ suggestion.note }}{% endif %}</span>
+          {% if suggestion.status == 'pending' %}<span class="badge text-bg-warning">Wartet auf Freigabe</span>{% elif suggestion.status == 'approved' %}<span class="badge text-bg-success">Freigegeben{% if not suggestion.option_id %} (nicht mehr in Auswahl){% endif %}</span>{% else %}<span class="badge text-bg-secondary">Abgelehnt</span>{% endif %}
+        </li>{% endfor %}
+      </ul>{% endif %}
+      {% if can_suggest %}
+      <p class="small text-secondary">{% if poll.approve_suggestions %}Ihr Vorschlag wird erst nach Prüfung durch die planende Person zur Abstimmung gestellt.{% else %}Ihr Vorschlag steht unmittelbar allen Teilnehmenden zur Auswahl.{% endif %} Ihre bisherigen Antworten bleiben unverändert.</p>
+      <form method="post" action="{{ action }}/suggest">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <div class="d-none" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></div>
+        <div class="row g-2">
+          {% if not participant %}
+          <div class="col-12 col-sm-6"><label class="form-label" for="suggest-name">Ihr Name</label><input class="form-control" id="suggest-name" name="name" maxlength="120" required autocomplete="name" value="{{ suggestion_values.get('name', member.name if member else '') }}"></div>
+          <div class="col-12 col-sm-6"><label class="form-label" for="suggest-email">E-Mail{% if not poll.require_email %} (optional){% endif %}</label><input class="form-control" id="suggest-email" name="email" type="email" maxlength="255" autocomplete="email" {% if poll.require_email %}required{% endif %} value="{{ suggestion_values.get('email', member.email if member else '') }}"></div>
+          <div class="col-12"><p class="form-text mb-0">Sie können einen Vorschlag einreichen, ohne vorher für einen vorhandenen Termin zu stimmen. Danach erhalten Sie einen persönlichen Teilnahmelink.</p></div>
+          {% endif %}
+          <div class="col-12 col-sm-4"><label class="form-label" for="suggest-date">Datum</label><input class="form-control" id="suggest-date" type="date" name="date" required value="{{ suggestion_values.get('date','') }}"></div>
+          <div class="col-6 col-sm-4"><label class="form-label" for="suggest-start">Beginn (optional)</label><input class="form-control" id="suggest-start" type="time" name="start" value="{{ suggestion_values.get('start','') }}"></div>
+          <div class="col-6 col-sm-4"><label class="form-label" for="suggest-end">Ende (optional)</label><input class="form-control" id="suggest-end" type="time" name="end" value="{{ suggestion_values.get('end','') }}"></div>
+          <div class="col-12"><div class="form-text">Ohne Beginn: ganztägig. Ohne Ende: Standarddauer {{ poll.duration_minutes }} Minuten.</div><label class="form-label mt-2" for="suggest-note">Hinweis (optional, für alle sichtbar nach Freigabe)</label><input class="form-control" id="suggest-note" name="note" maxlength="120" value="{{ suggestion_values.get('note','') }}"></div>
+        </div>
+        <button class="btn btn-outline-primary mt-3" type="submit"><i class="fa-solid fa-plus me-1"></i>{{ 'Vorschlag einreichen' if poll.approve_suggestions else 'Termin hinzufügen' }}</button>
+      </form>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+
   {% if is_open %}
   {% set mine = participant.answers if participant else {} %}
   <form method="post" action="{{ action }}" class="card mb-5">
     <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="shown_options" value="{{ poll.options|map(attribute='id')|join(',') }}">
     <div class="d-none" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></div>
     <div class="card-header fw-semibold">{{ 'Ihre Antwort ändern' if participant and participant.answered_at else 'Ihre Antwort' }}</div>
     <div class="card-body">
@@ -103,11 +139,11 @@
         <button type="button" class="btn btn-sm btn-outline-danger py-0" data-poll-all="no"><i class="fa-solid fa-xmark me-1"></i>Nein</button></div>{% endif %}
       <p class="small text-secondary mb-2">{% if poll.single_choice %}Bitte wählen Sie <strong>einen</strong> Termin.{% else %}Wählen Sie für jeden Vorschlag: <span class="text-success"><i class="fa-solid fa-check"></i> Ja</span>{% if poll.allow_maybe %}, <span class="text-warning-emphasis"><i class="fa-solid fa-question"></i> Wenn nötig</span>{% endif %} oder <span class="text-danger"><i class="fa-solid fa-xmark"></i> Nein</span>.{% endif %}</p>
       <div class="list-group mb-3">
-      {% for o in poll.options %}{% set pp = parts(o) %}{% set v = mine.get(o.id|string, 'no') %}{% set c = counts[o.id] %}{% set is_full = o.id in full and v != 'yes' %}
+      {% for o in poll.options %}{% set pp = parts(o) %}{% set v = mine.get(o.id|string, '' if participant and participant.answered_at else 'no') %}{% set c = counts[o.id] %}{% set is_full = o.id in full and v != 'yes' %}
         <div class="list-group-item d-flex flex-wrap align-items-center gap-2 poll-option-row {{ 'is-full' if is_full }}">
           {{ m.date_tile(pp) }}
           <div class="flex-grow-1"><div class="fw-semibold">{{ pp.time }}</div>
-            <div class="small text-secondary">{% if o.note %}{{ o.note }} · {% endif %}{% if not poll.hidden %}{{ c.yes }} Ja{% if poll.allow_maybe and c.maybe %}, {{ c.maybe }} wenn nötig{% endif %}{% endif %}
+            <div class="small text-secondary">{% if participant and participant.answered_at and o.id|string not in mine %}<span class="text-primary fw-semibold">Noch nicht bewertet · </span>{% endif %}{% if o.note %}{{ o.note }} · {% endif %}{% if not poll.hidden %}{{ c.yes }} Ja{% if poll.allow_maybe and c.maybe %}, {{ c.maybe }} wenn nötig{% endif %}{% endif %}
               {% if poll.max_per_option %} · {{ [poll.max_per_option - c.yes + (1 if v == 'yes' else 0), 0] | max }} von {{ poll.max_per_option }} Plätzen frei{% endif %}
               {% if o.id in best and not poll.hidden %} <i class="fa-solid fa-star text-warning" title="Meiste Zusagen"></i>{% endif %}</div></div>
           {% if poll.single_choice %}

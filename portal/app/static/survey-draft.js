@@ -31,8 +31,15 @@
     function changed(){dirty=true;if(paused||submitting)return;clearTimeout(timer);timer=setTimeout(save,650);}
     form.addEventListener('input',changed);form.addEventListener('change',changed);form.addEventListener('survey-editor-change',changed);
     function apply(values){
+      // Older drafts had no option snapshot. Treat their editor view as unknown
+      // so that participant proposals published in the meantime are preserved.
+      if (form.id === "poll-form" && values.options_json && !values.options_snapshot) {
+        const snapshot = form.elements.namedItem("options_snapshot");
+        if (snapshot) snapshot.value = "";
+      }
       for(const el of form.elements){
         if(!el.name||el.disabled||el.name==='csrf'||el.name==='question_id'||el.name==='kind'||el.name==='simple'||el.name==='return_tab')continue;
+        if (form.id === "poll-form" && !values.suggestion_settings && /^(allow_suggestions|approve_suggestions|suggestion_notify_)/.test(el.name)) continue;
         const vs=values[el.name]||[];
         if(el.name==='options_json'||el.name==='questions_json'){if(form.surveyRestore&&vs.length)form.surveyRestore(vs[0]);continue;}
         if(el.type==='checkbox'||el.type==='radio')el.checked=vs.includes(el.value);

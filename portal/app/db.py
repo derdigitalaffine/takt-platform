@@ -2121,6 +2121,11 @@ class Poll(Base):
     max_per_option: Mapped[int | None] = mapped_column(Integer, nullable=True)  # z. B. Sprechstunden
     require_email: Mapped[bool] = mapped_column(Boolean, default=False)
     notify_votes: Mapped[bool] = mapped_column(Boolean, default=True)
+    allow_suggestions: Mapped[bool] = mapped_column(Boolean, default=False)
+    approve_suggestions: Mapped[bool] = mapped_column(Boolean, default=True)
+    suggestion_notify_owner: Mapped[bool] = mapped_column(Boolean, default=False)
+    suggestion_notify_proposer: Mapped[bool] = mapped_column(Boolean, default=False)
+    suggestion_notify_audience: Mapped[str] = mapped_column(String(12), default="none")
     final_option_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     meeting_id: Mapped[int | None] = mapped_column(ForeignKey("meetings.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
@@ -2180,6 +2185,26 @@ class PollParticipant(Base):
         except ValueError:
             return {}
         return data if isinstance(data, dict) else {}
+
+
+class PollSuggestion(Base):
+    """Participant proposal, separate from the published options until approved."""
+    __tablename__ = "poll_suggestions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    poll_id: Mapped[int] = mapped_column(ForeignKey("polls.id", ondelete="CASCADE"), index=True)
+    participant_id: Mapped[int | None] = mapped_column(ForeignKey("poll_participants.id", ondelete="SET NULL"), nullable=True)
+    starts_at: Mapped[datetime] = mapped_column(DateTime)
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    all_day: Mapped[bool] = mapped_column(Boolean, default=False)
+    note: Mapped[str] = mapped_column(String(120), default="")
+    status: Mapped[str] = mapped_column(String(12), default="pending")
+    option_id: Mapped[int | None] = mapped_column(ForeignKey("poll_options.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    decided_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    poll: Mapped[Poll] = relationship()
+    participant: Mapped[PollParticipant | None] = relationship()
 
 
 class BookingPage(Base):
@@ -3098,7 +3123,9 @@ _NEW_COLUMNS = {
                  "provider_id": "INTEGER REFERENCES users(id) ON DELETE SET NULL", "answers_json": "TEXT NOT NULL DEFAULT ''",
                  "escalated_at": "DATETIME"},
     "votes": {"chart": "VARCHAR(8) NOT NULL DEFAULT 'bar'", "archived_at": "DATETIME", "used_at": "DATETIME"},
-    "polls": {"published_at": "DATETIME", "archived_at": "DATETIME", "used_at": "DATETIME"},
+    "polls": {"published_at": "DATETIME", "archived_at": "DATETIME", "used_at": "DATETIME",
+              "allow_suggestions": "BOOLEAN NOT NULL DEFAULT 0", "approve_suggestions": "BOOLEAN NOT NULL DEFAULT 1",
+              "suggestion_notify_owner": "BOOLEAN NOT NULL DEFAULT 0", "suggestion_notify_proposer": "BOOLEAN NOT NULL DEFAULT 0", "suggestion_notify_audience": "VARCHAR(12) NOT NULL DEFAULT 'none'"},
     "live_polls": {"opened_at": "DATETIME", "archived_at": "DATETIME", "used_at": "DATETIME"},
     "resource_extras": {"per_n": "INTEGER NOT NULL DEFAULT 0", "tiers_json": "TEXT NOT NULL DEFAULT '[]'",
                         "min_cents": "INTEGER NOT NULL DEFAULT 0", "max_cents": "INTEGER NOT NULL DEFAULT 0",

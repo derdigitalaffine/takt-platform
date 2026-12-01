@@ -304,6 +304,18 @@ TEMPLATES: dict[str, dict] = {
         "body": ("Guten Tag {name},\n\n{teilnehmer} {aktion} („{titel}“):\n\n{antworten}\n\n{kommentar}\n\n"
                  "Bisher {anzahl} Antwort(en). Am besten passt: {stand}\n\nÜbersicht: {link}\n\n{fusszeile}"),
     },
+    "poll_suggestion_owner": {
+        "group": "Terminumfragen", "label": "Neuer freigegebener Terminvorschlag (Ersteller)",
+        "vars": {"name": "Name", "titel": "Titel der Umfrage", "termin": "Neuer Termin", "link": "Link zur Verwaltung"},
+        "subject": "Neuer Terminvorschlag: {titel}",
+        "body": "Guten Tag {name},\n\nFür „{titel}“ ist ein weiterer Termin verfügbar:\n{termin}\n\n{link}\n\n{fusszeile}",
+    },
+    "poll_suggestion_participant": {
+        "group": "Terminumfragen", "label": "Neuer freigegebener Terminvorschlag (Teilnehmende)",
+        "vars": {**_POLL_VARS, "termin": "Neuer Termin"},
+        "subject": "Neuer Termin zur Auswahl: {titel}",
+        "body": "Guten Tag {name},\n\nFür „{titel}“ steht ein weiterer Termin zur Auswahl:\n{termin}\n\nBitte ergänzen Sie Ihre Antwort über Ihren persönlichen Link:\n{link}\n\n{frist}\n\n{fusszeile}",
+    },
     "poll_final": {
         "group": "Terminumfragen", "label": "Termin steht fest (an die Teilnehmenden)",
         "vars": {**_POLL_VARS, "termin": "Der festgelegte Termin"},

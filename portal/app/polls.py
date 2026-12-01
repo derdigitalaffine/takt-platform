@@ -156,12 +156,31 @@ def read_answers(poll: Poll, data, participant: PollParticipant | None) -> tuple
     """Antworten aus dem Formular prüfen. Gibt (Antworten, Fehlermeldung) zurück."""
     allowed = set(ANSWERS) if poll.allow_maybe else {"yes", "no"}
     answers = {}
+    snapshot = data.get("shown_options")
+    shown = set(str(snapshot).split(",")) if snapshot is not None else None
+    existing = participant.answers if participant else {}
     for opt in poll.options:
-        value = str(data.get(f"o_{opt.id}", "no"))
-        answers[str(opt.id)] = value if value in allowed else "no"
+        oid = str(opt.id)
+        # A proposal may have been published while a participant was filling in the form.
+        # Never turn an unseen option into an implicit "no".
+        if shown is not None and oid not in shown:
+            if oid in existing and existing[oid] in allowed:
+                answers[oid] = existing[oid]
+            continue
+        value = data.get(f"o_{oid}")
+        if value is None and participant and participant.answered_at and oid not in existing and shown is not None:
+            continue
+        value = str(value or "no")
+        answers[oid] = value if value in allowed else "no"
     if poll.single_choice:
         choice = str(data.get("choice", ""))
-        answers = {str(o.id): ("yes" if str(o.id) == choice else "no") for o in poll.options}
+        answers = {str(o.id): ("yes" if str(o.id) == choice else "no") for o in poll.options
+                   if shown is None or str(o.id) in shown}
+        # Only the explicitly selected current option can be a "yes".
+        for o in poll.options:
+            oid = str(o.id)
+            if shown is not None and oid not in shown and oid in existing:
+                answers[oid] = "no" if existing[oid] == "yes" else existing[oid]
     yes = [oid for oid, a in answers.items() if a == "yes"]
     if poll.single_choice and not yes:
         return answers, "Bitte einen Termin auswählen."
@@ -204,7 +223,7 @@ def deadline_text(poll: Poll) -> str:
         if poll.expires_at else ""
 
 
-def _mail(db, poll: Poll, p: PollParticipant, key: str, actor: User | None, cfg, extra=None) -> bool:
+def _mail(db, poll: Poll, p: PollParticipant, key: str, actor: User | None, cfg, extra=None, *, per_hour=None) -> bool:
     values = {"name": p.name or p.email, "titel": poll.title, "beschreibung": poll.description,
               "ort": poll.location, "link": personal_link(p), "absender": actor.name if actor else "",
               "frist": deadline_text(poll), "vorschlaege": str(len(poll.options))}
@@ -213,7 +232,7 @@ def _mail(db, poll: Poll, p: PollParticipant, key: str, actor: User | None, cfg,
     values.update(extra)
     subject, body = mailtpl.render(db, key, values, cfg)
     return notify.enqueue(db, p.email, subject, body, key, cfg, reply_to=actor.email if actor else None,
-                          attachments=attachments)
+                          attachments=attachments, per_hour=per_hour)
 
 
 def invite(db, poll: Poll, actor: User, user_ids: list[int], group_ids: list[int],
@@ -275,7 +294,7 @@ def notify_vote(db, poll: Poll, p: PollParticipant, changed: bool) -> None:
         return
     cfg = get_settings(db)
     a = p.answers
-    lines = [f"{option_parts(o)['label']}: {ANSWERS.get(a.get(str(o.id), 'no'), ('–',))[0]}" for o in poll.options]
+    lines = [f"{option_parts(o)['label']}: {ANSWERS.get(a.get(str(o.id)), ('–',))[0]}" for o in poll.options]
     counts = tally(poll)
     top = best(poll, counts)
     stand = "; ".join(f"{option_parts(o)['label']} ({counts[o.id]['yes']} Ja)" for o in poll.options if o.id in top)

@@ -16,6 +16,8 @@
 <form data-unsaved method="post" class="row g-4" id="poll-form" data-survey-wizard data-wizard-editing="{{ '1' if poll else '0' }}" data-survey-draft="poll:{{ poll.id if poll else 'new' }}">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="options_json" id="options-json">
+  <input type="hidden" name="options_snapshot" value="{{ draft.get('options_snapshot','') if draft else poll.options|map(attribute='id')|join(',') if poll else '' }}">
+  <input type="hidden" name="suggestion_settings" value="1">
   <div class="col-12 d-none" data-wizard-nav></div>
   <section class="col-12" id="wizard-basics" data-wizard-step="Grunddaten"><h2 class="h5" tabindex="-1" data-wizard-heading>Worum geht es?</h2><p class="text-secondary small">Titel, Beschreibung, Ort und Standarddauer festlegen.</p>
     <div class="card mb-4"><div class="card-header"><i class="fa-solid fa-circle-info me-2"></i>Worum geht es?</div><div class="card-body">
@@ -66,6 +68,23 @@
       {{ sw('hidden', 'Verdeckte Umfrage', draft.get('hidden')=='1' if draft else poll.hidden if poll else False, 'Teilnehmende sehen nur ihre eigenen Antworten, nicht die der anderen') }}
       {{ sw('require_email', 'E-Mail-Adresse verlangen', draft.get('require_email')=='1' if draft else poll.require_email if poll else False, 'Damit Sie alle später über den festgelegten Termin informieren können') }}
       {{ sw('notify_votes', 'Mich bei jeder Antwort per Mail informieren', draft.get('notify_votes')=='1' if draft else poll.notify_votes if poll else True) }}
+      <fieldset class="border rounded p-3 mt-3 mb-3">
+        <legend class="float-none w-auto px-2 fs-6 mb-2"><i class="fa-solid fa-calendar-plus me-1"></i>Termine durch Teilnehmende</legend>
+        {{ sw('allow_suggestions', 'Eigene Terminvorschläge erlauben', draft.get('allow_suggestions')=='1' if draft else poll.allow_suggestions if poll else False, 'Teilnehmende können über den öffentlichen oder persönlichen Teilnahmelink weitere Termine vorschlagen, auch ohne vorherige Stimmabgabe.') }}
+        {{ sw('approve_suggestions', 'Vorschläge erst nach Freigabe anzeigen', draft.get('approve_suggestions')=='1' if draft else poll.approve_suggestions if poll else True, 'Die planende Person prüft Vorschläge unter Durchführung. Bis zur Freigabe sehen andere Teilnehmende den Termin nicht. Empfohlen bei öffentlichen Links.') }}
+        <h3 class="h6 mt-3">Benachrichtigungen bei neuen freigegebenen Terminen</h3>
+        <p class="form-text">Bei erforderlicher Freigabe wird erst nach Bestätigung eine E-Mail verschickt; bei direkter Veröffentlichung sofort. Abgelehnte Vorschläge lösen keine E-Mail aus.</p>
+        {{ sw('suggestion_notify_owner', 'Mich als planende Person per E-Mail informieren', draft.get('suggestion_notify_owner')=='1' if draft else poll.suggestion_notify_owner if poll else False) }}
+        {{ sw('suggestion_notify_proposer', 'Vorschlagende Person nach Freigabe per E-Mail informieren', draft.get('suggestion_notify_proposer')=='1' if draft else poll.suggestion_notify_proposer if poll else False, 'Nur bei geprüften und freigegebenen Vorschlägen. Bei direkter Veröffentlichung genügt die Bestätigung auf der Seite.') }}
+        <label class="form-label" for="suggestion-audience">Teilnehmende per E-Mail informieren</label>
+        {% set audience = draft.get('suggestion_notify_audience','none') if draft else poll.suggestion_notify_audience if poll else 'none' %}
+        <select class="form-select" id="suggestion-audience" name="suggestion_notify_audience">
+          <option value="none" {% if audience == 'none' %}selected{% endif %}>Niemanden informieren</option>
+          <option value="answered" {% if audience == 'answered' %}selected{% endif %}>Nur Personen, die bereits abgestimmt haben</option>
+          <option value="all" {% if audience == 'all' %}selected{% endif %}>Alle bekannten Teilnehmenden mit E-Mail-Adresse</option>
+        </select>
+        <div class="form-text">Jede E-Mail-Adresse wird höchstens einmal je Termin benachrichtigt. Die vorschlagende Person erhält nur auf Wunsch eine Freigabebestätigung. Es gilt ein Versandlimit zum Schutz vor Missbrauch.</div>
+      </fieldset>
       <label class="form-label mt-2" for="ex">Abstimmen bis <span class="text-secondary">(optional)</span></label>
       <input class="form-control" id="ex" name="expires_at" type="datetime-local" value="{{ expires }}" style="max-width: 18rem">
     </div></div>

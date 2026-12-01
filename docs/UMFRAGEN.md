@@ -52,3 +52,30 @@ Ungenutzte Entwürfe kommen für 30 Tage in den Papierkorb. Verwendete Umfragen 
 `python -m pytest -q tests` im Verzeichnis `portal` prüft die bestehenden Funktionen und den neuen Arbeitsbereich einschließlich Rechten, Modulschaltern, Filterkombinationen, Formularabgrenzung, direkten Live-Entwürfen, Fehlererhalt, Rücksprungzielen und Archiven.
 
 Der Chromium-Job `surveys-browser` prüft Anlage ohne vorgeschalteten Titel, Fragefehler und Korrektur, Teilnahme mit einem zweiten Browserkontext, Moderation per Tastatur, separate Präsentation, Exporte, unkomplizierte Abstimmungen und mobile Ansichten in Hell/Dunkel. Screenshots und Serverlog stehen sieben Tage im CI-Artefakt `surveys-browser`. Der bestehende Aufgaben-Browserjob prüft weiterhin den gemeinsamen Seitenkopf. Eine manuelle Screenreader-Abnahme ist zusätzlich erforderlich.
+
+
+## Eigene Terminvorschläge durch Teilnehmende
+
+Im Assistenten einer Terminumfrage unter **Einstellungen → Termine durch Teilnehmende**
+kann die planende Person zusätzliche Vorschläge erlauben (standardmäßig ausgeschaltet).
+Die Freigabepflicht ist voreingestellt. Öffentliche und persönliche Teilnahmelinks
+unterstützen Datum, Beginn, optionales Ende und einen kurzen Hinweis. Gäste können
+auch ohne vorherige Stimmabgabe einen Termin vorschlagen; sie erhalten dafür einen
+persönlichen Teilnahmelink. Bereits gespeicherte Antworten bleiben unverändert.
+
+- **Mit Freigabe:** Nur die vorschlagende Person und die planende Person bzw.
+  Administration sehen den offenen Vorschlag. Unter **Durchführung** kann die
+  planende Person ihn freigeben oder ablehnen. Erst die Freigabe erzeugt eine
+  öffentliche Terminoption und löst die dafür konfigurierten E-Mails aus.
+- **Ohne Freigabe:** Der Termin steht direkt nach dem Speichern zur Auswahl.
+  Für öffentliche Links wird die Freigabepflicht empfohlen.
+- **Benachrichtigungen:** E-Mail an die planende Person; optional an bereits
+  Abstimmende oder alle bekannten Teilnehmenden mit E-Mail-Adresse; optional
+  eine Bestätigung an die vorschlagende Person bei moderierter Freigabe.
+  Standardmäßig sind diese E-Mails ausgeschaltet. Es gibt keine E-Mail bei
+  ausstehenden oder abgelehnten Vorschlägen. Versandlimits verhindern Missbrauch;
+  Adressen und private Teilnahmelinks anderer Personen werden nicht weitergegeben.
+- **Schutz:** Doppelte und vergangene Termine, geschlossene und archivierte
+  Umfragen sowie nicht autorisierte Freigaben werden zurückgewiesen.
+  Neu hinzugekommene Termine bleiben bei parallelen Bearbeitungen erhalten;
+  alte Stimmen werden nicht um fiktive Ja- oder Nein-Antworten ergänzt.
