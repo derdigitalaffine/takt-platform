@@ -94,7 +94,7 @@ async def poll_create(request: Request, user: User = Depends(poll_user), db: Ses
     pl.set_options(db, poll, options)
     db.commit()
     flash(request, f"Entwurf mit {len(options)} Vorschlägen angelegt. Veröffentlichen Sie ihn, sobald alles bereit ist.")
-    return redirect(f"/polls/{poll.id}#teilen")
+    return redirect(f"/polls/{poll.id}?tab=share#einladen")
 
 
 @app.get("/polls/{poll_id}")
@@ -115,7 +115,7 @@ def poll_detail(request: Request, poll_id: int, user: User = Depends(current_use
         ranking.append({"option": o, **c, "missing": max(answered_n - c["yes"] - c["maybe"] - c["no"], 0),
                         "yes_pct": round(100 * c["yes"] / answered_n), "maybe_pct": round(100 * c["maybe"] / answered_n)})
     return render(request, "poll.html", user, tab=tab, poll=poll, counts=counts, best=pl.best(poll, counts), ranking=ranking,
-                  parts=pl.option_parts, answers=pl.ANSWERS, is_open=pl.is_open(poll), public_url=public,
+                  parts=pl.option_parts, answers=pl.ANSWERS, is_open=pl.is_open(poll), can_open_participation=bool(poll.options) and not (poll.expires_at and poll.expires_at < utcnow()), public_url=public,
                   personal_link=pl.personal_link, users=users, groups=groups, errors=sl.QR_ERRORS,
                   answered=[p for p in poll.participants if p.answered_at],
                   waiting=[p for p in poll.participants if not p.answered_at],
@@ -153,8 +153,8 @@ def poll_state(request: Request, poll_id: int, action: str = Form(...), user: Us
         if poll.expires_at and poll.expires_at < utcnow():
             raise HTTPException(409, "Bitte zunächst die abgelaufene Frist ändern.")
         from .survey_commands import state
-        state(db,user,"poll",poll,action)
-        flash(request,"Terminumfrage veröffentlicht und geöffnet.")
+        n = state(db,user,"poll",poll,action)
+        flash(request,"Terminumfrage veröffentlicht und geöffnet." + (f" {n} persönliche Einladungen zum Versand vorgemerkt." if n else ""))
     elif action == "close":
         from .survey_commands import state
         state(db,user,"poll",poll,action)
@@ -172,8 +172,9 @@ def poll_state(request: Request, poll_id: int, action: str = Form(...), user: Us
         poll.public_token = new_link_token()
         flash(request, "Öffentlicher Link erzeugt.")
     db.commit()
-    tab = 'share' if action in ('renew', 'disable_link', 'enable_link') else 'results' if action == 'close' else 'conduct'
-    return redirect(f"/polls/{poll.id}?tab={tab}")
+    worker.wake()
+    tab = 'share' if request.query_params.get("next")=="share" or action in ('renew', 'disable_link', 'enable_link') else 'results' if action == 'close' else 'conduct'
+    return redirect(f"/polls/{poll.id}?tab={tab}" + ("#teilnahme-freigabe" if request.query_params.get("next")=="share" else ""))
 
 
 @app.post("/polls/{poll_id}/final", dependencies=[Depends(check_csrf)])
@@ -217,8 +218,6 @@ def poll_final(request: Request, poll_id: int, option_id: int = Form(...), notif
 @app.post("/polls/{poll_id}/invite", dependencies=[Depends(check_csrf)])
 async def poll_invite(request: Request, poll_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     poll, level = _poll(db, poll_id, user, sh.INVITE)
-    if not poll.published_at:
-        raise HTTPException(409, "Bitte vor dem Einladen veröffentlichen.")
     data = await request.form()
     emails, bad = parse_emails(str(data.get("emails", "")))
     if bad:
@@ -231,10 +230,13 @@ async def poll_invite(request: Request, poll_id: int, user: User = Depends(curre
     db.commit()
     worker.wake()
     if added or skipped:
-        flash(request, f"{added} Person(en) eingeladen" + (f", {skipped} waren schon dabei" if skipped else "") + ".")
+        if pl.is_open(poll):
+            flash(request, f"{added} Person(en) hinzugefügt" + (f", {skipped} waren schon dabei" if skipped else "") + ". Persönliche Einladungen werden bei eingerichtetem Mailversand verschickt.")
+        else:
+            flash(request, f"{added} Person(en) vorgemerkt" + (f", {skipped} waren schon dabei" if skipped else "") + ". Jetzt Teilnahme freischalten; erst dann werden die Einladungen zum Versand vorgemerkt.")
     else:
         flash(request, "Bitte Personen, Gruppen oder E-Mail-Adressen auswählen.", "error")
-    return redirect(f"/polls/{poll.id}?tab=share#teilnehmende")
+    return redirect(f"/polls/{poll.id}?tab=share#" + ("teilnehmende" if pl.is_open(poll) else "teilnahme-freigabe"))
 
 
 @app.post("/polls/{poll_id}/remind", dependencies=[Depends(check_csrf)])
@@ -244,7 +246,7 @@ def poll_remind(request: Request, poll_id: int, user: User = Depends(current_use
     db.commit()
     worker.wake()
     flash(request, f"Erinnerung an {count} Person(en) wird verschickt." if count else
-          "Niemand mehr offen (oder Mailversand nicht eingerichtet).")
+          "Teilnahme ist nicht geöffnet." if not pl.is_open(poll) else "Niemand mehr offen (oder Mailversand nicht eingerichtet).")
     return redirect(f"/polls/{poll.id}?tab=share#teilnehmende")
 
 

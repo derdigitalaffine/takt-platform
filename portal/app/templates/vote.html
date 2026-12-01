@@ -57,6 +57,14 @@
 
   {% endif %}<div class="col-12">
     {% if level >= 2 and tab == "share" %}
+    {% set participation_draft = not vote.opened_at %}
+    {% set participation_final = vote.status=='closed' or vote.archived_at %}
+    {% set participation_expired = vote.ends_at and not is_open and not can_open_participation %}
+    {% set participation_count = vote.voters|rejectattr('source','equalto','code')|list|length %}
+    {% set participation_on_action = 'start' %}
+    {% set participation_off_action = 'pause' %}
+    {% set participation_can_toggle = is_open or (lifecycle_owner and can_open_participation) %}
+    {% include '_survey_participation_switch.html' %}
     <div class="card mb-4" id="zugang"><div class="card-header"><i class="fa-solid fa-door-open me-2"></i>Zugang</div><div class="card-body small">
       <div class="mb-2">{% for k in modes %}<span class="badge text-bg-light border me-1">{{ access[k][0] }}</span>{% endfor %}</div>
       {% if 'public' in modes or 'codes' in modes %}
@@ -68,13 +76,13 @@
     </div></div>
 
     <div class="card mb-4" id="waehler"><div class="card-header d-flex align-items-center"><i class="fa-solid fa-address-book me-2"></i><span class="flex-grow-1">Wählerverzeichnis</span>
-      {% if vote.status == 'open' %}<form method="post" action="/votes/{{ vote.id }}/remind"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn btn-sm btn-outline-secondary" type="submit"><i class="fa-regular fa-bell me-1"></i>Offene erinnern</button></form>{% endif %}</div>
+      {% if is_open %}<form method="post" action="/votes/{{ vote.id }}/remind"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn btn-sm btn-outline-secondary" type="submit"><i class="fa-regular fa-bell me-1"></i>Offene erinnern</button></form>{% endif %}</div>
       <form method="post" action="/votes/{{ vote.id }}/invite" class="card-body border-bottom small"><input type="hidden" name="csrf" value="{{ csrf }}">
         <div class="row g-2">
           <div class="col-md-6"><label class="form-label mb-1" for="inv-users">Benutzer:innen</label><select class="form-select form-select-sm js-select" data-search="1" id="inv-users" name="users" multiple>{% for u in users %}<option value="{{ u.id }}">{{ u.name }} ({{ u.email }})</option>{% endfor %}</select></div>
           <div class="col-md-6"><label class="form-label mb-1" for="inv-groups">Gruppen</label><select class="form-select form-select-sm js-select" id="inv-groups" name="groups" multiple>{% for g in groups %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}</select></div>
           <div class="col-12"><label class="form-label mb-1" for="inv-mails">Weitere E-Mail-Adressen</label><textarea class="form-control form-control-sm" id="inv-mails" name="emails" rows="2" placeholder="eine je Zeile oder mit Komma getrennt"></textarea></div>
-          <div class="col-12"><button class="btn btn-sm btn-primary" type="submit"><i class="fa-solid fa-user-plus me-1"></i>Eintragen{{ ' und einladen' if vote.status == 'open' }}</button></div>
+          <div class="col-12"><button class="btn btn-sm btn-primary" type="submit"><i class="fa-solid fa-user-plus me-1"></i>{{ 'Hinzufügen und einladen' if is_open else 'Teilnehmende hinzufügen' }}</button>{% if not is_open and vote.status!='closed' %}<div class="form-text mt-2"><i class="fa-solid fa-circle-info me-1" aria-hidden="true"></i>Personen zunächst vormerken. Danach oben <strong>Teilnahme freischalten</strong>, um die Einladungen zu versenden.</div>{% endif %}</div>
         </div>
       </form>
       {% set listed = vote.voters | rejectattr('source', 'equalto', 'code') | list %}
@@ -85,6 +93,7 @@
             {% if v.source == 'public' %}<span class="badge text-bg-light border">öffentlich</span>{% endif %}</span>
           {% if vote.secrecy == 'anonymous' %}<span class="text-secondary">–</span>
           {% elif v.voted %}<span class="badge text-bg-success" title="am {{ v.voted_on.strftime('%d.%m.%Y') if v.voted_on }}"><i class="fa-solid fa-check me-1"></i>abgestimmt</span>
+          {% elif not is_open and not v.invited_at and v.source=='invite' %}<span class="badge text-bg-secondary">vorgemerkt</span>
           {% elif not v.confirmed %}<span class="badge text-bg-warning">nicht bestätigt</span>
           {% else %}<span class="badge text-bg-light border">offen</span>{% endif %}
           {% if not v.voted %}<form method="post" action="/votes/{{ vote.id }}/voters/{{ v.id }}/delete"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn btn-sm btn-link text-danger p-0" type="submit" title="Entfernen" aria-label="Aus dem Wählerverzeichnis entfernen"><i class="fa-solid fa-xmark"></i></button></form>{% endif %}

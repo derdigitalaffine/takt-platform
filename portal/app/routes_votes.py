@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import poll_lifecycle as lifecycle, shares as sh, shortlinks as sl, votes as vt
+from . import poll_lifecycle as lifecycle, shares as sh, shortlinks as sl, votes as vt, worker
 from .db import Group, User, Vote, VoteBallot, VoteVoter, to_local, utcnow
 from .main import (
     app, check_csrf, current_user, enabled_modules, flash, get_db, rate_limit, redirect, render, require, session_user,
@@ -118,7 +118,7 @@ def vote_detail(request: Request, vote_id: int, user: User = Depends(current_use
                   personal_link=vt.personal_link, format_code=vt.format_code, named=named, options=vt.options,
                   users=db.scalars(select(User).where(User.active.is_(True)).order_by(User.name)).all(),
                   groups=db.scalars(select(Group).order_by(Group.name)).all(), share_levels=sh.LEVELS["vote"],
-                  codes=[v for v in vote.voters if v.source == "code"], is_open=vt.is_open(vote), dms_areas=dms_areas)
+                  codes=[v for v in vote.voters if v.source == "code"], is_open=vt.is_open(vote), can_open_participation=bool(vote.questions) and not (vote.ends_at and vote.ends_at <= utcnow()), dms_areas=dms_areas)
 
 
 @app.get("/votes/{vote_id:int}/edit")
@@ -166,7 +166,7 @@ def vote_state(request: Request, vote_id: int, action: str = Form(...), user: Us
             return redirect(f"/votes/{vote.id}")
         from .survey_commands import state
         n = state(db,user,"vote",vote,action)
-        flash(request, "Abstimmung läuft." + (f" {n} Einladung(en) verschickt." if n else ""))
+        flash(request, "Abstimmung läuft." + (f" {n} persönliche Einladungen zum Versand vorgemerkt." if n else ""))
     elif action == "pause" and vote.status == "open":
         from .survey_commands import state
         state(db,user,"vote",vote,action)
@@ -178,7 +178,10 @@ def vote_state(request: Request, vote_id: int, action: str = Form(...), user: Us
         state(db,user,"vote",vote,action)
         flash(request, "Abstimmung beendet, Ergebnis festgeschrieben.")
     db.commit()
+    worker.wake()
     nxt = request.query_params.get("next", "")
+    if nxt=="share":
+        return redirect(f"/votes/{vote.id}?tab=share#teilnahme-freigabe")
     return redirect(nxt if nxt in (f"/votes/{vote.id}/live",) else f"/votes/{vote.id}?tab={'results' if action == 'close' else 'conduct'}")
 
 
@@ -194,13 +197,14 @@ async def vote_invite(request: Request, vote_id: int, user: User = Depends(curre
     if added:
         lifecycle.mark_used(vote)
     db.commit()
-    msg = f"{added} Wahlberechtigte eingetragen" + (" und eingeladen." if vote.status == "open" else " – die Einladungen gehen beim Start raus.")
+    worker.wake()
+    msg = f"{added} Wahlberechtigte eingetragen" + (". Persönliche Einladungen werden bei eingerichtetem Mailversand verschickt." if vt.is_open(vote) else " – jetzt Teilnahme freischalten. Die Einladungen gehen beim Start raus." if vote.status!="closed" else ". Abstimmung ist beendet.")
     if skipped:
         msg += f" {skipped} waren schon eingetragen."
     if invalid:
         msg += f" Ungültig: {', '.join(invalid[:5])}"
     flash(request, msg)
-    return redirect(f"/votes/{vote.id}?tab=share#waehler")
+    return redirect(f"/votes/{vote.id}?tab=share#" + ("teilnahme-freigabe" if not vt.is_open(vote) and vote.status!="closed" else "waehler"))
 
 
 @app.post("/votes/{vote_id:int}/remind", dependencies=[Depends(check_csrf)])

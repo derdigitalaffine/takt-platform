@@ -89,12 +89,20 @@
 
 {% endif %}
 {% if tab == 'share' %}
+{% set participation_draft = not poll.published_at %}
+{% set participation_final = poll.final_option_id or poll.archived_at %}
+{% set participation_expired = poll.expires_at and poll.closed and not is_open and not can_open_participation %}
+{% set participation_count = poll.participants|length %}
+{% set participation_on_action = 'publish' if participation_draft else 'reopen' %}
+{% set participation_off_action = 'close' %}
+{% set participation_can_toggle = (level>=3 if is_open else lifecycle_owner and can_open_participation) %}
+{% include '_survey_participation_switch.html' %}
 <div class="row g-4">
   {% if level >= 2 %}
   <div class="col-12 col-xxl-6" id="teilen"><div class="card h-100"><div class="card-header"><i class="fa-solid fa-share-nodes me-2"></i>Link zur Abstimmung</div><div class="card-body">
     {% if not poll.published_at %}
-    <p class="text-secondary">Diese Terminumfrage ist noch ein Entwurf. Öffnen Sie zuerst die Teilnahme; danach können Sie den öffentlichen Link weitergeben.</p>
-    <a class="btn btn-outline-primary" href="{{ base }}?tab=conduct">Zur Durchführung <i class="fa-solid fa-arrow-right ms-1" aria-hidden="true"></i></a>
+    <p class="text-secondary">Diese Terminumfrage ist noch ein Entwurf. Fügen Sie zuerst Teilnehmende hinzu oder schalten Sie oben die Teilnahme frei; danach steht auch der öffentliche Link bereit.</p>
+    <a class="btn btn-outline-primary" href="#teilnahme-freigabe">Zur Teilnahmefreigabe <i class="fa-solid fa-arrow-up ms-1" aria-hidden="true"></i></a>
     {% elif public_url %}
     <p class="small text-secondary">Wer diesen Link hat, kann mit Namen abstimmen – ohne Konto. Danach bekommt jede Person einen Link, um ihre Antwort zu ändern.</p>
     <div class="input-group mb-3"><input class="form-control" id="pub" readonly value="{{ public_url }}"><button class="btn btn-outline-primary" type="button" data-copy="#pub"><i class="fa-regular fa-copy"></i> Kopieren</button>{{ m.qr_button(public_url, poll.title) }}</div>
@@ -113,7 +121,7 @@
     {% endif %}
   </div></div></div>
 
-  <div class="col-12 col-xxl-6"><div class="card h-100"><div class="card-header"><i class="fa-solid fa-envelope-open-text me-2"></i>Per E-Mail einladen</div><div class="card-body">
+  <div class="col-12 col-xxl-6" id="einladen"><div class="card h-100"><div class="card-header"><i class="fa-solid fa-user-plus me-2"></i>Teilnehmende hinzufügen</div><div class="card-body">
     <form method="post" action="/polls/{{ poll.id }}/invite" class="row g-3">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <div class="col-md-6"><label class="form-label" for="iu">Benutzer:innen</label>
@@ -121,24 +129,24 @@
       <div class="col-md-6"><label class="form-label" for="ig">Gruppen</label>
         <select class="form-select js-select" id="ig" name="groups" multiple data-search="1">{% for g in groups %}<option value="{{ g.id }}">{{ g.name }} ({{ g.members | length }})</option>{% endfor %}</select></div>
       <div class="col-12"><label class="form-label" for="ie">Gäste (E-Mail-Adressen)</label><input class="js-emails" id="ie" name="emails" placeholder="Adressen eintippen oder einfügen"></div>
-      <div class="col-12"><button class="btn btn-primary" type="submit"><i class="fa-solid fa-paper-plane me-1"></i>Einladen</button>
-        <span class="form-text ms-2">Jede Person bekommt einen persönlichen Link; Sie sehen, wer noch nicht abgestimmt hat.</span></div>
+      <div class="col-12"><button class="btn btn-primary" type="submit"><i class="fa-solid fa-user-plus me-1"></i>{{ 'Hinzufügen und einladen' if is_open else 'Teilnehmende hinzufügen' }}</button>
+        <div class="form-text mt-2">{% if is_open %}Jede Person bekommt bei eingerichtetem Mailversand einen persönlichen Link.{% else %}<i class="fa-solid fa-circle-info me-1" aria-hidden="true"></i>Teilnehmende werden zunächst vorgemerkt. Danach oben <strong>Teilnahme freischalten</strong>, um die Einladungen zu versenden.{% endif %}</div></div>
     </form>
   </div></div></div>
   {% endif %}
 
   <div class="col-12" id="teilnehmende"><div class="card"><div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
     <span><i class="fa-solid fa-user-check me-2"></i>Teilnehmende ({{ answered | length }} geantwortet{% if waiting %}, {{ waiting | length }} offen{% endif %})</span>
-    {% if waiting and level >= 2 %}<form method="post" action="/polls/{{ poll.id }}/remind"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn btn-sm btn-outline-primary" data-confirm-title="Erinnerung senden?" data-confirm="Alle Eingeladenen ohne Antwort bekommen eine Erinnerung." data-confirm-button="Senden"><i class="fa-regular fa-bell me-1"></i>Offene erinnern</button></form>{% endif %}
+    {% if waiting and level >= 2 and is_open %}<form method="post" action="/polls/{{ poll.id }}/remind"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn btn-sm btn-outline-primary" data-confirm-title="Erinnerung senden?" data-confirm="Alle Eingeladenen ohne Antwort bekommen eine Erinnerung." data-confirm-button="Senden"><i class="fa-regular fa-bell me-1"></i>Offene erinnern</button></form>{% endif %}
   </div><div class="card-body">
   {% if poll.participants %}
   <table class="table table-hover align-middle ds-mobile-table w-100" data-order='[[0,"asc"]]'>
     <thead><tr><th>Name</th><th>E-Mail</th><th>Status</th><th class="no-sort col-actions"></th></tr></thead>
     <tbody>{% for p in poll.participants %}
       <tr><td data-label="Name">{{ p.name }}</td><td data-label="E-Mail" class="small">{{ p.email }}</td>
-        <td data-label="Status">{% if p.answered_at %}<span class="badge text-bg-success">geantwortet {{ p.answered_at | local('%d.%m. %H:%M') }}</span>{% else %}<span class="badge text-bg-warning">offen</span>{% if p.reminded_at %} <span class="small text-secondary">erinnert {{ p.reminded_at | local('%d.%m.') }}</span>{% endif %}{% endif %}</td>
+        <td data-label="Status">{% if p.answered_at %}<span class="badge text-bg-success">geantwortet {{ p.answered_at | local('%d.%m. %H:%M') }}</span>{% else %}{% if not poll.published_at or (not is_open and not p.invited_at) %}<span class="badge text-bg-secondary">vorgemerkt</span>{% else %}<span class="badge text-bg-warning">offen</span>{% if not p.invited_at %} <span class="small text-secondary">Einladung noch nicht versendet</span>{% endif %}{% endif %}{% if p.reminded_at %} <span class="small text-secondary">erinnert {{ p.reminded_at | local('%d.%m.') }}</span>{% endif %}{% endif %}</td>
         <td class="col-actions" data-label="Aktionen"><div class="d-inline-flex gap-1">
-          {% if level >= 2 %}<button class="btn btn-sm btn-outline-secondary" type="button" data-copy-text="{{ personal_link(p) }}" title="Persönlichen Link kopieren" aria-label="Link kopieren"><i class="fa-regular fa-copy"></i></button>{% endif %}
+          {% if level >= 2 and poll.published_at %}<button class="btn btn-sm btn-outline-secondary" type="button" data-copy-text="{{ personal_link(p) }}" title="Persönlichen Link kopieren" aria-label="Link kopieren"><i class="fa-regular fa-copy"></i></button>{% endif %}
           {% if level >= 3 %}<form method="post" action="/polls/{{ poll.id }}/participants/{{ p.id }}/delete"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn btn-sm btn-outline-danger" data-confirm-title="{{ p.name }} entfernen?" data-confirm="Die Antworten dieser Person werden gelöscht." title="Entfernen" aria-label="Entfernen"><i class="fa-regular fa-trash-can"></i></button></form>{% endif %}
         </div></td></tr>
     {% endfor %}</tbody>

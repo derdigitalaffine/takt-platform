@@ -194,7 +194,7 @@ def test_poll_draft_participation_and_archived_owner_controls(people):
     c=login(*ADMIN)
     page=c.get(f'/polls/{people["poll"]}?tab=share')
     body=main(page.text)
-    assert 'Zur Durchführung' in body and 'value="enable_link"' not in body
+    assert 'Teilnahme freischalten' in body and 'role="switch"' in body and 'aria-checked="false"' in body and 'value="enable_link"' not in body
     for model,key,base in [(Poll,'poll','/polls/'),(Vote,'vote','/votes/')]:
         with SessionLocal() as db:
             obj=db.get(model,people[key]);obj.archived_at=utcnow();db.commit()

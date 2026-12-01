@@ -367,7 +367,7 @@ def invite(db, vote: Vote, actor: User, user_ids: list[int], group_ids: list[int
                           token=new_link_token(), confirmed=True)
         vote.voters.append(voter)
         db.flush()
-        if vote.status == "open" and _mail(db, vote, voter, "vote_invite", actor):
+        if is_open(vote) and _mail(db, vote, voter, "vote_invite", actor):
             voter.invited_at = utcnow()
         added += 1
     return added, skipped
@@ -375,6 +375,8 @@ def invite(db, vote: Vote, actor: User, user_ids: list[int], group_ids: list[int
 
 def send_pending_invites(db, vote: Vote, actor: User) -> int:
     """Beim Start: alle noch nicht angeschriebenen Eingeladenen benachrichtigen."""
+    if not is_open(vote):
+        return 0
     n = 0
     for voter in vote.voters:
         if voter.source == "invite" and voter.invited_at is None and _mail(db, vote, voter, "vote_invite", actor):
