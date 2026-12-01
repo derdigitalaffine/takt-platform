@@ -10,30 +10,32 @@
   <a class="ds-back btn btn-outline-secondary" href="{{ '/polls/' ~ poll.id if poll else '/umfragen' }}"><i class="fa-solid fa-arrow-left me-1"></i>Zurück</a>
 {% endcall %}
 {% if poll %}{{ m.survey_nav([('build','/polls/' ~ poll.id ~ '/edit','Fragen','fa-pen-ruler'),('share','/polls/' ~ poll.id ~ '?tab=share','Teilnahme','fa-share-nodes'),('conduct','/polls/' ~ poll.id ~ '?tab=conduct','Durchführung','fa-sliders'),('results','/polls/' ~ poll.id ~ '?tab=results','Ergebnisse','fa-chart-column'),('settings','/polls/' ~ poll.id ~ '?tab=settings','Einstellungen','fa-gear')], 'build') }}{% endif %}
-{% if poll and poll.participants %}<div class="alert alert-info small"><i class="fa-solid fa-circle-info me-1"></i>Es gibt schon Antworten. Unveränderte Vorschläge behalten ihre Stimmen; für neue Vorschläge stimmen bisherige Teilnehmende erst ab, wenn sie ihre Antwort bearbeiten.</div>{% endif %}
-<form method="post" class="row g-4" id="poll-form">
+{% if poll and poll.participants|selectattr("answered_at")|list %}<div class="alert alert-info small"><i class="fa-solid fa-circle-info me-1"></i>Es gibt schon Antworten. Unveränderte Vorschläge behalten ihre Stimmen; für neue Vorschläge stimmen bisherige Teilnehmende erst ab, wenn sie ihre Antwort bearbeiten.</div>{% endif %}
+{% set d=draft or {} %}
+{% include '_survey_editor_errors.html' %}
+<form data-unsaved method="post" class="row g-4" id="poll-form" data-survey-draft="poll:{{ poll.id if poll else 'new' }}">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="options_json" id="options-json">
   <div class="col-12 col-xl-5">
     <div class="card mb-4"><div class="card-header"><i class="fa-solid fa-circle-info me-2"></i>Worum geht es?</div><div class="card-body">
-      <div class="mb-3"><label class="form-label" for="t">Titel</label><input class="form-control" id="t" name="title" maxlength="255" required value="{{ poll.title if poll else '' }}" placeholder="z. B. Abstimmung Jahresgespräch Bauamt"></div>
-      <div class="mb-3"><label class="form-label" for="d">Beschreibung <span class="text-secondary">(optional)</span></label><textarea class="form-control" id="d" name="description" rows="3" maxlength="5000">{{ poll.description if poll else '' }}</textarea></div>
+      <div class="mb-3"><label class="form-label" for="t">Titel</label><input class="form-control" id="t" name="title" maxlength="255" required value="{{ d.get('title','') if draft else poll.title if poll else '' }}" placeholder="z. B. Abstimmung Jahresgespräch Bauamt"></div>
+      <div class="mb-3"><label class="form-label" for="d">Beschreibung <span class="text-secondary">(optional)</span></label><textarea class="form-control" id="d" name="description" rows="3" maxlength="5000">{{ d.get('description','') if draft else poll.description if poll else '' }}</textarea></div>
       <div class="row g-3">
-        <div class="col-sm-7"><label class="form-label" for="l">Ort <span class="text-secondary">(optional)</span></label><input class="form-control" id="l" name="location" maxlength="255" value="{{ poll.location if poll else '' }}" placeholder="z. B. Rathaus oder Videokonferenz"></div>
+        <div class="col-sm-7"><label class="form-label" for="l">Ort <span class="text-secondary">(optional)</span></label><input class="form-control" id="l" name="location" maxlength="255" value="{{ d.get('location','') if draft else poll.location if poll else '' }}" placeholder="z. B. Rathaus oder Videokonferenz"></div>
         <div class="col-sm-5"><label class="form-label" for="du">Dauer</label>
-          <select class="form-select" id="du" name="duration">{% for d in durations %}<option value="{{ d }}" {% if (poll.duration_minutes if poll else 60) == d %}selected{% endif %}>{{ d }} Minuten</option>{% endfor %}</select>
-          <div class="form-text">Für ganztägige Vorschläge und die spätere Besprechung.</div></div>
+          <select class="form-select" id="du" name="duration">{% for d in (durations + ([draft.get('duration')|int] if draft and draft.get('duration')|int not in durations else [poll.duration_minutes] if poll and poll.duration_minutes not in durations else [])) %}<option value="{{ d }}" {% if (draft.get('duration','60')|int if draft else poll.duration_minutes if poll else 60) == d %}selected{% endif %}>{{ d }} Minuten</option>{% endfor %}</select>
+          <div class="form-text">Standarddauer für alle Vorschläge mit Beginn und ohne eigenes Ende sowie für die spätere Videokonferenz. Ein ausdrücklich angegebenes Ende hat Vorrang.</div></div>
       </div>
     </div></div>
     <div class="card"><div class="card-header"><i class="fa-solid fa-sliders me-2"></i>Einstellungen</div><div class="card-body">
-      {{ sw('allow_maybe', 'Antwort „Wenn nötig“ erlauben', poll.allow_maybe if poll else True) }}
-      {{ sw('single_choice', 'Nur einen Termin wählen lassen', poll.single_choice if poll else False, 'z. B. für Sprechstunden oder Gesprächstermine') }}
+      {{ sw('allow_maybe', 'Antwort „Wenn nötig“ erlauben', draft.get('allow_maybe')=='1' if draft else poll.allow_maybe if poll else True) }}
+      {{ sw('single_choice', 'Nur einen Termin wählen lassen', draft.get('single_choice')=='1' if draft else poll.single_choice if poll else False, 'z. B. für Sprechstunden oder Gesprächstermine') }}
       <div class="mb-2 d-flex align-items-center gap-2"><label class="form-label mb-0 small" for="mx">Plätze je Termin</label>
-        <input class="form-control form-control-sm" style="width:6rem" id="mx" name="max_per_option" type="number" min="1" placeholder="beliebig" value="{{ poll.max_per_option or '' if poll else '' }}">
+        <input class="form-control form-control-sm" style="width:6rem" id="mx" name="max_per_option" type="number" min="1" placeholder="beliebig" value="{{ d.get('max_per_option','') if draft else poll.max_per_option or '' if poll else '' }}">
         <span class="form-text mt-0">Ist ein Termin voll, kann niemand mehr „Ja“ wählen</span></div>
-      {{ sw('hidden', 'Verdeckte Umfrage', poll.hidden if poll else False, 'Teilnehmende sehen nur ihre eigenen Antworten, nicht die der anderen') }}
-      {{ sw('require_email', 'E-Mail-Adresse verlangen', poll.require_email if poll else False, 'Damit Sie alle später über den festgelegten Termin informieren können') }}
-      {{ sw('notify_votes', 'Mich bei jeder Antwort per Mail informieren', poll.notify_votes if poll else True) }}
+      {{ sw('hidden', 'Verdeckte Umfrage', draft.get('hidden')=='1' if draft else poll.hidden if poll else False, 'Teilnehmende sehen nur ihre eigenen Antworten, nicht die der anderen') }}
+      {{ sw('require_email', 'E-Mail-Adresse verlangen', draft.get('require_email')=='1' if draft else poll.require_email if poll else False, 'Damit Sie alle später über den festgelegten Termin informieren können') }}
+      {{ sw('notify_votes', 'Mich bei jeder Antwort per Mail informieren', draft.get('notify_votes')=='1' if draft else poll.notify_votes if poll else True) }}
       <label class="form-label mt-2" for="ex">Abstimmen bis <span class="text-secondary">(optional)</span></label>
       <input class="form-control" id="ex" name="expires_at" type="datetime-local" value="{{ expires }}" style="max-width: 18rem">
     </div></div>
@@ -58,11 +60,11 @@
         <button class="btn btn-sm btn-outline-primary mt-3" type="button" id="gen-run"><i class="fa-solid fa-calendar-plus me-1"></i>Vorschläge erzeugen</button>
         <span class="form-text ms-2" id="gen-hint"></span>
       </div>
-      <div class="d-flex justify-content-between align-items-center mb-2">
-        <span class="fw-semibold small"><span id="opt-count">0</span> Vorschläge</span>
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+        <span class="fw-semibold small"><span id="opt-count">0</span> Vorschläge</span><button class="btn btn-sm btn-outline-primary" type="button" id="opt-apply-duration"><i class="fa-solid fa-clock me-1"></i>Standarddauer für alle übernehmen</button>
         <button class="btn btn-sm btn-outline-secondary" type="button" id="opt-add"><i class="fa-solid fa-plus me-1"></i>Einzelnen Termin</button>
       </div>
-      <div id="opt-list" class="d-flex flex-column gap-2"></div>
+      <p class="form-text">Ende leer lassen = Standarddauer. Individuelles Ende bleibt erhalten, bis Sie es bewusst zurücksetzen.</p><div id="opt-list" class="d-flex flex-column gap-2"></div>
       <p class="text-secondary small mt-2 mb-0 d-none" id="opt-empty">Noch keine Vorschläge – oben Tage und Uhrzeiten wählen und „Vorschläge erzeugen“.</p>
     </div></div>
   </div>
@@ -70,4 +72,4 @@
 </form>
 <script type="application/json" id="poll-options">{{ options_data | tojson }}</script>
 {% endblock %}
-{% block scripts %}<script src="/static/poll-edit.js"></script>{% endblock %}
+{% block scripts %}<script src="/static/unsaved-form.js"></script><script src="/static/poll-edit.js"></script><script src="/static/survey-draft.js"></script>{% endblock %}

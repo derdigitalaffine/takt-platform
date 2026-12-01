@@ -77,8 +77,10 @@ def option_parts(opt: PollOption) -> dict:
                 "time": "ganztägig", "date": day.strftime("%d.%m.%Y"),
                 "label": f"{WEEKDAYS_LONG[day.weekday()]}, {day:%d.%m.%Y} (ganztägig)"}
     start = to_local(opt.starts_at)
-    end = to_local(opt.ends_at) if opt.ends_at else None
-    time = f"{start:%H:%M}" + (f"–{end:%H:%M}" if end else "")
+    # An omitted end inherits the selected meeting duration, also in public views.
+    duration = getattr(getattr(opt, "poll", None), "duration_minutes", None)
+    end = to_local(opt.ends_at or (opt.starts_at + timedelta(minutes=duration or 60)))
+    time = f"{start:%H:%M}–{end:%H:%M}" + (f" ({end:%d.%m.})" if end.date()!=start.date() else "")
     return {"month": MONTHS[start.month - 1], "year": start.year, "day": start.strftime("%d"),
             "weekday": WEEKDAYS[start.weekday()],
             "time": time, "date": start.strftime("%d.%m.%Y"),
@@ -317,7 +319,7 @@ def option_start_local(opt: PollOption, poll: Poll) -> tuple[datetime, int]:
     if opt.all_day:
         return _utc(opt.starts_at.replace(hour=9)), poll.duration_minutes or 60
     minutes = int((opt.ends_at - opt.starts_at).total_seconds() // 60) if opt.ends_at else poll.duration_minutes
-    return opt.starts_at, max(15, minutes or 60)
+    return opt.starts_at, max(5, minutes or 60)
 
 
 def participant_emails(poll: Poll, only_yes: bool) -> list[str]:

@@ -16,6 +16,7 @@ from .main import (
     session_user, unique_room,
 )
 from .planning import parse_emails
+from . import survey_validation as sv, survey_editor_drafts as sd
 from .security import new_link_token, room_slug
 
 poll_user = require("polls")
@@ -66,6 +67,14 @@ def _form_ctx(poll: Poll | None) -> dict:
     return {"poll": poll, "options_data": options, "expires": expires, "durations": planning.DURATIONS}
 
 
+def _poll_error(request,user,poll,data,rows,errors):
+    ctx=_form_ctx(poll)
+    ctx.update(options_data=rows,expires=data.get("expires_at",""),draft=data,editor_errors=errors)
+    response=render(request,"poll_edit.html",user,**ctx)
+    response.status_code=422
+    return response
+
+
 # --- Verwaltung ----------------------------------------------------------------------
 
 @app.get("/polls")
@@ -84,14 +93,15 @@ def poll_new(request: Request, user: User = Depends(poll_user)):
 @app.post("/polls/new", dependencies=[Depends(check_csrf)])
 async def poll_create(request: Request, user: User = Depends(poll_user), db: Session = Depends(get_db)):
     data = await request.form()
-    options = pl.parse_options(str(data.get("options_json", "")))
-    if not options:
-        flash(request, "Bitte mindestens einen Terminvorschlag angeben.", "error")
-        return redirect("/polls/new")
+    rows,errors=sv.poll_errors(data)
+    if errors:
+        return _poll_error(request,user,None,data,rows,errors)
+    options=pl.parse_options(json.dumps(rows))
     poll = Poll(owner_id=user.id, title="", closed=True, published_at=None)
     _apply_settings(poll, data)
     db.add(poll)
     pl.set_options(db, poll, options)
+    sd.clear(db,user,"poll:new")
     db.commit()
     flash(request, f"Entwurf mit {len(options)} Vorschlägen angelegt. Veröffentlichen Sie ihn, sobald alles bereit ist.")
     return redirect(f"/polls/{poll.id}?tab=share#einladen")
@@ -133,12 +143,13 @@ def poll_edit(request: Request, poll_id: int, user: User = Depends(current_user)
 async def poll_update(request: Request, poll_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     poll, level = _poll(db, poll_id, user, sh.EDIT)
     data = await request.form()
-    options = pl.parse_options(str(data.get("options_json", "")))
-    if not options:
-        flash(request, "Bitte mindestens einen Terminvorschlag angeben.", "error")
-        return redirect(f"/polls/{poll.id}/edit")
+    rows,errors=sv.poll_errors(data)
+    if errors:
+        return _poll_error(request,user,poll,data,rows,errors)
+    options=pl.parse_options(json.dumps(rows))
     _apply_settings(poll, data)
     pl.set_options(db, poll, options)
+    sd.clear(db,user,f"poll:{poll.id}")
     db.commit()
     flash(request, "Terminumfrage gespeichert. Antworten zu unveränderten Vorschlägen bleiben erhalten.")
     return redirect(f"/polls/{poll.id}")
