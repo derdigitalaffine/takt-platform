@@ -64,6 +64,17 @@ def owner_mail_enabled(page, event: str) -> bool:
     return key is None or key in rule
 
 
+def staff_attachment_enabled(page, user) -> bool:
+    """The creator's confirmation mail always includes the appointment.
+    
+    For additional assigned staff the optional setting defaults to on for
+    new and existing pages. An explicit opt-out applies to those staff only.
+    """
+    if user is not None and user.id == page.owner_id:
+        return True
+    return options(page).get("staff_calendar_attachment", True) is not False
+
+
 def escalation_hours(page) -> int:
     """An overdue pending request can escalate once, disabled by default."""
     try:

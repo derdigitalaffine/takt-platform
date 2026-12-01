@@ -176,3 +176,110 @@ def test_esc_is_blocked_at_delivery_if_request_or_owner_changed(db, task_people)
         db.delete(booking)
         db.delete(page)
         db.commit()
+
+
+def test_confirmed_citizen_booking_sends_real_ics_to_guest_and_creator(db, task_people, monkeypatch):
+    from email import policy
+    from email.parser import BytesParser
+    from icalendar import Calendar
+    from app.db import BookingWindow, utcnow
+    owner = task_people[0]
+    page, fixture, _ = _fixture_booking(db, owner, settings={"staff_calendar_attachment": False})
+    db.delete(fixture)
+    page.min_notice_hours = 0
+    start = (utcnow() + timedelta(days=5)).replace(hour=9, minute=0, second=0, microsecond=0)
+    window = BookingWindow(page_id=page.id, starts_at=start, ends_at=start+timedelta(hours=2))
+    db.add(window)
+    db.flush()
+    messages = []
+    def queue(db, address, subject, body, kind, cfg, **kwargs):
+        messages.append((address, subject, body, kind, kwargs.get("attachments")))
+        return True
+    monkeypatch.setattr(bookings.notify, "enqueue", queue)
+    try:
+        appointment, error = bookings.book(db, page, start, "Bürger Test", "guest-ics@example.org")
+        assert not error and appointment.status == "booked"
+        assert {m[0] for m in messages} == {owner.email, "guest-ics@example.org"}
+        assert len(messages) == 2
+        uids = {}
+        for address, subject, body, kind, attachments in messages:
+            assert len(attachments) == 1
+            msg = notify._build({"mail_from":"portal@example.org", "ui_mail_frame":"0"},
+                                address, subject, body, attachments=attachments, kind=kind)
+            parsed = BytesParser(policy=policy.default).parsebytes(msg.as_bytes())
+            assert parsed.get_content_type() == "multipart/mixed"
+            assert parsed.get_payload(0).get_content_type() == "multipart/alternative"
+            assert parsed.get_body(preferencelist=("html",)).get_content_type() == "text/html"
+            files = [p for p in parsed.iter_attachments() if (p.get_filename() or "").endswith(".ics")]
+            assert len(files) == 1 and files[0].get_content_disposition() == "attachment"
+            raw = files[0].get_payload(decode=True)
+            assert raw == attachments[0]["content"].encode("utf-8")
+            cal = Calendar.from_ical(raw)
+            event = cal.walk("VEVENT")[0]
+            assert event.decoded("DTSTART").replace(tzinfo=None) == appointment.starts_at
+            assert event.decoded("DTEND").replace(tzinfo=None) == appointment.ends_at
+            assert str(cal["METHOD"]) == ("REQUEST" if address != owner.email else "PUBLISH")
+            assert str(event["STATUS"]) == "CONFIRMED"
+            assert str(event["SEQUENCE"]) == str(appointment.sequence)
+            uids[address] = str(event["UID"])
+            if address == owner.email:
+                assert appointment.token.encode() not in raw
+                assert b"guest-ics@example.org" not in raw
+            else:
+                assert appointment.token.encode() in raw
+        messages.clear()
+        bookings.cancel(db, appointment, "guest")
+        assert len(messages) == 2
+        for address, subject, body, kind, attachments in messages:
+            cal = Calendar.from_ical(attachments[0]["content"])
+            event = cal.walk("VEVENT")[0]
+            assert str(cal["METHOD"]) == "CANCEL" and str(event["UID"]) == uids[address]
+            assert int(event["SEQUENCE"]) == 1
+    finally:
+        db.rollback()
+
+
+def test_creator_and_additional_provider_attachment_settings(db, task_people, monkeypatch):
+    owner, provider = task_people[:2]
+    page, booking, _ = _fixture_booking(db, owner, provider, status="booked")
+    sent = []
+    monkeypatch.setattr(bookings.notify, "enqueue",
+                        lambda db, address, subject, body, kind, cfg, **kw:
+                        sent.append((address, kw.get("attachments"))) or True)
+    try:
+        bookings._notify_owner(db, booking, "Neue Buchung")
+        assert {address for address, att in sent if att} == {owner.email, provider.email}
+        assert len(sent) == 2
+        sent.clear()
+        page.integration_json = '{"staff_calendar_attachment":false}'
+        bookings._notify_owner(db, booking, "Neue Buchung")
+        assert {address for address, att in sent if att} == {owner.email}
+        assert len(sent) == 2
+        sent.clear()
+        page.integration_json = "{}"
+        booking.provider_id = owner.id
+        db.flush()
+        db.refresh(booking)
+        bookings._notify_owner(db, booking, "Neue Buchung")
+        assert len(sent) == 1 and sent[0][0] == owner.email and sent[0][1]
+    finally:
+        db.rollback()
+
+
+def test_pending_request_has_no_calendar_file_until_confirmation(db, task_people, monkeypatch):
+    owner, provider = task_people[:2]
+    page, booking, _ = _fixture_booking(db, owner, provider, status="requested")
+    sent = []
+    monkeypatch.setattr(bookings.notify, "enqueue",
+                        lambda db, address, subject, body, kind, cfg, **kw:
+                        sent.append((address, kw.get("attachments"))) or True)
+    try:
+        bookings._send_guest(db, booking, "booking_requested", "")
+        bookings._notify_owner(db, booking, "Neue Anfrage – bitte bestätigen")
+        assert len(sent) == 3 and not any(att for _, att in sent)
+        sent.clear()
+        bookings.confirm(db, booking)
+        assert len(sent) == 3 and all(att for _, att in sent)
+        assert {address for address, att in sent} == {owner.email, provider.email, booking.email}
+    finally:
+        db.rollback()

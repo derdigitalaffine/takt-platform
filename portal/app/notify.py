@@ -119,6 +119,12 @@ def _build(cfg: dict[str, str], to_addr: str, subject: str, body: str,
         data, sub_type = frame["logo"]
         html_part.add_related(data, maintype="image", subtype=sub_type, cid=f"<{frame['cid']}>", disposition="inline",
                               filename=f"logo.{sub_type}")
+    # For booking notifications keep the plain/HTML body together as the
+    # first mixed part. Outlook may otherwise choose text/calendar instead
+    # of the message body. The separate named ICS remains downloadable.
+    booking_calendar = kind.startswith("booking_") and any(a.get("calendar_method") for a in attachments or [])
+    if booking_calendar:
+        msg.make_mixed()
     for att in attachments or []:
         method = att.get("calendar_method")
         if method:
