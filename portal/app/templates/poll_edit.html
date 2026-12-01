@@ -75,6 +75,7 @@
         <h3 class="h6 mt-3">Benachrichtigungen bei neuen freigegebenen Terminen</h3>
         <p class="form-text">Bei erforderlicher Freigabe wird erst nach Bestätigung eine E-Mail verschickt; bei direkter Veröffentlichung sofort. Abgelehnte Vorschläge lösen keine E-Mail aus.</p>
         {{ sw('suggestion_notify_owner', 'Mich als planende Person per E-Mail informieren', draft.get('suggestion_notify_owner')=='1' if draft else poll.suggestion_notify_owner if poll else False) }}
+        {{ sw('suggestion_notify_proposer', 'Vorschlagende Person nach Freigabe per E-Mail informieren', draft.get('suggestion_notify_proposer')=='1' if draft else poll.suggestion_notify_proposer if poll else False, 'Nur bei geprüften und freigegebenen Vorschlägen. Bei direkter Veröffentlichung genügt die Bestätigung auf der Seite.') }}
         <label class="form-label" for="suggestion-audience">Teilnehmende per E-Mail informieren</label>
         {% set audience = draft.get('suggestion_notify_audience','none') if draft else poll.suggestion_notify_audience if poll else 'none' %}
         <select class="form-select" id="suggestion-audience" name="suggestion_notify_audience">
@@ -82,7 +83,7 @@
           <option value="answered" {% if audience == 'answered' %}selected{% endif %}>Nur Personen, die bereits abgestimmt haben</option>
           <option value="all" {% if audience == 'all' %}selected{% endif %}>Alle bekannten Teilnehmenden mit E-Mail-Adresse</option>
         </select>
-        <div class="form-text">Keine Doppelbenachrichtigung; die vorschlagende Person erhält keine zusätzliche Teilnehmer-Mail.</div>
+        <div class="form-text">Jede E-Mail-Adresse wird höchstens einmal je Termin benachrichtigt. Die vorschlagende Person erhält nur auf Wunsch eine Freigabebestätigung. Es gilt ein Versandlimit zum Schutz vor Missbrauch.</div>
       </fieldset>
       <label class="form-label mt-2" for="ex">Abstimmen bis <span class="text-secondary">(optional)</span></label>
       <input class="form-control" id="ex" name="expires_at" type="datetime-local" value="{{ expires }}" style="max-width: 18rem">
