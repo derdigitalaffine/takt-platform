@@ -100,7 +100,6 @@ def main():
             self.loaded = False
             self.loading = False
             self.reported_version = None
-            self.pending_version = None
             self.generation = 0
             self.started_at = 0.0
             self.page.loadStarted.connect(self.on_start)
@@ -159,7 +158,7 @@ def main():
             def checked(valid):
                 if generation != self.generation or self.loading:
                     return
-                if type(valid) in (int, float) and valid > 0 and self.connected_at is not None and time.monotonic() - self.connected_at <= 80:
+                if type(valid) in (int, float) and 0 < valid <= 1_000_000 and self.connected_at is not None and time.monotonic() - self.connected_at <= 80:
                     self.reported_version = int(valid)
                     self.stack.setCurrentWidget(self.view)
                 else:
@@ -211,7 +210,6 @@ def main():
             recovering = self.connected_at is None or self.stack.currentWidget() is self.notice
             self.connected_at = time.monotonic()
             changed = self.reported_version != version
-            self.pending_version = version
             if recovering or changed or not self.loaded:
                 self.reload_display()
             else:
