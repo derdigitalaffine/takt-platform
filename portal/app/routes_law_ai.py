@@ -90,7 +90,7 @@ def _own(db: Session, draft_id: int, user: User) -> LawAiDraft:
     return row
 
 
-def _render(request, db, user, selected=None, bereich="uebersicht"):
+def _render(request, db, user, selected=None, bereich="uebersicht", analysis_id=None):
     if bereich not in ("uebersicht", "import", "ki", "editor"):
         bereich = "uebersicht"
     rows = list(db.scalars(select(LawAiDraft).where(
@@ -106,10 +106,21 @@ def _render(request, db, user, selected=None, bereich="uebersicht"):
     if ai_enabled:
         for task, _label in law_ai_agents.STAGES:
             agent_routes.update(law_ai_agent_jobs.configured_routes(db, (task,)))
-    analysis = (db.scalar(select(LawAiAnalysis).where(
-        LawAiAnalysis.draft_id == selected.id,
-        LawAiAnalysis.requested_by == user.id,
-    ).order_by(LawAiAnalysis.id.desc()).limit(1)) if selected else None)
+    analysis_history = []
+    analysis = None
+    if selected and ai_enabled:
+        query = select(LawAiAnalysis).where(
+            LawAiAnalysis.draft_id == selected.id,
+            LawAiAnalysis.requested_by == user.id,
+        )
+        analysis_history = list(db.scalars(query.order_by(LawAiAnalysis.id.desc()).limit(30)))
+        analysis = analysis_history[0] if analysis_history else None
+        if analysis_id is not None:
+            analysis = db.scalar(query.where(LawAiAnalysis.id == analysis_id))
+            if analysis is None:
+                raise HTTPException(404, "KI-Prüfauftrag nicht gefunden.")
+    elif analysis_id is not None:
+        raise HTTPException(404, "KI-Prüfauftrag nicht gefunden.")
     analysis_current = bool(
         analysis and selected and
         analysis.source_sha256 == law_ai_agents.source_hash(selected.proposed_md or "")
@@ -144,6 +155,7 @@ def _render(request, db, user, selected=None, bereich="uebersicht"):
                       ocr_pages=ocr_pages if isinstance(ocr_pages, list) else [],
                       ocr_warnings=ocr_warnings if isinstance(ocr_warnings, list) else [],
                       analysis=analysis, analysis_current=analysis_current,
+                      analysis_history=analysis_history,
                       analysis_results=analysis_results, analysis_routes=analysis_routes, advanced_sections=advanced_sections,
                       max_model_calls=advanced_sections * len(law_ai_agents.STAGES),
                       ai_enabled=ai_enabled,
@@ -366,11 +378,11 @@ async def law_ai_import(request: Request, file: UploadFile = File(...),
 
 
 @app.get("/laws-assistant/{draft_id:int}")
-def law_ai_review(request: Request, draft_id: int, bereich: str = "uebersicht",
+def law_ai_review(request: Request, draft_id: int, bereich: str = "uebersicht", analysis_id: int | None = None,
                   user: User = Depends(law_user), db: Session = Depends(get_db)):
     row = _own(db, draft_id, user)
     _apply_ocr_result(db, row)
-    return _render(request, db, user, row, bereich=bereich)
+    return _render(request, db, user, row, bereich=bereich, analysis_id=analysis_id)
 
 
 @app.get("/laws-assistant/{draft_id:int}/original")
