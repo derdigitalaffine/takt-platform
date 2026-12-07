@@ -299,6 +299,20 @@ def blockers(db, row):
                            .where(TaskDependency.task_id == row.id, Task.status != 'done')))
 
 
+def blockers_by_task(db, task_ids):
+    """Load unfinished dependencies in bounded batches; callers must filter visible titles."""
+    ids = list(dict.fromkeys(task_ids))
+    result = {}
+    for offset in range(0, len(ids), 500):
+        rows = db.execute(select(TaskDependency.task_id, Task)
+                          .join(Task, Task.id == TaskDependency.blocker_id)
+                          .where(TaskDependency.task_id.in_(ids[offset:offset + 500]),
+                                 Task.status != 'done'))
+        for task_id, blocker in rows:
+            result.setdefault(task_id, []).append(blocker)
+    return result
+
+
 def transition(db, user, row, target, reason=''):
     if not may_work(user, row):
         raise HTTPException(403, 'Sie können den Arbeitsstatus dieser Aufgabe nicht ändern.')

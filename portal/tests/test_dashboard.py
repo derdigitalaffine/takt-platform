@@ -70,3 +70,45 @@ def test_actions_sorted_by_urgency():
     order = {"danger": 0, "warning": 1, "primary": 2, "secondary": 3}
     assert levels == sorted(levels, key=order.get)
     assert "inbox" in cache                                       # Daten werden für die Kacheln wiederverwendet
+
+
+def test_application_dashboard_counts_all_visible_open_cases(db, monkeypatch):
+    from datetime import timedelta
+    from app import applications
+    from app.db import Form, FormResponse
+
+    now = utcnow()
+    user = db.get(User, _admin_id())
+    form = Form(title="Dashboard count regression", kind="application", owner_id=user.id)
+    db.add(form)
+    db.flush()
+    cases = [
+        FormResponse(form_id=form.id, ref_no=f"DASH-{i}", status="query" if i < 3 else "received",
+                     created_at=now - timedelta(minutes=i), due_at=now - timedelta(days=1) if i < 4 else None)
+        for i in range(9)
+    ]
+    closed = FormResponse(form_id=form.id, ref_no="DASH-CLOSED", status="received", closed_at=now)
+    db.add_all(cases + [closed])
+    db.flush()
+    # Restrict the fixture to this form while retaining the real inbox query.
+    real_query = applications.inbox_query
+    monkeypatch.setattr(applications, "inbox_query",
+                        lambda session, person: real_query(session, person).where(FormResponse.form_id == form.id))
+    result = home._applications(db, user)
+    assert result["open"] == 9
+    assert result["overdue"] == 4
+    assert result["query"] == 3
+    assert result["new"] == 6
+    assert [row.id for row in result["items"]] == [row.id for row in cases[:5]]
+    db.rollback()
+
+
+def test_dashboard_reuses_poll_overview_cache(db, monkeypatch):
+    from types import SimpleNamespace
+    user = SimpleNamespace(can=lambda permission: False, dashboard_json='{"hidden":["absence","favorites"]}')
+    data = {"items": [], "todo": [object()]}
+    def unexpected(*args):
+        raise AssertionError("Poll data must not be loaded again")
+    monkeypatch.setattr(home, "_polls", unexpected)
+    tiles = home.tiles(db, user, {"polls"}, cache={"polls": data})
+    assert next(tile for tile in tiles if tile["key"] == "polls")["data"] is data
