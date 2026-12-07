@@ -79,7 +79,7 @@ def _calendar_date(value: str) -> datetime:
     return parsed.replace(tzinfo=LOCAL_TZ) if parsed.tzinfo is None else parsed.astimezone(LOCAL_TZ)
 
 
-def events(db, screen: SignageScreen, *, public=True, now=None, viewer=None) -> list[dict]:
+def events(db, screen: SignageScreen, *, public=True, now=None, viewer=None, diagnostics=None) -> list[dict]:
     """Busy-only projection by default from canonical bookings and explicit room calendar.
 
     A manager must explicitly bind the room calendar. Its original owner must
@@ -93,11 +93,15 @@ def events(db, screen: SignageScreen, *, public=True, now=None, viewer=None) -> 
     room = db.get(SignageRoom, screen.room_id) if screen.room_id else None
     resource_id = screen.resource_id or (room.resource_id if room else None)
     result = []
+    diagnostics = diagnostics if diagnostics is not None else {}
+    diagnostics["configured"] = False
+    diagnostics["complete"] = True
 
     if resource_id:
         from . import resources as resource_acl
         resource = db.get(Resource, resource_id)
         if resource:
+            diagnostics["configured"] = True
             show_titles = bool(not public and viewer and screen.data_level == "title"
                                and resource_acl.level(db, viewer, resource) >= 2)
             rows = db.scalars(select(ResourceBooking).where(
@@ -105,8 +109,10 @@ def events(db, screen: SignageScreen, *, public=True, now=None, viewer=None) -> 
                 ResourceBooking.status == "confirmed",
                 ResourceBooking.starts_at < end_utc,
                 ResourceBooking.ends_at > start_utc
-            ).order_by(ResourceBooking.starts_at).limit(40)).all()
-            for row in rows:
+            ).order_by(ResourceBooking.starts_at, ResourceBooking.id).limit(1001)).all()
+            if len(rows) > 1000:
+                diagnostics["complete"] = False
+            for row in rows[:1000]:
                 result.append(dict(
                     start=_local(row.starts_at), end=_local(row.ends_at),
                     title=(row.title or "Belegt") if show_titles else "Belegt",
@@ -119,20 +125,24 @@ def events(db, screen: SignageScreen, *, public=True, now=None, viewer=None) -> 
         # calendars: only an explicit free calendar whose active manager can read.
         manager = db.get(User, screen.owner_id) if screen.owner_id else None
         if (calendar and calendar.source == "free" and manager
-                and calendars.access(db, manager, calendar)):
+                and manager.active and calendars.access(db, manager, calendar)):
+            diagnostics["configured"] = True
             can_title = bool(not public and viewer and screen.data_level == "title"
                              and calendars.access(db, viewer, calendar))
             # recurrence.occurrences handles exceptions and exact day overlap.
             rows = db.scalars(select(CalendarEvent).where(
-                CalendarEvent.calendar_id == calendar.id).order_by(CalendarEvent.id).limit(1000)).all()
-            for row in rows:
+                CalendarEvent.calendar_id == calendar.id).order_by(CalendarEvent.id).limit(1001)).all()
+            if len(rows) > 1000:
+                diagnostics["complete"] = False
+            for row in rows[:1000]:
                 if not calendars.event_access(db, manager, calendar, row):
                     continue
                 try:
                     occurrences = calendar_recurrence.occurrences(
                         row, begin.astimezone(timezone.utc), end.astimezone(timezone.utc))
                 except (ValueError, TypeError, HTTPException):
-                    # A corrupt legacy event must not break every room display.
+                    # An unreadable event may conceal an active reservation.
+                    diagnostics["complete"] = False
                     continue
                 for event in occurrences:
                     start = _calendar_date(event["start"])
@@ -142,15 +152,16 @@ def events(db, screen: SignageScreen, *, public=True, now=None, viewer=None) -> 
                             start=start, end=finish,
                             title=(event.get("title") or "Belegt") if can_title else "Belegt",
                             source="calendar"))
-                    if len(result) >= 150:
+                    if len(result) >= 2000:
+                        diagnostics["complete"] = False
                         break
-                if len(result) >= 150:
+                if len(result) >= 2000:
                     break
 
     # Overlapping bookings and events are both shown as occupancy; never
     # interpolate people, descriptions or raw iCalendar data into templates.
     result.sort(key=lambda ev: (ev["start"], ev["end"]))
-    return [{**ev, "ongoing": ev["start"] <= now < ev["end"]} for ev in result[:100]]
+    return [{**ev, "ongoing": ev["start"] <= now < ev["end"]} for ev in result]
 
 
 def staff_directory(db, screen: SignageScreen) -> list[dict]:
@@ -290,7 +301,8 @@ def occupancy(day, now):
 def context(db, screen: SignageScreen, public=True, viewer=None) -> dict:
     now = datetime.now(LOCAL_TZ)
     passive = screen.kind in signage_passive.KINDS
-    day = [] if passive else events(db, screen, public=public, now=now, viewer=viewer)
+    diagnostics = {}
+    day = [] if passive else events(db, screen, public=public, now=now, viewer=viewer, diagnostics=diagnostics)
     destinations, special, manual = signage_passive.project(db, screen, now)
     groups = {}
     for point in destinations:
@@ -302,7 +314,8 @@ def context(db, screen: SignageScreen, public=True, viewer=None) -> dict:
     design=signage_designs.resolve(selected_theme.get("design"))
     return dict(screen=screen, theme=selected_theme, design=design, design_key=signage_designs.key(selected_theme.get("design")),
                 widgets=[] if passive else widgets(screen.layout_json, screen.kind),
-                now=now, events=day, busy=busy, next_event=next_event,
+                now=now, events=sorted(day, key=lambda ev: (ev["end"] <= now, ev["start"]))[:100], busy=busy, next_event=next_event,
+                occupancy_known=diagnostics.get("configured", False) and diagnostics.get("complete", False),
                 room=room, staff=staff_directory(db, screen) if screen.kind == "directory" else [],
                 waypoints=waypoints(db, screen) if screen.kind == "wayfinder" else [],
                 public=public, passive=passive, kind_label=KINDS[screen.kind],
