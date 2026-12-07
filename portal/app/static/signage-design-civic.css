@@ -43,3 +43,6 @@ body.sd-design-civic {--sg-bg:#f3f5f8!important;--sg-fg:#142b42!important;--sg-a
   .sd-civic-brand {gap:8px}
   .sd-design-civic .sd-classic-table {font-size:clamp(.8rem,2.4vw,1.25rem)}
 }
+
+.sd-design-civic .sd-passive .sd-target {background:#fff;border:1px solid #aebdcb;border-radius:4px}
+.sd-design-civic .sd-target .sd-target-room {background:#142b42!important;color:#fff!important;border-radius:3px!important}
