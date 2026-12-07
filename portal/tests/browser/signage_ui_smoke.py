@@ -176,6 +176,37 @@ def exercise():
         expect(device.get_by_text("Empfangsmonitor Probelauf")).to_be_visible()
         expect(device.locator("[data-fleet-health]")).to_contain_text("Online")
         assert device_token not in page.content()
+        # A stable projection must not reload the kiosk and interrupt a search.
+        search_page = browser.new_page()
+        state = {"name": "Müller Bürgerbüro", "requests": 0}
+        def serve_projection(route):
+            state["requests"] += 1
+            route.fulfill(status=200, headers={"X-TAKT-Signage": "display", "Content-Type": "text/html; charset=utf-8"},
+                body='<html lang="de"><head><title>Test</title></head>'
+                     '<body data-sg-auto-refresh="60"><main class="sd-stage"><section>'
+                     '<label>Suche<input type="search" data-sg-search></label>'
+                     f'<article data-sg-entry>{state["name"]}</article>'
+                     '<article data-sg-entry>Finanzen</article></section></main>'
+                     '<section data-sg-stale hidden>Offline</section>'
+                     '<script src="/static/signage-display.js" defer></script></body></html>')
+        search_page.route("**/signage-client-test", serve_projection)
+        search_page.goto(BASE + "/signage-client-test")
+        field = search_page.locator("[data-sg-search]")
+        field.fill("buergerbuero mueller")
+        expect(search_page.locator("[data-sg-entry]").first).to_be_visible()
+        expect(search_page.locator("[data-sg-entry]").last).to_be_hidden()
+        with search_page.expect_response("**/signage-client-test"):
+            search_page.evaluate("window.dispatchEvent(new Event('online'))")
+        # Allow the fetch body and DOM comparison to complete.
+        search_page.wait_for_timeout(300)
+        assert state["requests"] == 2, state
+        expect(field).to_have_value("buergerbuero mueller")
+        field.press("Escape")
+        expect(field).to_have_value("")
+        state["name"] = "Neues Bürgerbüro"
+        search_page.evaluate("window.dispatchEvent(new Event('online'))")
+        expect(search_page.get_by_text("Neues Bürgerbüro", exact=True)).to_be_visible()
+        search_page.close()
         browser.close()
 
 

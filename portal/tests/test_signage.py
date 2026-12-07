@@ -196,7 +196,8 @@ def test_calendar_event_occupancy_requires_explicit_room_binding_and_does_not_le
     url = f"/signage/view/{sid}"
     assert "GEHEIMER PERSONALTERMIN" not in client().get(url).text
     # No accidental calendar publication merely because the screen exists.
-    assert "Heute sind keine bestätigten Buchungen eingetragen" in client().get(url).text
+    assert "Keine verlässlichen Belegungsdaten verfügbar" in client().get(url).text
+    assert "GEHEIMER PERSONALTERMIN" not in client().get(url).text
     csrf = csrf_of(c.get("/signage").text)
     r = c.post(f"/signage/room/{room_id}/calendar",
                data={"csrf": csrf, "calendar_id": str(calendar_id)})
@@ -490,6 +491,52 @@ def test_classic_directory_public_projection_and_table():
     assert "Ordnungsverwaltung" in response.text and "Teststandort Klassiker" in response.text
     assert "Klassiker Vertraulich" not in response.text
 
+
+def test_continuous_occupancy_includes_overlapping_and_adjacent_bookings():
+    now = utcnow()
+    def event(start, end):
+        return {"start": now + timedelta(minutes=start), "end": now + timedelta(minutes=end)}
+    busy, later = signage.occupancy([event(50, 60), event(-5, 10), event(5, 25), event(25, 40)], now)
+    assert busy["end"] == now + timedelta(minutes=40)
+    assert later["start"] == now + timedelta(minutes=50)
+    assert signage.occupancy([event(-20, -1), event(5, 10)], now)[0] is None
+
+
+def test_unbound_room_status_is_unknown_not_free():
+    c = _admin()
+    sid = _screen(c, "Ohne Belegungsquelle", kind="room", visibility="public")
+    result = client().get(f"/signage/view/{sid}")
+    assert result.status_code == 200
+    assert "sd-unknown" in result.text
+    assert "Belegungsdaten sind nicht vollständig verfügbar" in result.text
+    assert 'class="sd-tile sd-availability sd-free"' not in result.text
+
+
+def test_org_scope_precedes_directory_and_wayfinding_limits():
+    from app.db import Organization
+    with SessionLocal() as db:
+        org = Organization(name="Zielorganisation Limit")
+        db.add(org); db.flush()
+        other = SignageBuilding(name="AAA Fremdgebäude")
+        own = SignageBuilding(name="ZZZ Zielgebäude", org_id=org.id)
+        db.add_all([other, own]); db.flush()
+        a = SignageFloor(building_id=other.id, name="EG", level=0)
+        b = SignageFloor(building_id=own.id, name="EG", level=0)
+        db.add_all([a, b]); db.flush()
+        person = User(name="AAA Fremdpersonal", email="sg-limit-other@example.org", password_hash="unused")
+        target = User(name="ZZZ Zielperson", email="sg-limit-target@example.org", password_hash="unused")
+        db.add_all([person, target]); db.flush()
+        rooms = [SignageRoom(floor_id=a.id, number=f"{i:03d}") for i in range(205)]
+        own_room = SignageRoom(floor_id=b.id, number="Z1")
+        db.add_all(rooms + [own_room]); db.flush()
+        db.add_all([SignageOffice(user_id=person.id, room_id=r.id, public=True) for r in rooms])
+        db.add(SignageOffice(user_id=target.id, room_id=own_room.id, public=True))
+        screen = SignageScreen(name="Nur Zielorganisation", kind="directory", org_id=org.id)
+        db.add(screen); db.flush()
+        assert [p["name"] for p in signage.staff_directory(db, screen)] == ["ZZZ Zielperson"]
+        assert [p["number"] for p in signage.waypoints(db, screen)] == ["Z1"]
+        # Keep the large fixture out of unrelated display tests.
+        db.rollback()
 
 def test_civic_monitor_design_and_inventory_keep_publication_separate():
     c = _admin()

@@ -64,11 +64,11 @@
       <div class="sd-widgets">
       {% for widget in widgets %}
         {% if widget == 'clock' %}
-        <section class="sd-tile sd-clock" aria-label="Datum und Uhrzeit"><i class="fa-regular fa-clock" aria-hidden="true"></i><div><strong data-sg-time>{{ now.strftime('%H:%M') }}</strong><span>Stand {{ now.strftime('%d.%m.%Y') }}</span></div></section>
+        <section class="sd-tile sd-clock" aria-label="Datum und Uhrzeit"><i class="fa-regular fa-clock" aria-hidden="true"></i><div><strong data-sg-time>{{ now.strftime('%H:%M') }}</strong><span>Stand <span data-sg-date>{{ now.strftime('%d.%m.%Y') }}</span></span></div></section>
         {% elif widget == 'status' %}
-        <section class="sd-tile sd-availability {{ 'sd-occupied' if busy else 'sd-free' }}" aria-label="Raumstatus">
-          <div><span class="sd-overline">AKTUELLER RAUMSTATUS</span><strong><i class="fa-solid {{ 'fa-circle' if busy else 'fa-circle-check' }}" aria-hidden="true"></i> {{ 'Belegt' if busy else 'Frei' }}</strong></div>
-          <p>{% if busy %}Voraussichtlich frei ab {{ busy.end.strftime('%H:%M') }} Uhr{% elif next_event %}Frei bis {{ next_event.start.strftime('%H:%M') }} Uhr{% else %}Heute keine weiteren Buchungen{% endif %}</p>
+        <section class="sd-tile sd-availability {{ 'sd-occupied' if busy else 'sd-free' if occupancy_known else 'sd-unknown' }}" aria-label="Raumstatus">
+          <div><span class="sd-overline">AKTUELLER RAUMSTATUS</span><strong><i class="fa-solid {{ 'fa-circle' if busy else 'fa-circle-check' if occupancy_known else 'fa-circle-question' }}" aria-hidden="true"></i> {{ 'Belegt' if busy else 'Frei' if occupancy_known else 'Unbekannt' }}</strong></div>
+          <p>{% if not occupancy_known %}Belegungsdaten sind nicht vollständig verfügbar.{% elif busy %}Voraussichtlich frei ab {{ busy.end.strftime('%H:%M') }} Uhr{% if busy.end.date() != now.date() %} am {{ busy.end.strftime('%d.%m.') }}{% endif %}{% elif next_event %}Frei bis {{ next_event.start.strftime('%H:%M') }} Uhr{% else %}Heute keine weiteren Buchungen{% endif %}</p>
         </section>
         {% elif widget == 'agenda' %}
         <section class="sd-tile sd-agenda" aria-label="Termine"><h2><i class="fa-regular fa-calendar" aria-hidden="true"></i> Raumtermine</h2>
@@ -81,7 +81,7 @@
             </div>
             {% endfor %}
           </div>
-          {% else %}<div class="sd-empty"><i class="fa-solid fa-calendar-check"></i><p>Heute sind keine bestätigten Buchungen eingetragen.</p></div>{% endif %}
+          {% else %}<div class="sd-empty"><i class="fa-solid fa-calendar-check"></i><p>{{ 'Heute sind keine bestätigten Buchungen eingetragen.' if occupancy_known else 'Keine verlässlichen Belegungsdaten verfügbar.' }}</p></div>{% endif %}
         </section>
         {% elif widget == 'directory' %}
         <section class="sd-tile sd-directory" aria-label="Öffentlich freigegebene Mitarbeiter"><h2><i class="fa-solid fa-users" aria-hidden="true"></i> Personen und Büros</h2>
@@ -123,7 +123,7 @@
       {% endif %}
       {% endif %}
     </section>
-    <footer class="sd-footer"><span>{{ ui.product }} · Digitale Informationen</span><span>Anzeige wird automatisch aktualisiert</span></footer>
+    <footer class="sd-footer"><span>{{ ui.product }} · Digitale Informationen</span><span>{{ 'Anzeige wird automatisch aktualisiert' if refresh else 'Vorschau · keine automatische Aktualisierung' }}</span></footer>
   </main>
   <section class="sd-stale-overlay" data-sg-stale hidden role="alert" aria-live="assertive">
     <div class="sd-stale-message">
