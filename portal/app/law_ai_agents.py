@@ -57,6 +57,8 @@ def extract_context(source: str, stage: str, *,
         raise ValueError("Der Text ist für die KI-Analyse zu groß (max. 120.000 Zeichen).")
     if not 2_000 <= context_limit <= MAX_CONTEXT_CHARS:
         raise ValueError("Ungültige Kontextgrenze für die Ortsrecht-KI.")
+    if stage not in {task for task, _ in STAGES}:
+        raise ValueError("Unbekannte KI-Prüfstufe")
     if len(source) <= context_limit:
         return source, False
     if stage == "law_structure":
@@ -208,13 +210,22 @@ def _verified_quote(quote: object, source: str) -> str | None:
     return quote
 
 
-def validate(stage: str, answer: str, source: str, *, with_hints: bool = False, allow_header: bool = True) -> dict:
+def validate(stage: str, answer: str, source: str, *, with_hints: bool = False,
+             allow_header: bool = True, submitted_context: str | None = None) -> dict:
     """Reject invented quotes/fields. Never return raw model output to templates."""
     result = _json_object(answer, stage)
     warnings = _warnings(result.get("warnings"))
     discarded = 0
     out = []
+    toc_spans = law_ai_toc.toc_ranges(source) if stage in ("law_structure", "law_metadata") else []
+    # Model evidence must exist in the source AND in the actual transmitted excerpt.
+    # This prevents guessed quotations from omitted passages counting as verified.
+    def verified(value):
+        quote = _verified_quote(value, source)
+        return quote if quote and (submitted_context is None or quote in submitted_context) else None
+
     if stage == "law_structure":
+        source_lines = {line.strip() for line in source.splitlines()}
         candidates = result.get("headings")
         if not isinstance(candidates, list) or len(candidates) > 90:
             raise InvalidAgentJSON("KI-Gliederung hat ein ungültiges Schema.")
@@ -222,16 +233,16 @@ def validate(stage: str, answer: str, source: str, *, with_hints: bool = False, 
             if not isinstance(item, dict):
                 discarded += 1
                 continue
-            quote = _verified_quote(item.get("quote"), source)
+            quote = verified(item.get("quote"))
             level = item.get("level")
             if (not quote or type(level) is not int or level not in range(1, 6)
-                    or quote.strip() not in [line.strip() for line in source.splitlines()]):
+                    or quote.strip() not in source_lines):
                 discarded += 1
                 continue
             # Reject bare navigation entries from OCR contents tables.
             quote_offsets = law_ai_toc.source_line_offsets(source, quote)
             if quote_offsets and all(law_ai_toc.in_toc(
-                    p, p + len(quote), law_ai_toc.toc_ranges(source))
+                    p, p + len(quote), toc_spans)
                     for p in quote_offsets):
                 discarded += 1
                 continue
@@ -256,15 +267,14 @@ def validate(stage: str, answer: str, source: str, *, with_hints: bool = False, 
                 discarded += 1
                 continue
             field, value = item.get("field"), item.get("value")
-            evidence = _verified_quote(item.get("evidence"), source)
+            evidence = verified(item.get("evidence"))
             if evidence:
                 positions = law_ai_toc.source_line_offsets(source, evidence)
-                toc_spans = law_ai_toc.toc_ranges(source)
                 if positions and all(law_ai_toc.in_toc(
                         p, p + len(evidence), toc_spans) for p in positions):
                     discarded += 1
                     continue
-            if field not in FIELDS or not isinstance(value, str) or not evidence:
+            if not isinstance(field, str) or field not in FIELDS or not isinstance(value, str) or not evidence:
                 discarded += 1
                 continue
             value = value.strip()
@@ -305,7 +315,7 @@ def validate(stage: str, answer: str, source: str, *, with_hints: bool = False, 
                 field, value, evidence = hint["field"], hint["value"], hint["evidence"]
                 if field in already or field not in FIELDS or len(value) > FIELDS[field]:
                     continue
-                if evidence not in source:
+                if evidence not in source or (submitted_context is not None and evidence not in submitted_context):
                     continue
                 out.append({"field": field, "value": value,
                             "evidence": evidence, "origin": "rule_based"})
@@ -319,11 +329,11 @@ def validate(stage: str, answer: str, source: str, *, with_hints: bool = False, 
             if not isinstance(item, dict):
                 discarded += 1
                 continue
-            quote = _verified_quote(item.get("quote"), source)
+            quote = verified(item.get("quote"))
             level = item.get("severity")
             reason = item.get("reason")
             suggestion = item.get("suggestion", "")
-            if not quote or level not in SEVERITIES or not isinstance(reason, str):
+            if not quote or not isinstance(level, str) or level not in SEVERITIES or not isinstance(reason, str) or not reason.strip():
                 discarded += 1
                 continue
             if not isinstance(suggestion, str):
@@ -333,6 +343,15 @@ def validate(stage: str, answer: str, source: str, *, with_hints: bool = False, 
         key = "findings"
     else:
         raise ValueError("Unbekannte KI-Prüfstufe.")
+    # Repeated model entries should not inflate proposal counts.
+    unique = []
+    seen = set()
+    for item in out:
+        fingerprint = json.dumps(item, sort_keys=True, ensure_ascii=False)
+        if fingerprint not in seen:
+            unique.append(item)
+            seen.add(fingerprint)
+    out = unique
     if discarded:
         warnings.append(f"{discarded} KI-Vorschlag/Vorschläge ohne verifizierbare Fundstelle oder gültiges Feld verworfen.")
     if stage == "law_verify":
