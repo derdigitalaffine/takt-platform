@@ -21,7 +21,7 @@ def _flatten(img: Image.Image) -> Image.Image:
 
 
 def _jpeg(img: Image.Image, side: int) -> bytes:
-    img = img.copy()
+    # Aufrufer übergeben ein eigenes, nicht mehr anderweitig benötigtes Bild.
     img.thumbnail((side, side), Image.LANCZOS)
     out = io.BytesIO()
     # ohne exif=…: es werden keine Metadaten (Kamera, Zeitpunkt, GPS) übernommen
@@ -43,10 +43,9 @@ def process(content: bytes) -> tuple[bytes, bytes, tuple[int, int]]:
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
         raise ValueError("Die Datei ist kein lesbares Bild.") from exc
     full = _jpeg(img, MAX_SIDE)
+    size = img.size
     thumb = _jpeg(img, THUMB_SIDE)
-    w, h = img.size
-    scale = min(1.0, MAX_SIDE / max(w, h))
-    return full, thumb, (round(w * scale), round(h * scale))
+    return full, thumb, size
 
 
 def thumbnail(content: bytes) -> bytes:
