@@ -131,7 +131,7 @@
     waiting: "Warteschlange",
     preparing: "Quellen- und Berechtigungsprüfung",
   };
-  const statusUrl = "/laws-assistant/" + id + "/agents/status";
+  const statusUrl = "/laws-assistant/" + id + "/agents/status?job_id=" + jobId;
   const eventsUrl = "/laws-assistant/" + id + "/agents/" + jobId + "/events";
   let source = null;
   let pollTimer = null;
