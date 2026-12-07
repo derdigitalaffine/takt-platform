@@ -10,22 +10,29 @@
   <div class="sg-screens-toolbar"><span><strong>{{ screens|length }}</strong> Anzeigen eingerichtet</span>
     <label for="sg-screen-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
     <input id="sg-screen-search" class="form-control" type="search" placeholder="Anzeigen durchsuchen" data-sg-screen-search></label>
+    <label class="sg-filter-label">Zugriff<select class="form-select form-select-sm" data-sg-screen-visibility><option value="">Alle</option><option value="private">Intern</option><option value="public">Öffentlich</option><option value="link">Sicherer Link</option></select></label>
+    <label class="sg-filter-label">Status<select class="form-select form-select-sm" data-sg-screen-enabled><option value="">Alle</option><option value="1">Aktiv</option><option value="0">Deaktiviert</option></select></label>
+    <label class="sg-filter-label">Typ<select class="form-select form-select-sm" data-sg-screen-kind><option value="">Alle</option>{% for key,label in kinds.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></label>
+    <a class="btn btn-primary" href="#sg-new"><i class="fa-solid fa-plus me-1"></i>Neue Anzeige</a>
   </div>
+  <p class="sg-muted" data-sg-screen-count role="status" aria-live="polite"></p>
     <div class="sg-heading-row"><div><h2>Deine Anzeigen</h2><p>Wähle einen Bildschirm, um sein Design und seine Inhalte zu bearbeiten.</p></div></div>
   {% if screens %}
   <div class="sg-screen-grid">
   {% for screen in screens %}
-    <div class="sg-screen-item" data-sg-screen-item>
+    {% set look = appearance[screen.id] %}{% set design_key = look.get("design","modern") %}
+    <div class="sg-screen-item" data-sg-screen-item data-sg-visibility="{{ screen.visibility }}" data-sg-enabled="{{ 1 if screen.enabled else 0 }}" data-sg-kind="{{ screen.kind }}">
     <a class="sg-screen-card" href="/signage/{{ screen.id }}/edit">
-      <div class="sg-screen-preview" style="--sg-bg:{{ (screen.theme_json|default('')) and '#17283d' or '#17283d' }}">
+      <div class="sg-screen-preview sg-thumb-{{ design_key }}" style="--sg-bg:{{ look.background }};--sg-fg:{{ look.foreground }};--sg-accent:{{ look.accent }}">
         <div class="sg-screen-preview-top"><i class="fa-solid {{ {'agenda':'fa-calendar-days','room':'fa-door-open','directory':'fa-address-book','info':'fa-bullhorn'}.get(screen.kind, 'fa-signs-post') }}"></i><span>TAKT Signage</span></div>
-        <strong>{{ screen.name }}</strong><small>{{ kinds[screen.kind] }}</small>
+        <strong>{{ screen.name }}</strong><small>{{ kinds[screen.kind] }} · {{ designs[design_key].label }}</small>
       </div>
-      <div class="sg-screen-card-foot"><div><strong>{{ screen.name }}</strong><span>{{ kinds[screen.kind] }}</span></div>
+      <div class="sg-screen-card-foot"><div><strong>{{ screen.name }}</strong><span>{{ kinds[screen.kind] }} · {{ "Aktiv" if screen.enabled else "Deaktiviert" }}</span></div>
         <span class="sg-pill {{ 'sg-pill-success' if screen.visibility == 'public' else 'sg-pill-neutral' }}">{{ {'private':'Intern','public':'Öffentlich','link':'Sicherer Link'}[screen.visibility] }}</span></div>
     </a>
     <div class="sg-screen-controls">
       <a href="/signage/{{ screen.id }}/edit" class="btn btn-sm btn-outline-primary">Bearbeiten</a>
+      {% if screen.enabled %}<a href="/signage/{{ screen.id }}/preview" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary">Vorschau</a>{% endif %}
       <a href="/signage/{{ screen.id }}/delete" class="btn btn-sm btn-outline-danger">Löschen</a>
     </div></div>
   {% endfor %}

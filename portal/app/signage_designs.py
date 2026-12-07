@@ -13,6 +13,7 @@ class Design:
 
 DESIGNS = {
     "modern": Design("TAKT – modern", "Bisherige Anzeige mit Kacheln und individuell einstellbaren Farben.", "sd-design-modern"),
+    "civic": Design("TAKT – Behördenmonitor", "Kontrastreiche, sachliche Informationsanzeige mit klaren Raumkennzeichen, großen Richtungspfeilen und ruhiger dunkelblauer Kopfleiste.", "sd-design-civic", "/static/signage-design-civic.css", False, "_signage_civic_header.html", "_signage_classic_directory.html"),
     "vg_classic": Design("VG-Wegweiser – klassisch", "Heller Verwaltungswegweiser mit blau-grünen Wellen, Serifentitel, Tabellenzeilen und roten Richtungspfeilen.", "sd-design-vg-classic", "/static/signage-design-vg-classic.css", False, "_signage_classic_header.html", "_signage_classic_directory.html"),
 }
 

@@ -121,7 +121,14 @@ def signage_home(request: Request, user: User = Depends(manage_user),
 def signage_screens(request: Request, user: User = Depends(manage_user),
                     db: Session = Depends(get_db)):
     _enabled()
-    return render(request, "signage_screens.html", user, **_signage_context(db, user))
+    screens = list(db.scalars(select(SignageScreen).order_by(SignageScreen.name, SignageScreen.id)))
+    appearance = {screen.id: signage.theme(screen.theme_json) for screen in screens}
+    return render(request, "signage_screens.html", user, screens=screens, appearance=appearance,
+                  designs=signage_designs.DESIGNS, kinds=signage.KINDS, passive_kinds=signage_passive.KINDS,
+                  buildings=list(db.scalars(select(SignageBuilding).order_by(SignageBuilding.name))),
+                  floors=list(db.scalars(select(SignageFloor).order_by(SignageFloor.level))),
+                  route_nodes=list(db.scalars(select(SignageWayNode).order_by(SignageWayNode.id))),
+                  facings=signage_passive.FACINGS)
 
 
 @app.get("/signage/wayfinding")
