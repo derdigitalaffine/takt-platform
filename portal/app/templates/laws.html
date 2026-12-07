@@ -10,10 +10,19 @@
   <ul class="dropdown-menu dropdown-menu-end">
     <li><a class="dropdown-item" href="/laws/export{{ ('?level=' ~ selected.id) if selected }}"><i class="fa-solid fa-file-export fa-fw me-2"></i>{{ ('„' ~ selected.name ~ '“') if selected else 'Alle Texte' }} exportieren</a></li>
     <li><button class="dropdown-item" type="button" data-bs-toggle="modal" data-bs-target="#law-import"><i class="fa-solid fa-file-import fa-fw me-2"></i>Importieren …</button></li></ul></div>
-<a class="btn btn-outline-primary" href="/laws/upload{{ ('?level=' ~ selected.id) if selected }}"><i class="fa-solid fa-file-arrow-up me-1"></i>Dateien hochladen</a>
-<a class="btn btn-primary" href="/laws-assistant?bereich=import"><i class="fa-solid fa-wand-magic-sparkles me-1"></i>Mit KI erstellen</a>
-<a class="btn btn-outline-primary" href="/laws/new{{ ('?level=' ~ selected.id) if selected }}"><i class="fa-solid fa-plus me-1"></i>Neuer Rechtstext</a>
 {% endcall %}
+
+<section class="card mb-3" aria-labelledby="law-create-heading">
+  <div class="card-body">
+    <h2 class="h6 mb-1" id="law-create-heading">Rechtstexte bearbeiten und erfassen</h2>
+    <p class="small text-secondary mb-3">Wähle den passenden Einstieg. Neue Fassungen können vor der Veröffentlichung redaktionell geprüft werden.</p>
+    <div class="row g-2">
+      <div class="col-12 col-md-4"><a class="btn btn-primary w-100 text-start" href="/laws-assistant?bereich=import"><i class="fa-solid fa-wand-magic-sparkles me-2" aria-hidden="true"></i>Ortsrecht-Assistent</a><p class="small text-secondary mt-1 mb-0">Original importieren, OCR und drei KI-Agenten nutzen.</p></div>
+      <div class="col-12 col-md-4"><a class="btn btn-outline-primary w-100 text-start" href="/laws/upload{{ ('?level=' ~ selected.id) if selected }}"><i class="fa-solid fa-file-arrow-up me-2" aria-hidden="true"></i>Dateien hochladen</a><p class="small text-secondary mt-1 mb-0">Mehrere vorhandene Rechtstexte erfassen.</p></div>
+      <div class="col-12 col-md-4"><a class="btn btn-outline-primary w-100 text-start" href="/laws/new{{ ('?level=' ~ selected.id) if selected }}"><i class="fa-solid fa-plus me-2" aria-hidden="true"></i>Neuer Rechtstext</a><p class="small text-secondary mt-1 mb-0">Manuell einen Entwurf erstellen.</p></div>
+    </div>
+  </div>
+</section>
 
 <div class="row g-3 mb-4">
   <div class="col-6 col-xl-3">{{ m.stat('fa-scale-balanced', items | length, 'Rechtstexte' ~ (' in ' ~ selected.name if selected else '')) }}</div>
@@ -26,14 +35,14 @@
   <div class="card-header d-flex flex-wrap align-items-center gap-2">
     <form method="get" class="d-flex gap-2 align-items-center">
       <label class="small text-secondary" for="lvl">Ebene</label>
-      <select class="form-select form-select-sm" id="lvl" name="level" onchange="this.form.submit()" style="min-width: 16rem">
+      <select class="form-select form-select-sm" id="lvl" name="level" onchange="this.form.submit()">
         <option value="">alle</option>
         {% for lv, depth in level_options %}<option value="{{ lv.id }}" {% if selected and selected.id == lv.id %}selected{% endif %}>{{ '  ' * depth }}{{ lv.name }} ({{ counts.get(lv.id, 0) }})</option>{% endfor %}
       </select>
     </form>
   </div>
   <div class="card-body">
-    <table class="table table-hover align-middle js-table w-100" data-order='[[0,"asc"]]' data-page-length="25">
+    <div class="table-responsive"><table class="table table-hover align-middle js-table w-100" data-order='[[0,"asc"]]' data-page-length="25">
       <thead><tr><th>Titel</th><th>Ebene</th><th>Art</th><th>§§ / Art.</th><th>Stand</th><th>Status</th><th>Geändert</th><th class="no-sort text-end">Aktionen</th></tr></thead>
       <tbody>
       {% for law in items %}
@@ -57,7 +66,7 @@
       </tr>
       {% endfor %}
       </tbody>
-    </table>
+    </table></div>
   </div>
 </div>
 <div class="modal fade" id="law-import" tabindex="-1" aria-labelledby="li-title" aria-hidden="true"><div class="modal-dialog"><form class="modal-content" method="post" action="/laws/import" enctype="multipart/form-data">
