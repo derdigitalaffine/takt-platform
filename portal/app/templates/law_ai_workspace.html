@@ -315,6 +315,25 @@
                   </form>
                 {% endif %}
               {% endif %}
+              {% if analysis_history %}
+                <section class="border rounded-3 p-3 mb-3" aria-labelledby="law-history-title">
+                  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <h4 class="h6 mb-0" id="law-history-title">Prüfhistorie</h4>
+                    <a href="/laws-assistant/{{ selected.id }}?bereich=ki" class="btn btn-sm btn-outline-secondary">Neuester Auftrag</a>
+                  </div>
+                  <p class="small text-secondary mt-2 mb-2">Die letzten {{ analysis_history|length }} Prüfaufträge dieses Entwurfs. Ältere Befunde bleiben erhalten; bei geändertem Quelltext werden sie nicht zur Übernahme angeboten.</p>
+                  <div class="list-group">
+                    {% set history_labels = {'s': 'Gliederung', 'm': 'Stammdaten', 'v': 'Gegenprüfung'} %}
+                    {% set status_labels = {'queued': 'Warteschlange', 'running': 'Läuft', 'done': 'Abgeschlossen', 'failed': 'Fehlgeschlagen', 'cancelled': 'Abgebrochen'} %}
+                    {% for previous in analysis_history %}
+                      <a href="/laws-assistant/{{ selected.id }}?bereich=ki&amp;analysis_id={{ previous.id }}" class="list-group-item list-group-item-action d-flex flex-wrap align-items-center justify-content-between gap-2 {{ 'active' if analysis and previous.id == analysis.id else '' }}" {% if analysis and previous.id == analysis.id %}aria-current="true"{% endif %}>
+                        <span><strong>#{{ previous.id }} · {{ history_labels.get(previous.mode.split(':')[-1], 'Alle drei Agenten') }}</strong><br><small>{{ 'Volltext' if previous.mode.startswith('advanced') else 'Schnellcheck' }} · {{ previous.created_at|local }}</small></span>
+                        <span class="badge text-bg-{{ 'success' if previous.status == 'done' else 'warning' if previous.status == 'failed' else 'secondary' }}">{{ status_labels.get(previous.status, previous.status) }}</span>
+                      </a>
+                    {% endfor %}
+                  </div>
+                </section>
+              {% endif %}
               {% if analysis %}
                 {% if analysis.status in ('queued', 'running') %}
                 <div class="alert alert-info mb-2" data-law-ai-analysis-pending
