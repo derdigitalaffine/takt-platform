@@ -1,0 +1,45 @@
+/* Civic monitor – fixed, high-contrast palette. Data and permissions stay independent. */
+body.sd-design-civic {--sg-bg:#f3f5f8!important;--sg-fg:#142b42!important;--sg-accent:#075e74!important;color-scheme:light;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+.sd-design-civic .sd-stage {background:#f3f5f8;padding:clamp(14px,2.2vw,40px);gap:clamp(12px,1.8vh,26px)}
+.sd-design-civic .sd-header,.sd-design-civic .sd-title-row {display:none}
+.sd-civic-header {display:flex;align-items:center;justify-content:space-between;gap:16px;background:#142b42;color:#fff;padding:clamp(12px,1.6vw,28px);border-bottom:5px solid #08788b;border-radius:4px}
+.sd-civic-brand {display:flex;align-items:center;gap:16px;min-width:0;font-size:clamp(.95rem,1.8vw,2rem);font-weight:700;overflow-wrap:anywhere}
+.sd-civic-brand img {max-height:clamp(34px,7vh,84px);max-width:22vw;object-fit:contain;background:#fff;border-radius:3px;padding:4px}
+.sd-civic-time {display:grid;text-align:right;white-space:nowrap;gap:3px}
+.sd-civic-time strong {font-size:clamp(1.4rem,3vw,3.8rem);line-height:1;font-variant-numeric:tabular-nums}
+.sd-civic-time span {font-size:clamp(.75rem,1.15vw,1.3rem)}
+.sd-civic-title {min-width:0}
+.sd-civic-title>span {font-size:clamp(.78rem,1vw,1.15rem);text-transform:uppercase;letter-spacing:.11em;font-weight:800;color:#075e74}
+.sd-civic-title h1 {font-size:clamp(1.8rem,min(4.5vw,7vh),5.5rem);line-height:1.04;margin:.13em 0;letter-spacing:-.03em;overflow-wrap:anywhere}
+.sd-civic-title p {font-size:clamp(.95rem,1.7vw,1.8rem);margin:.3em 0 0;overflow-wrap:anywhere}
+.sd-design-civic .sd-tile {background:#fff;border:1px solid #aebdcb;border-radius:4px;padding:clamp(12px,1.6vw,30px)}
+.sd-design-civic .sd-targets {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.sd-design-civic .sd-target {background:#fff;border:1px solid #aebdcb;border-radius:4px}
+.sd-design-civic .sd-target-arrow {color:#075e74}
+.sd-design-civic .sd-target-room {background:#142b42!important;color:#fff!important;border-radius:3px!important}
+.sd-design-civic .sd-floor-bar {background:#142b42;color:#fff;border-radius:4px}
+.sd-design-civic .sd-floor-heading,.sd-design-civic .sd-floor-hint {color:#fff}
+.sd-design-civic .sd-floor-mark {background:#fff;color:#142b42}
+.sd-design-civic .sd-event {background:#edf1f5;border-radius:3px}
+.sd-design-civic .sd-person {background:#edf1f5;border-radius:3px}
+.sd-design-civic .sd-free strong,.sd-design-civic .sd-route-accessible,.sd-design-civic .sd-target-accessible {color:#12613c}
+.sd-design-civic .sd-occupied strong {color:#a12734}
+.sd-design-civic .sd-special {border:3px solid #a12734;background:#fff4f4;color:#142b42;border-radius:4px}
+.sd-design-civic .sd-special h2 {color:#a12734}
+.sd-design-civic .sd-search {background:#fff;border-color:#51697e;border-radius:4px}
+.sd-design-civic .sd-classic-table-wrap {overflow-x:auto;border:1px solid #aebdcb}
+.sd-design-civic .sd-classic-table {width:100%;border-collapse:collapse;table-layout:fixed;font-size:clamp(.95rem,min(1.9vw,3vh),2.3rem)}
+.sd-design-civic .sd-classic-table th,.sd-design-civic .sd-classic-table td {text-align:left;padding:.55em .65em;overflow-wrap:anywhere;border-bottom:1px solid #aebdcb}
+.sd-design-civic .sd-classic-table th {background:#142b42;color:#fff}
+.sd-design-civic .sd-classic-table th:first-child {width:19%}
+.sd-design-civic .sd-classic-table th:last-child {width:32%}
+.sd-design-civic .sd-classic-table td span {display:block;font-size:.8em;margin-top:.18em}
+.sd-design-civic .sd-classic-table tr:nth-child(even) {background:#edf1f5}
+.sd-design-civic .sd-classic-room {font-weight:800;font-variant-numeric:tabular-nums}
+.sd-design-civic .sd-footer {color:#43586b;border-color:#aebdcb}
+.sd-design-civic [hidden] {display:none!important}
+@media (orientation:portrait),(max-width:800px) {
+  .sd-design-civic .sd-targets {grid-template-columns:1fr}
+  .sd-civic-brand {gap:8px}
+  .sd-design-civic .sd-classic-table {font-size:clamp(.8rem,2.4vw,1.25rem)}
+}

@@ -16,12 +16,20 @@
   const previewStatus = document.getElementById('sg-live-status');
   let refreshTimer = null;
   let controller = null;
+  let revision = 0;
+  let dirty = false;
+  let submitting = false;
+  const saveState = document.getElementById('sg-save-state');
+  function markDirty() { dirty = true; if (saveState) saveState.textContent = 'Ungespeicherte Änderungen'; }
+  window.addEventListener('beforeunload', event => { if (dirty && !submitting) { event.preventDefault(); event.returnValue = ''; } });
+  form.addEventListener('submit', () => { submitting = true; });
   const previewEndpoint = form.action.replace(/save$/, 'preview-live');
   function queueLivePreview() {
     if (!frame || !previewStatus) return;
     clearTimeout(refreshTimer);
+    if (controller) controller.abort();
+    const requestRevision = ++revision;
     refreshTimer = setTimeout(async () => {
-      if (controller) controller.abort();
       controller = new AbortController();
       previewStatus.textContent = 'Vorschau wird aktualisiert …';
       try {
@@ -30,19 +38,20 @@
           headers: { 'Accept': 'text/html' },
           credentials: 'same-origin', signal: controller.signal,
         });
-        if (!response.ok) throw new Error('HTTP ' + response.status);
+        if (!response.ok || response.headers.get('X-TAKT-Signage') !== 'display') throw new Error('Invalid preview response');
         const html = await response.text();
+        if (requestRevision !== revision) return;
         frame.srcdoc = html;
         previewStatus.textContent = 'Aktuelle Vorschau, noch nicht gespeichert';
       } catch (err) {
-        if (err.name !== 'AbortError') {
+        if (err.name !== 'AbortError' && requestRevision === revision) {
           previewStatus.textContent = 'Vorschau momentan nicht erreichbar. Gespeichertes Design bleibt verfügbar.';
         }
       }
     }, 650);
   }
-  form.addEventListener('input', queueLivePreview);
-  form.addEventListener('change', queueLivePreview);
+  form.addEventListener('input', () => { markDirty(); queueLivePreview(); });
+  form.addEventListener('change', () => { markDirty(); queueLivePreview(); });
   const list = document.getElementById('sg-widget-list');
   if (list) {
     const hidden = document.getElementById('sg-layout-json');
@@ -52,9 +61,10 @@
       const ordered = initial.map(key => [...list.children].find(item => item.dataset.widget === key)).filter(Boolean);
       ordered.forEach(item => list.appendChild(item));
     }
-    function sync() {
+    function sync(mark = true) {
       hidden.value = JSON.stringify([...list.querySelectorAll('.sg-widget-choice')]
         .filter(item => item.querySelector('input').checked).map(item => item.dataset.widget));
+      if (mark) markDirty();
       queueLivePreview();
     }
     list.addEventListener('change', sync);
@@ -95,7 +105,7 @@
       sync();
     });
     form.addEventListener('submit', sync);
-    sync();
+    sync(false);
   }
   const shell = document.getElementById('sg-preview-shell');
   document.querySelectorAll('[data-aspect]').forEach(btn => btn.addEventListener('click', () => {
@@ -117,7 +127,7 @@
   function applyColors() {
     const option=designSelect?.selectedOptions[0];
     const custom=!option||option.dataset.customColors==="1";
-    if(option){document.getElementById("sg-design-description").textContent=option.dataset.description;document.getElementById("sg-custom-colors").hidden=!custom;document.getElementById("sg-fixed-colors").hidden=custom;const swatch=document.getElementById("sg-design-swatch");swatch.classList.toggle("sg-swatch-classic",!custom);swatch.classList.toggle("sg-swatch-modern",custom);}
+    if(option){document.getElementById("sg-design-description").textContent=option.dataset.description;document.getElementById("sg-custom-colors").hidden=!custom;document.getElementById("sg-fixed-colors").hidden=custom;const swatch=document.getElementById("sg-design-swatch");swatch.className = "sg-design-swatch sg-thumb-" + option.value; document.querySelectorAll("[data-sg-design-choice]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.sgDesignChoice === option.value)));}
     if(!custom){contrastMessage.textContent="Feste Farben der Designvorlage aktiv.";return;}
     const selected = Object.fromEntries(colors.map(color => [color.name, color.value]));
     if (frame?.contentDocument?.body) {
@@ -132,6 +142,7 @@
       ? 'Kontrastwarnung: Text und Hintergrund sind schwer lesbar ('+contrast.toFixed(1)+':1).'
       : 'Textkontrast '+contrast.toFixed(1)+':1 – gut lesbar.';
   }
+  document.querySelectorAll("[data-sg-design-choice]").forEach(button => button.addEventListener("click", () => { if (!designSelect || designSelect.value === button.dataset.sgDesignChoice) return; designSelect.value = button.dataset.sgDesignChoice; designSelect.dispatchEvent(new Event("change", { bubbles: true })); }));
   designSelect?.addEventListener("change",applyColors);
   colors.forEach(color => color.addEventListener('input', applyColors));
   frame?.addEventListener('load', applyColors);
