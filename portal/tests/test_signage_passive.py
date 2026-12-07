@@ -267,3 +267,26 @@ def test_public_person_requires_separate_public_room_release(place):
     # Withdrawing room publicity immediately hides the entire destination.
     _post(c, f"/signage/room/{room}/destination", {"listed": "0"})
     assert "Tina Geschützt" not in client().get(f"/signage/view/{sid}").text
+
+
+@pytest.mark.parametrize("design", ["modern", "vg_classic", "civic"])
+def test_room_first_display_omits_placeholder_direction(place, design):
+    import json
+    c = _admin()
+    sid, edit = _setup(c, place, "sign_building")
+    _, _, room, _ = place
+    with SessionLocal() as db:
+        db.get(SignageScreen, sid).theme_json = json.dumps({"design": design})
+        db.commit()
+    assert _post(c, f"/signage/{sid}/destination", {"room_id": room, "arrow": "none"}, edit).status_code == 303
+    page = client().get(f"/signage/view/{sid}")
+    assert page.status_code == 200
+    assert "sd-target-directory sd-target-has-room" in page.text
+    assert "sd-target-room-block" in page.text
+    assert "Raum P1" in page.text and "Bürgerbüro Passiv" in page.text
+    assert "sd-target-route-label" not in page.text
+    assert 'class="sd-target-arrow"' not in page.text
+    assert _post(c, f"/signage/{sid}/destination", {"room_id": room, "arrow": "right"}, edit).status_code == 303
+    directed = client().get(f"/signage/view/{sid}").text
+    assert "sd-target-has-direction sd-target-has-room" in directed
+    assert 'class="sd-target-arrow"' in directed and "Rechts" in directed

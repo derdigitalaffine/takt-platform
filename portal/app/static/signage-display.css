@@ -140,11 +140,7 @@ body {overflow-x:hidden}
 .sd-passive .sd-target-arrow {display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px;min-width:0;text-align:center;color:var(--sg-accent)}
 .sd-passive .sd-target-arrow strong {font-weight:790;font-size:clamp(3rem,min(5.4vw,7vh),6.8rem);line-height:1}
 .sd-passive .sd-target-arrow span {font-size:clamp(.78rem,1.18vw,1.24rem);font-weight:740;letter-spacing:.015em}
-.sd-passive .sd-target-no-route {color:color-mix(in srgb,var(--sg-fg) 66%,transparent)}
-.sd-passive .sd-target-route-label {display:flex;flex-direction:column;gap:6px}
-.sd-passive .sd-target-route-label i {font-size:clamp(1.35rem,2vw,2.2rem)}
 .sd-passive .sd-target-info {display:flex;flex-direction:column;align-items:start;gap:clamp(5px,.6vh,11px);min-width:0;overflow-wrap:anywhere}
-.sd-passive .sd-target-kicker {display:flex;gap:12px;flex-wrap:wrap;align-items:center}
 .sd-passive .sd-target-room {font-size:clamp(.98rem,min(1.45vw,2.3vh),1.65rem);color:var(--sg-accent);font-weight:800;letter-spacing:.02em}
 .sd-passive .sd-target-accessible {font-size:clamp(.72rem,.85vw,.95rem);color:var(--sg-fg);font-weight:680;white-space:nowrap}
 .sd-passive .sd-target-accessible i {margin-right:4px;color:var(--sg-accent)}
@@ -180,4 +176,44 @@ body {overflow-x:hidden}
   .sd-title-row .sd-time-wrap {display:flex;flex-direction:row;align-items:baseline;gap:12px}
   .sd-title-row .sd-time-wrap strong {font-size:clamp(1.4rem,4vw,2.4rem)}
   .sd-passive .sd-title-row .sd-time-wrap {display:none}
+}
+
+
+/* Room-first wayfinding: no placeholder direction or unused column. */
+.sd-target.sd-target-directory, .sd-passive .sd-target.sd-target-directory {
+  display:grid;grid-template-columns:minmax(0,1fr);
+}
+.sd-target.sd-target-directory.sd-target-has-room,
+.sd-passive .sd-target.sd-target-directory.sd-target-has-room {
+  grid-template-columns:minmax(76px,23%) minmax(0,1fr);
+}
+.sd-target.sd-target-has-direction, .sd-passive .sd-target.sd-target-has-direction {
+  display:grid;grid-template-columns:minmax(60px,19%) minmax(0,1fr);
+}
+.sd-target.sd-target-has-direction.sd-target-has-room,
+.sd-passive .sd-target.sd-target-has-direction.sd-target-has-room {
+  grid-template-columns:minmax(56px,17%) minmax(72px,22%) minmax(0,1fr);
+}
+.sd-target-room-block {min-width:0;align-self:stretch;display:grid;align-content:center}
+.sd-target .sd-target-room, .sd-passive .sd-target .sd-target-room {
+  display:block;padding:.45em .35em;text-align:center;line-height:1.15;
+  font-size:clamp(1rem,min(2vw,3.8vh),2.5rem);font-weight:820;
+  letter-spacing:-.02em;overflow-wrap:anywhere;
+  border-radius:6px;color:var(--sg-accent);
+  background:color-mix(in srgb,var(--sg-accent) 12%,transparent);
+  font-variant-numeric:tabular-nums;
+}
+.sd-target .sd-target-info {min-width:0;align-self:center}
+.sd-target .sd-target-name {overflow-wrap:anywhere}
+.sd-target .sd-target-arrow {min-width:0}
+.sd-target-arrow span {overflow-wrap:anywhere}
+@media (max-width:480px) {
+  .sd-target.sd-target-has-direction.sd-target-has-room,
+  .sd-passive .sd-target.sd-target-has-direction.sd-target-has-room {
+    grid-template-columns:minmax(48px,18%) minmax(0,1fr);
+    row-gap:6px;
+  }
+  .sd-target-has-direction.sd-target-has-room .sd-target-arrow {grid-row:1 / span 2}
+  .sd-target-has-direction.sd-target-has-room .sd-target-room-block {grid-column:2;justify-items:start}
+  .sd-target-has-direction.sd-target-has-room .sd-target-info {grid-column:2}
 }

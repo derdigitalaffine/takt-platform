@@ -1,18 +1,17 @@
 {% macro target(point) %}
-<li class="sd-target">
-  <div class="sd-target-arrow{{ ' sd-target-no-route' if not point.arrow else '' }}">
-    {% if point.arrow %}
-      <strong aria-hidden="true">{{ point.arrow[0] }}</strong>
-      <span>{{ point.arrow[1] }}</span>
-    {% else %}
-      <span class="sd-target-route-label"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> Ziel</span>
-    {% endif %}
+<li class="sd-target{{ ' sd-target-has-direction' if point.arrow else ' sd-target-directory' }}{{ ' sd-target-has-room' if point.number else '' }}">
+  {% if point.arrow %}
+  <div class="sd-target-arrow">
+    <strong aria-hidden="true">{{ point.arrow[0] }}</strong>
+    <span>{{ point.arrow[1] }}</span>
   </div>
+  {% endif %}
+  {% if point.number %}
+  <div class="sd-target-room-block">
+    <span class="sd-target-room" aria-label="Raum {{ point.number }}">Raum {{ point.number }}</span>
+  </div>
+  {% endif %}
   <div class="sd-target-info">
-    <div class="sd-target-kicker">
-      {% if point.number %}<span class="sd-target-room">Raum {{ point.number }}</span>{% endif %}
-      {% if point.accessible %}<span class="sd-target-accessible"><i class="fa-solid fa-wheelchair-move" aria-hidden="true"></i> Stufenfrei</span>{% endif %}
-    </div>
     <strong class="sd-target-name">{{ point.label }}</strong>
     {% if point.people %}
     <ul class="sd-target-people" aria-label="Öffentlich freigegebene Ansprechpersonen">
@@ -20,6 +19,7 @@
     </ul>
     {% endif %}
     {% if point.number %}<span class="sd-target-location">{{ point.floor }}{% if point.building %} · {{ point.building }}{% endif %}</span>{% endif %}
+    {% if point.accessible %}<span class="sd-target-accessible"><i class="fa-solid fa-wheelchair-move" aria-hidden="true"></i> Stufenfrei</span>{% endif %}
   </div>
 </li>
 {% endmacro %}
