@@ -41,7 +41,8 @@
             <label for="sg-design-select">Designvorlage</label>
             <select id="sg-design-select" name="design" class="form-select" aria-describedby="sg-design-description">{% for key,item in designs.items() %}<option value="{{ key }}" data-description="{{ item.description }}" data-custom-colors="{{ '1' if item.custom_colors else '0' }}" {% if theme.get('design','modern')==key %}selected{% endif %}>{{ item.label }}</option>{% endfor %}</select>
             <p class="sg-muted" id="sg-design-description">{{ designs[theme.get('design','modern')].description }}</p>
-            <div id="sg-design-swatch" class="sg-design-swatch {{ 'sg-swatch-classic' if theme.get('design')=='vg_classic' else 'sg-swatch-modern' }}" aria-hidden="true"><div class="sg-swatch-title">Raumübersicht</div><div class="sg-swatch-row"><span>101</span> <span>Verwaltung</span></div><div class="sg-swatch-row"><span>102</span> <span>Besprechung</span></div></div>
+            <div class="sg-design-options" aria-label="Designvorlagen">{% for key,item in designs.items() %}<button type="button" class="sg-design-option" data-sg-design-choice="{{ key }}" aria-pressed="{{ 'true' if theme.get('design','modern')==key else 'false' }}"><span class="sg-design-mini sg-thumb-{{ key }}"><span></span><i></i><i></i></span><strong>{{ item.label }}</strong></button>{% endfor %}</div>
+            <div id="sg-design-swatch" class="sg-design-swatch sg-thumb-{{ theme.get('design','modern') }}" aria-hidden="true"><div class="sg-swatch-title">Raumübersicht</div><div class="sg-swatch-row"><span>101</span> <span>Verwaltung</span></div><div class="sg-swatch-row"><span>102</span> <span>Besprechung</span></div></div>
             <p class="sg-muted" id="sg-fixed-colors" {% if designs[theme.get('design','modern')].custom_colors %}hidden{% endif %}>Diese Vorlage verwendet feste, kontrastreiche Farben. Deine bisherigen Farben bleiben für TAKT – modern gespeichert.</p>
             <div class="sg-colors" id="sg-custom-colors" {% if not designs[theme.get('design','modern')].custom_colors %}hidden{% endif %}>
               <label>Hintergrund<input type="color" name="background" value="{{ theme.background }}" aria-label="Hintergrundfarbe"></label>
@@ -113,6 +114,7 @@
       <div class="sg-preview-shell" id="sg-preview-shell">
         <iframe title="Vorschau der Anzeige" loading="lazy" src="/signage/{{ screen.id }}/preview" id="sg-live-frame"></iframe>
       </div>
+      <p class="sg-muted mt-2" id="sg-save-state" role="status">Gespeicherte Version</p>
       <p class="sg-muted mt-2" id="sg-live-status" role="status" aria-live="polite">Vorschau zeigt die gespeicherte Version. Änderungen erscheinen nach kurzer Eingabepause.</p>
       <div class="sg-panel">
         <div class="sg-panel-head"><div><span class="sg-eyebrow">VERSIONEN & SICHERHEIT</span>
