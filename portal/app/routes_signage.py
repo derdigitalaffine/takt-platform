@@ -473,14 +473,16 @@ def _device_access(request: Request, db, device_id: int):
     screen = db.get(SignageScreen, device.screen_id)
     if not screen or not screen.enabled:
         raise HTTPException(404)
+    _assert_screen_scope(db, screen)
     return device, screen
 
 
 @app.post("/signage/api/device/{device_id:int}/heartbeat")
 async def signage_heartbeat(device_id: int, request: Request, db: Session = Depends(get_db)):
     """Authentication is device-scoped; accept only minimal allowlisted telemetry."""
-    rate_limit(request, "signage-device", limit=90, window=60)
+    rate_limit(request, "signage-device-ip", limit=600, window=60)
     device, screen = _device_access(request, db, device_id)
+    rate_limit(request, "signage-device", limit=12, window=60, key=str(device.id))
     payload = {}
     if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() == "application/json":
         claimed_length = request.headers.get("content-length")
@@ -527,7 +529,6 @@ def signage_device_manifest(device_id: int, request: Request, db: Session = Depe
     """Machine-readable player feed, limited to the same safe kiosk projection."""
     rate_limit(request, "signage-manifest", limit=120, window=60)
     _, screen = _device_access(request, db, device_id)
-    _assert_screen_scope(db, screen)
     projected = signage.context(db, screen, public=True)
     events = [{
         "start": ev["start"].isoformat(), "end": ev["end"].isoformat(),
