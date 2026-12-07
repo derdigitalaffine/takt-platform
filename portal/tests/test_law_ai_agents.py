@@ -756,3 +756,31 @@ def test_agent_deduplicates_identical_proposals():
 def test_unknown_agent_rejected_for_short_source():
     with pytest.raises(ValueError):
         law_ai_agents.extract_context("Kurzer Text", "unknown")
+
+
+def test_long_simple_review_retries_one_compact_excerpt(monkeypatch, agent_routes):
+    admin = login(*ADMIN)
+    source = SOURCE * 360
+    did = _upload_long_md(admin, source)
+    csrf = csrf_of(admin.get(f"/laws-assistant/{did}").text)
+    response = admin.post(f"/laws-assistant/{did}/agents", data={
+        "csrf": csrf, "mode": "simple", "stage": "law_structure",
+        "transmission_confirmed": "1",
+    })
+    assert response.status_code == 303
+    jid = _claim_specific_analysis(did)
+    calls = []
+
+    async def fake(provider, messages, **kwargs):
+        calls.append(_model_context(messages))
+        return "Ungültiges JSON" if len(calls) == 1 else '{"headings":[]}'
+    monkeypatch.setattr(ai_provider, "complete", fake)
+    asyncio.run(law_ai_agent_jobs.process_one(jid))
+    assert len(calls) == 2
+    assert 6000 < len(calls[0]) <= 19000 and len(calls[1]) <= 6000
+    with SessionLocal() as db:
+        job = db.get(LawAiAnalysis, jid)
+        assert job.status == "done", job.failure
+        assert job.progress_done == job.progress_total == 1
+        assert job.retry_attempts == 1
+        assert json.loads(job.outline_json)["coverage"]["mode"] == "excerpts_only"

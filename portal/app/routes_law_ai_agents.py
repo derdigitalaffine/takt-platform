@@ -166,14 +166,19 @@ async def law_ai_agents_events(
 
 @app.get("/laws-assistant/{draft_id:int}/agents/status")
 def law_ai_agents_status(
-    draft_id: int, user: User = Depends(law_user), db: Session = Depends(get_db),
+    draft_id: int, job_id: int | None = None, user: User = Depends(law_user), db: Session = Depends(get_db),
 ):
     _ai_permission(user, db)
     _own(db, draft_id, user)
-    job = db.scalar(select(LawAiAnalysis).where(
+    query = select(LawAiAnalysis).where(
         LawAiAnalysis.draft_id == draft_id,
         LawAiAnalysis.requested_by == user.id,
-    ).order_by(LawAiAnalysis.id.desc()).limit(1))
+    )
+    if job_id is not None:
+        query = query.where(LawAiAnalysis.id == job_id)
+    job = db.scalar(query.order_by(LawAiAnalysis.id.desc()).limit(1))
+    if job_id is not None and job is None:
+        raise HTTPException(404, "KI-Prüfauftrag nicht gefunden.")
     return JSONResponse(_progress_payload(job),
                         headers={"Cache-Control": "private, no-store"})
 

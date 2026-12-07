@@ -98,3 +98,40 @@ def test_single_agent_worker_only_runs_selected_step(monkeypatch, agent_routes):
         assert json.loads(row.outline_json) == {}
         assert json.loads(row.verification_json) == {}
     assert len(calls) == 1
+
+
+def test_review_history_keeps_old_results_and_scopes_selected_job(agent_routes):
+    import json
+    from app import law_ai_agents
+    from app.law_ai_models import LawAiDraft
+
+    admin = login(*ADMIN)
+    did = _upload(admin)
+    other_did = _upload(admin)
+    with SessionLocal() as db:
+        source = db.get(LawAiDraft, did).proposed_md
+        other = db.get(LawAiDraft, other_did)
+        first = LawAiAnalysis(draft_id=did, requested_by=other.owner_id,
+                              source_sha256=law_ai_agents.source_hash(source),
+                              source_chars=len(source), mode="simple:m", status="done", step="done",
+                              metadata_json=json.dumps({"fields": [{"field": "title", "value": "Historischer Titel",
+                                  "evidence": "Hausordnung"}]}))
+        latest = LawAiAnalysis(draft_id=did, requested_by=other.owner_id,
+                               source_sha256=law_ai_agents.source_hash(source),
+                               source_chars=len(source), mode="simple:v", status="cancelled", step="cancelled")
+        foreign = LawAiAnalysis(draft_id=other_did, requested_by=other.owner_id,
+                                source_sha256=law_ai_agents.source_hash(other.proposed_md),
+                                source_chars=len(other.proposed_md), status="done", step="done")
+        db.add_all([first, latest, foreign])
+        db.commit()
+        first_id, latest_id, foreign_id = first.id, latest.id, foreign.id
+    url = f"/laws-assistant/{did}"
+    page = admin.get(url + "?bereich=ki")
+    assert page.status_code == 200 and "Prüfhistorie" in page.text
+    assert f"analysis_id={first_id}" in page.text and f"analysis_id={latest_id}" in page.text
+    selected = admin.get(url + f"?bereich=ki&analysis_id={first_id}")
+    assert selected.status_code == 200 and "Historischer Titel" in selected.text
+    assert admin.get(url + f"?bereich=ki&analysis_id={foreign_id}").status_code == 404
+    assert admin.get(url + f"/agents/status?job_id={foreign_id}").status_code == 404
+    assert admin.get(url + f"/agents/status?job_id={first_id}").json()["status"] == "done"
+    assert admin.get(url + "/agents/status").json()["status"] == "cancelled"
