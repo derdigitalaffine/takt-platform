@@ -311,3 +311,25 @@
 @media(max-width:575px){.law-workspace .law-draft-item{flex-wrap:wrap;padding:.3rem}.law-workspace .law-draft-item .law-draft {flex-basis:100%}.law-workspace .law-draft-item .law-draft-delete {margin-left:auto}}
 
 .law-workspace .law-draft-item[hidden] { display:none!important; }
+
+
+/* Compact agent cards: readable destinations, no horizontal overflow on mobile. */
+.law-workspace .law-agent-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: .75rem;
+}
+.law-workspace .law-agent-card {
+  min-width: 0;
+  padding: .85rem;
+  border: 1px solid var(--law-line);
+  border-radius: .85rem;
+  background: var(--law-card);
+  overflow-wrap: anywhere;
+}
+.law-workspace .law-agent-card dt {
+  color: var(--bs-secondary-color);
+  font-size: .75rem;
+  font-weight: 600;
+}
+.law-workspace .law-agent-card .law-section-icon { flex: 0 0 2rem; }
