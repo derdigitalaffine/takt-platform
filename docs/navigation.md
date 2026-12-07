@@ -1,6 +1,6 @@
 # Portalnavigation
 
-Die interne Navigation verwendet fünf feste Fachbereiche und einen eigenen Administrationseinstieg. `nav.FAMILIES` ordnet jeden vorhandenen Eintrag einem Modul zu. Die stabilen IDs bleiben für persönliche Favoriten erhalten. `ADMIN_SECTIONS` enthält die berechtigten Verwaltungsziele. Ein Inventartest verhindert verwaiste Einträge.
+Die interne Navigation verwendet sechs Fachbereiche (Zusammenarbeit, Termine & Veranstaltungen, Formulare & Vorgänge, Kindertagesstätten, Wissen & Dokumente, Personal & Vertretung) und einen eigenen Administrationseinstieg. `nav.FAMILIES` ordnet jeden vorhandenen Eintrag einem Modul zu. Die stabilen IDs bleiben für persönliche Favoriten erhalten. `ADMIN_SECTIONS` enthält die berechtigten Verwaltungsziele. Ein Inventartest verhindert verwaiste Einträge.
 
 `nav.catalog()` und `nav.build()` verwenden denselben `Ctx` und dieselben bestehenden Sichtbarkeitsprädikate. Der Katalog benötigt keine Abfrage pro Karte. Keine fachliche Routenberechtigung wurde erweitert. Modulabhängigkeiten, direkte Freigaben und gruppenbezogene Zugänge bleiben in den bestehenden Kontextadaptern. Persönliches Ausblenden ist ausschließlich eine Darstellungspräferenz; Suche und Katalog behalten alle erlaubten Ziele.
 

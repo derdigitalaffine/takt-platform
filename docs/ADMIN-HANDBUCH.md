@@ -1,6 +1,19 @@
-# Admin-Handbuch
+# TAKT – Admin-Handbuch
 
-Für alle, die das Portal der Verbandsgemeinde Otterbach-Otterberg betreuen: Videokonferenzen mit Aufnahme und Transkription, Besprechungsplanung, Kurzlinks mit QR-Codes und Formularserver. Die Erstinstallation steht in der [README](../README.md), die Bedienung für Mitarbeitende im [Benutzerhandbuch](BENUTZERHANDBUCH.md). Alle Befehle werden im Projektordner (dort, wo `docker-compose.yml` liegt) auf dem Server eingegeben.
+Dieses Handbuch richtet sich an IT-Administration, Digitalisierungsverantwortliche und delegierte Fachadministrationen, die TAKT als modulare kommunale Verwaltungsplattform betreiben. Im Mittelpunkt stehen Organisation, Benutzerrechte, Fachmodule, digitale Vorgänge, Dokumente, Bürgerservice und integrationsfähige Dienste. Videokonferenzen, Aufzeichnung und SpeechMind sind ein eigener Anwendungsbereich.
+
+Die [README](../README.md) beschreibt Erstinstallation und Architektur; das [Benutzerhandbuch](BENUTZERHANDBUCH.md) führt durch die Fachmodule. Serverbefehle werden im Projektordner mit `docker-compose.yml` ausgeführt.
+
+## Einführung in einer Verwaltung
+
+1. **Betrieb vorbereiten:** Domains, HTTPS, SMTP, Datensicherung, Geheimnisse und benötigte externe Dienste prüfen.
+2. **Organisation abbilden:** Körperschaften, Einrichtungen, Organisationseinheiten, Gruppen, Leitungen und Zuständigkeiten erfassen.
+3. **Module und Rechte festlegen:** Fachmodule bedarfsgerecht aktivieren, Berechtigungen nach Aufgaben vergeben, Zwei-Faktor-Anmeldung für administrative Konten erzwingen.
+4. **Fachverfahren konfigurieren:** Formulare, Prozesse, Aktenplan, Kalender, Ressourcen, öffentliche Ansichten und Freigabewege gemeinsam mit den Fachbereichen prüfen.
+5. **Testen und freigeben:** Mit getrennten Testrollen interne und öffentliche Arbeitsabläufe, Mailversand, Datenschutz, Lösch- und Aufbewahrungsvorgaben sowie Wiederherstellung erproben.
+6. **Optionale Integrationen:** KI-Anbieter und RAG, OCR, Websuche, GIS, Zahlungsdienste, OIDC und Videokonferenzen nur entsprechend dem konkreten Bedarf einrichten. Die Standard-Compose-Datei enthält weiterhin die Konferenzdienste; Modulschalter steuern nicht automatisch die Container.
+
+**Weiterführend:** [Organisationsverwaltung](organisationsverwaltung.md), [Ortsrecht-Agenten](../portal/docs/law-ai-agents.md), [TAKT-Agenten-Workflows](../portal/docs/agent-workflows.md), [Passkeys](PASSKEYS-WEBAUTHN.md), [DMS](handbuch/module/ablage-dms.md).
 
 ## Inhalt
 
