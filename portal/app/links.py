@@ -7,24 +7,28 @@ Portal-Domain (dort gilt die Anmeldung). Kurzlinks behalten ihre eigene Einstell
 """
 
 import time
+from threading import Lock
 from urllib.parse import urlparse
 
 from .config import settings
 from .db import SessionLocal, get_settings
 
-_cache: dict = {"at": 0.0, "cfg": {}}
+_cache: dict = {"at": None, "cfg": {}}
+_cache_lock = Lock()
 
 
 def _cfg() -> dict[str, str]:
-    if time.monotonic() - _cache["at"] > 5:
-        with SessionLocal() as db:
-            _cache["cfg"] = get_settings(db)
-        _cache["at"] = time.monotonic()
-    return _cache["cfg"]
+    with _cache_lock:
+        if _cache["at"] is None or time.monotonic() - _cache["at"] >= 5:
+            with SessionLocal() as db:
+                _cache["cfg"] = get_settings(db)
+            _cache["at"] = time.monotonic()
+        return _cache["cfg"]
 
 
 def invalidate() -> None:
-    _cache["at"] = 0.0
+    with _cache_lock:
+        _cache["at"] = None
 
 
 def domain_of(cfg: dict[str, str], key: str) -> str:

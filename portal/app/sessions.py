@@ -24,6 +24,13 @@ def _hash(sid: str) -> str:
     return hashlib.sha256(sid.encode()).hexdigest()
 
 
+def _valid_sid(sid) -> bool:
+    # token_urlsafe(24) erzeugt genau 32 ASCII-Zeichen.
+    return isinstance(sid, str) and len(sid) == 32 and sid.isascii() and all(
+        ch.isalnum() or ch in "-_" for ch in sid
+    )
+
+
 def client_ip(request) -> str:
     # Hinter Caddy setzt Uvicorn (--proxy-headers) die echte Adresse; den Kopf selbst nicht auswerten (fälschbar)
     return request.client.host if request.client else "?"
@@ -51,22 +58,24 @@ def validate(request, db, user: User) -> bool:
     """Prüft die Kennung im Cookie und aktualisiert „zuletzt aktiv“. Ältere Cookies ohne Kennung werden
     einmalig nachgetragen, damit nach einem Update niemand abgemeldet wird."""
     sid = request.session.get("sid")
-    if not sid:
+    if "sid" not in request.session:
         establish(request, db, user, method="bestehend")
         return True
+    if not _valid_sid(sid):
+        return False
     row = db.scalar(select(UserSession).where(UserSession.sid_hash == _hash(sid)))
     if row is None or row.user_id != user.id:
         return False
     now = utcnow()
+    if (now - row.last_seen_at).total_seconds() > MAX_AGE:
+        db.delete(row)
+        db.commit()
+        return False
     from . import oidc
     cfg=oidc.config(db) if row.oidc_identity_id else None
     if not oidc.session_valid(db,row,cfg):
         db.delete(row);db.commit();return False
     if cfg:request.session["oidc_central"] = bool(cfg["central_logout"] and cfg.get("metadata",{}).get("end_session_endpoint"))
-    if (now - row.last_seen_at).total_seconds() > MAX_AGE:
-        db.delete(row)
-        db.commit()
-        return False
     if (now - row.last_seen_at).total_seconds() > TOUCH_EVERY:
         row.last_seen_at = now
         row.ip = client_ip(request)[:64]
@@ -77,13 +86,13 @@ def validate(request, db, user: User) -> bool:
 
 def current_hash(request) -> str | None:
     sid = request.session.get("sid")
-    return _hash(sid) if sid else None
+    return _hash(sid) if _valid_sid(sid) else None
 
 
 def end(request, db) -> None:
     """Abmelden: Datensatz der eigenen Sitzung entfernen."""
     sid = request.session.get("sid")
-    if sid:
+    if _valid_sid(sid):
         db.execute(delete(UserSession).where(UserSession.sid_hash == _hash(sid)))
         db.commit()
 
