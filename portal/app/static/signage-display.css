@@ -164,3 +164,20 @@ body {overflow-x:hidden}
   .sd-passive .sd-target-name {font-size:clamp(1.4rem,min(3.7vw,3.5vh),2.7rem)}
   .sd-floor-hint {display:none}
 }
+
+
+/* Kiosk status and flexible typography on compact or portrait screens. */
+.sd-unknown {background:color-mix(in srgb,#d9ab40 12%,var(--sg-bg));border-color:#b78a38}
+.sd-unknown strong {font-size:clamp(1.7rem,3.8vw,4.4rem);color:var(--sg-fg)}
+.sd-title-row>div:first-child,.sd-brand,.sd-event-title {min-width:0;overflow-wrap:anywhere}
+.sd-directory-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+.sd-event {grid-template-columns:minmax(0,30%) minmax(0,1fr)}
+.sd-event-time {white-space:normal}
+.sd-time-wrap strong,[data-sg-time] {font-variant-numeric:tabular-nums}
+[hidden] {display:none!important}
+@media (orientation:portrait),(max-width:650px) {
+  .sd-event {grid-template-columns:1fr}
+  .sd-title-row .sd-time-wrap {display:flex;flex-direction:row;align-items:baseline;gap:12px}
+  .sd-title-row .sd-time-wrap strong {font-size:clamp(1.4rem,4vw,2.4rem)}
+  .sd-passive .sd-title-row .sd-time-wrap {display:none}
+}
