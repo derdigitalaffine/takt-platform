@@ -25,7 +25,6 @@
       <h2>Verbundene Player</h2>
       <p>Online bei Heartbeats innerhalb von 3 Minuten, verzögert bis 15 Minuten, danach offline. Ein gesperrtes Gerät kann sich nicht mehr anmelden.</p>
     </div><span class="sg-pill sg-pill-neutral">{{ devices|length }} insgesamt</span></div>
-    {% if devices %}
     <div class="sg-fleet-toolbar">
       <label for="sg-fleet-filter"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><span class="visually-hidden">Geräte filtern</span>
         <input id="sg-fleet-filter" class="form-control" type="search" placeholder="Name, Gebäude oder Anzeige suchen" autocomplete="off" data-fleet-search>
@@ -36,6 +35,7 @@
       <span data-fleet-result-count aria-live="polite"></span>
       <p class="w-100 mb-0" data-fleet-inventory-changed hidden>Die Geräteliste hat sich geändert. <a href="/signage/fleet">Geräteliste neu laden</a>.</p>
     </div>
+    {% if devices %}
     <div class="sg-fleet-items">
       {% for row in devices %}
       <article class="sg-fleet-device" data-device-id="{{ row.device.id }}" data-fleet-item data-status="{{ row.health.code }}" data-attention="{{ 1 if row.issues else 0 }}">
