@@ -333,3 +333,14 @@
   font-weight: 600;
 }
 .law-workspace .law-agent-card .law-section-icon { flex: 0 0 2rem; }
+
+
+/* Evidence actions reveal the existing form in-place, preserving unsaved edits. */
+.law-workspace[data-view="ki"].law-review-editor-open [data-law-editor-panel] {
+  display: block !important;
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 2px solid var(--law-line);
+}
+.law-workspace [data-law-finding][hidden],
+.law-workspace [data-law-return-to-finding][hidden] { display: none !important; }
