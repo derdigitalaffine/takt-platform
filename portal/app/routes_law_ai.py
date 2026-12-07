@@ -115,6 +115,15 @@ def _render(request, db, user, selected=None, bereich="uebersicht"):
         analysis.source_sha256 == law_ai_agents.source_hash(selected.proposed_md or "")
     )
     analysis_results = {}
+    analysis_routes = {}
+    if analysis:
+        try:
+            snapshot = json.loads(analysis.provider_map_json or "{}")
+            if isinstance(snapshot, dict):
+                analysis_routes = {key: value for key, value in snapshot.items()
+                                   if isinstance(value, dict)}
+        except (ValueError, TypeError):
+            pass
     advanced_sections = 0
     if selected and selected.status in ("staged", "ocr_review") and selected.proposed_md:
         try:
@@ -135,7 +144,7 @@ def _render(request, db, user, selected=None, bereich="uebersicht"):
                       ocr_pages=ocr_pages if isinstance(ocr_pages, list) else [],
                       ocr_warnings=ocr_warnings if isinstance(ocr_warnings, list) else [],
                       analysis=analysis, analysis_current=analysis_current,
-                      analysis_results=analysis_results, advanced_sections=advanced_sections,
+                      analysis_results=analysis_results, analysis_routes=analysis_routes, advanced_sections=advanced_sections,
                       max_model_calls=advanced_sections * len(law_ai_agents.STAGES),
                       ai_enabled=ai_enabled,
                       agent_routes=agent_routes, agent_stages=law_ai_agents.STAGES,
