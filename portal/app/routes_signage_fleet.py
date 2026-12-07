@@ -18,27 +18,31 @@ from .signage_models import (
 
 def _inventory(db):
     now = utcnow()
-    records = db.execute(select(SignageDevice, SignageScreen).join(
+    records = db.execute(select(SignageDevice, SignageScreen, SignageDeviceTelemetry, SignageBuilding.name).join(
         SignageScreen, SignageDevice.screen_id == SignageScreen.id
+    ).outerjoin(SignageDeviceTelemetry, SignageDeviceTelemetry.device_id == SignageDevice.id
+    ).outerjoin(SignagePassiveConfig, SignagePassiveConfig.screen_id == SignageScreen.id
+    ).outerjoin(SignageBuilding, SignageBuilding.id == SignagePassiveConfig.building_id
     ).order_by(SignageScreen.name, SignageDevice.name, SignageDevice.id)).all()
-    telemetry = {
-        row.device_id: row for row in db.scalars(select(SignageDeviceTelemetry))
-    }
-    passive = {
-        row.screen_id: row for row in db.scalars(select(SignagePassiveConfig))
-    }
-    buildings = {
-        row.id: row for row in db.scalars(select(SignageBuilding))
-    }
     items = []
-    for device, screen in records:
-        snapshot = signage_fleet.health(device, telemetry.get(device.id), now)
-        config = passive.get(screen.id)
-        building = buildings.get(config.building_id) if config else None
+    for device, screen, telemetry, building in records:
+        snapshot = signage_fleet.health(device, telemetry, now)
+        if device.revoked:
+            telemetry = None
+        reported = telemetry.reported_screen_version if telemetry else None
+        issues = []
+        if not screen.enabled:
+            issues.append("disabled")
+        elif not device.revoked:
+            if snapshot["code"] != "online":
+                issues.append(snapshot["code"])
+            if snapshot.get("diagnostic") not in (None, "ok"):
+                issues.append("diagnostic")
+            if reported is not None and reported != screen.version:
+                issues.append("version")
         items.append({
             "device": device, "screen": screen, "health": snapshot,
-            "telemetry": telemetry.get(device.id),
-            "building": building.name if building else "",
+            "telemetry": telemetry, "building": building or "", "issues": issues,
         })
     return items
 
@@ -57,7 +61,8 @@ def signage_fleet_home(request: Request, user: User = Depends(manage_user),
     devices = _inventory(db)
     response = render(request, "signage_fleet.html", user, devices=devices,
                       counts=_status_count(devices), now=utcnow(),
-                      diagnostic_labels=signage_fleet.DIAGNOSTIC_CODES)
+                      diagnostic_labels=signage_fleet.DIAGNOSTIC_CODES,
+                      attention=sum(bool(row["issues"]) for row in devices))
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -69,10 +74,19 @@ def signage_fleet_status(request: Request, user: User = Depends(manage_user),
     devices = _inventory(db)
     return JSONResponse({
         "counts": _status_count(devices),
+        "attention": sum(bool(row["issues"]) for row in devices),
+        "server_time": utcnow().isoformat() + "Z",
         "devices": [{
             "id": row["device"].id,
             "screen_id": row["screen"].id,
             "screen_version": row["screen"].version,
+            "screen_enabled": row["screen"].enabled,
+            "issues": row["issues"],
+            "diagnostic_label": signage_fleet.DIAGNOSTIC_CODES.get(row["health"].get("diagnostic")),
+            "platform": row["telemetry"].platform if row["telemetry"] else None,
+            "client_version": row["telemetry"].client_version if row["telemetry"] else None,
+            "screen_width": row["telemetry"].screen_width if row["telemetry"] else None,
+            "screen_height": row["telemetry"].screen_height if row["telemetry"] else None,
             "status": row["health"]["code"],
             "status_label": row["health"]["label"],
             "age_seconds": row["health"]["age_seconds"],
