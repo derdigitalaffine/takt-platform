@@ -21,6 +21,7 @@ from .law_ai_models import LawAiDraft
 
 logger = logging.getLogger("portal.law_ai_agents")
 POLL_SECONDS = 4
+CALL_CHECK_SECONDS = 3
 MIN_STAGE_TIMEOUT = 10 * 60  # baseline for local 24–30B models
 MAX_STAGE_TIMEOUT = 30 * 60  # bounded per-call limit
 MAX_JOB_SECONDS = 8 * 60 * 60  # multiple stages, sections and bounded retries
@@ -54,9 +55,11 @@ def configured_routes(db, required_tasks=None) -> dict:
 
 
 def _fail(db, job: LawAiAnalysis, message: str) -> None:
-    job.status, job.step, job.failure = "failed", "failed", message[:240]
-    job.stream_active = False
-    job.updated_at = utcnow()
+    # Do not overwrite a concurrent user cancellation.
+    db.execute(update(LawAiAnalysis).where(
+        LawAiAnalysis.id == job.id, LawAiAnalysis.status == "running",
+    ).values(status="failed", step="failed", failure=message[:240],
+             stream_active=False, updated_at=utcnow()))
     db.commit()
 
 
@@ -98,6 +101,38 @@ def _stream_progress(job_id: int, step: str, char_count: int, chunk_count: int) 
         db.commit()
 
 
+def _check_active_call(job_id: int, step: str) -> None:
+    """Check permissions and consent even while a model emits no tokens."""
+    with SessionLocal() as db:
+        job = db.get(LawAiAnalysis, job_id)
+        if job is None or job.status != "running" or job.step != step:
+            raise ValueError("Der KI-Auftrag wurde abgebrochen oder geändert.")
+        _allowed(db, job, db.get(LawAiDraft, job.draft_id))
+        routes = json.loads(job.provider_map_json)
+        if routes != configured_routes(db, routes.keys()):
+            raise ValueError("Die KI-Modellzuweisung wurde während der Anfrage geändert.")
+
+
+async def _guarded_call(awaitable, job_id: int, step: str, timeout: float):
+    """Cancel the local HTTP task promptly; no automatic resubmission."""
+    task = asyncio.create_task(awaitable)
+    deadline = time.monotonic() + timeout
+    try:
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise asyncio.TimeoutError()
+            done, _ = await asyncio.wait(
+                {task}, timeout=min(remaining, CALL_CHECK_SECONDS))
+            if task in done:
+                return task.result()
+            await asyncio.to_thread(_check_active_call, job_id, step)
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
 async def _answer(provider, messages: list[dict], job_id: int, step: str,
                   *, remaining: float, max_tokens: int = 3072) -> str:
     """Use server SSE only when explicitly enabled; never resend on stream error.
@@ -114,10 +149,10 @@ async def _answer(provider, messages: list[dict], job_id: int, step: str,
                        min(int(provider.timeout_seconds or 180), MAX_STAGE_TIMEOUT)),
     )
     if not provider.stream_enabled:
-        return await asyncio.wait_for(
+        return await _guarded_call(
             ai_provider.complete(provider, messages, max_tokens=max_tokens,
                                  timeout_seconds=int(stage_timeout)),
-            timeout=stage_timeout,
+            job_id, step, stage_timeout,
         )
 
     async def receive() -> str:
@@ -147,7 +182,7 @@ async def _answer(provider, messages: list[dict], job_id: int, step: str,
             raise ValueError("Der Modellserver lieferte keine Textantwort.")
         return "".join(parts)
 
-    return await asyncio.wait_for(receive(), timeout=stage_timeout)
+    return await _guarded_call(receive(), job_id, step, stage_timeout)
 
 async def process_one(job_id: int) -> None:
     """Run read-only agents against complete sections only in advanced mode.
@@ -270,8 +305,10 @@ async def process_one(job_id: int) -> None:
                     ai_provider.AIContextLimit) as exc:
                 # No automatic retries for 401/403/429, network failures or
                 # provider changes; only malformed/length-limited responses.
+                # The simple mode already samples long texts. Retry a single
+                # compact request instead of splitting the full unsent source.
                 halves = (law_ai_coverage.bisect(section)
-                          if depth < law_ai_coverage.MAX_RECOVERY_SPLITS else None)
+                          if mode == "advanced" and depth < law_ai_coverage.MAX_RECOVERY_SPLITS else None)
                 if depth < law_ai_coverage.MAX_RECOVERY_SPLITS:
                     with SessionLocal() as db:
                         job = db.get(LawAiAnalysis, job_id)
@@ -362,9 +399,10 @@ async def process_one(job_id: int) -> None:
         except ValueError as exc:
             _fail(db, job, str(exc))
             return
-        job.status, job.step, job.failure = "done", "done", ""
-        job.stream_active = False
-        job.updated_at = utcnow()
+        db.execute(update(LawAiAnalysis).where(
+            LawAiAnalysis.id == job_id, LawAiAnalysis.status == "running",
+        ).values(status="done", step="done", failure="", stream_active=False,
+                 updated_at=utcnow()))
         db.commit()
 
 
