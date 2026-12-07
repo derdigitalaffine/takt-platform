@@ -54,6 +54,7 @@
     const stage = doc.querySelector('.sd-stage');
     if (!stage) return null;
     const clone = stage.cloneNode(true);
+    clone.querySelectorAll('.sd-search-status').forEach(el => el.remove());
     clone.querySelectorAll('[data-sg-time], [data-sg-date]').forEach(el => { el.textContent = ''; });
     return [doc.body.className, doc.body.getAttribute('style'), doc.title, clone.outerHTML].join('\n');
   }
