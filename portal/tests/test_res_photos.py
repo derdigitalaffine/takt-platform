@@ -163,3 +163,16 @@ def test_photo_checks_module_resource_and_photo_relationship():
             assert c.get(url + suffix).status_code == 404
     with SessionLocal() as db:
         assert not db.get(ResourcePhoto, pid).thumb
+
+
+@pytest.mark.parametrize("size", [(3201, 2003), (2003, 3201), (1601, 1), (320, 240)])
+def test_photo_dimensions_match_encoded_image(size):
+    from app.photos import process
+    source = io.BytesIO()
+    Image.new("RGB", size).save(source, "PNG")
+    full, thumb, dimensions = process(source.getvalue())
+    with Image.open(io.BytesIO(full)) as image:
+        assert image.size == dimensions
+        assert max(image.size) <= 1600 and min(image.size) >= 1
+    with Image.open(io.BytesIO(thumb)) as image:
+        assert max(image.size) <= 480 and min(image.size) >= 1
