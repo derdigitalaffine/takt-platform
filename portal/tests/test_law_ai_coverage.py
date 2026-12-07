@@ -121,3 +121,52 @@ def test_context_recovery_picks_nearest_paragraph_boundary_not_end_of_window():
     # first request too large for a model with a 4000-char context ceiling.
     assert max(len(left.text), len(right.text)) < 4000
     assert abs(len(left.text) - len(right.text)) < 100
+
+
+def test_repeated_quote_across_sections_is_not_unique():
+    quote = "§ 1 Gebühren"
+    source = quote + "\n" + "X" * 15000 + "\n" + quote
+    chunks = coverage.sections(source)
+    parts = [(chunk, {"headings": [{"quote": quote, "level": 3}], "warnings": []}, False)
+             for chunk in chunks]
+    result = coverage.aggregate("law_structure", parts, source, "advanced")
+    assert len(result["headings"]) == 2
+    assert all(item["quote_occurrences"] == 2 for item in result["headings"])
+
+
+def test_late_critical_finding_survives_display_limit(monkeypatch):
+    monkeypatch.setattr(coverage, "MAX_COMBINED_ITEMS", 2)
+    source = "Erste Stelle\nZweite Stelle\nDritte Stelle"
+    findings = [{"quote": quote, "severity": severity, "reason": "Prüfen"}
+                for quote, severity in [("Erste Stelle", "low"), ("Zweite Stelle", "medium"),
+                                        ("Dritte Stelle", "critical")]]
+    result = coverage.aggregate("law_verify",
+        [(coverage.sections(source)[0], {"findings": findings}, False)], source, "advanced")
+    assert [item["severity"] for item in result["findings"]] == ["critical", "medium"]
+    assert result["coverage"]["proposals_omitted"] == 1
+
+
+def test_metadata_conflicts_flagged_even_if_other_value_omitted(monkeypatch):
+    monkeypatch.setattr(coverage, "MAX_COMBINED_ITEMS", 1)
+    source = "Ausgefertigt am 13.11.2026\nAusgefertigt am 14.11.2026"
+    fields = [{"field": "issued_on", "value": "2026-11-" + day,
+               "evidence": day + ".11.2026"} for day in ("13", "14")]
+    result = coverage.aggregate("law_metadata",
+        [(coverage.sections(source)[0], {"fields": fields}, False)], source, "advanced")
+    assert result["fields"][0]["conflicting"] is True
+
+
+def test_invalid_section_offsets_rejected_even_with_identical_text():
+    source = "ABCDEF"
+    bad = coverage.Section(1, 1, len(source) + 1, source)
+    with pytest.raises(ValueError, match="Quellposition"):
+        coverage.aggregate("law_verify", [(bad, {"findings": []}, False)], source, "advanced")
+
+
+def test_same_passage_can_have_distinct_risk_findings():
+    source = "Keine Gebühr über 100 Euro"
+    findings = [{"quote": source, "severity": severity, "reason": reason}
+                for severity, reason in [("high", "Negation"), ("medium", "Betrag")]]
+    result = coverage.aggregate("law_verify",
+        [(coverage.sections(source)[0], {"findings": findings}, False)], source, "advanced")
+    assert len(result["findings"]) == 2
