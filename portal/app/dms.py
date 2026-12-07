@@ -16,7 +16,7 @@ import secrets
 import shutil
 from datetime import datetime, timedelta
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 
 from . import applications as apps, forms as fm
 from .config import settings
@@ -98,19 +98,20 @@ def levels(db, user: User) -> dict[int, int]:
     """Bereich → Rechtestufe der Person (vererbt an Unterbereiche; Admins: alles schreibend).
     Wer den Aktenplan verwaltet, darf „Nicht einsortiert“ bearbeiten, um Vorgänge einzusortieren.
     Während einer Vertretung kommt lesender Zugriff auf die Bereiche der vertretenen Person hinzu."""
-    result = _own_levels(db, user)
+    all_areas = areas(db)
+    result = _own_levels(db, user, all_areas)
     from . import absence
     for rid in absence.represented(db, user):
         other = db.get(User, rid)
         if other is not None:
-            for area_id in _own_levels(db, other):
+            for area_id in _own_levels(db, other, all_areas):
                 result[area_id] = max(result.get(area_id, 0), READ)
     from .kita_be_dms import constrain_levels
-    return constrain_levels(db, user, result, areas(db))
+    return constrain_levels(db, user, result, all_areas)
 
 
-def _own_levels(db, user: User) -> dict[int, int]:
-    all_areas = areas(db)
+def _own_levels(db, user: User, all_areas=None) -> dict[int, int]:
+    all_areas = areas(db) if all_areas is None else all_areas
     if user.is_admin:
         return {a.id: WRITE for a in all_areas}
     groups = set(db.scalars(select(GroupMember.group_id).where(GroupMember.user_id == user.id)))
@@ -328,10 +329,12 @@ def reconcile() -> int:
     """Hintergrunddienst: Einträge mit neueren Ereignissen im Vorgang aktualisieren (z. B. Nachgereichtes)."""
     n = 0
     with SessionLocal() as db:
-        rows = db.execute(select(DmsRecord, ApplicationEvent.at).join(FormResponse, FormResponse.id == DmsRecord.response_id)
-                          .join(ApplicationEvent, ApplicationEvent.response_id == FormResponse.id)
-                          .where(ApplicationEvent.at > DmsRecord.updated_at)).all()
-        for record, _at in {r[0].id: r for r in rows}.values():
+        newer_event = select(ApplicationEvent.id).where(
+            ApplicationEvent.response_id == DmsRecord.response_id,
+            ApplicationEvent.at > DmsRecord.updated_at,
+        ).exists()
+        rows = db.scalars(select(DmsRecord).where(newer_event)).all()
+        for record in rows:
             if record.response is not None:
                 sync(db, record.response)
                 n += 1
@@ -401,8 +404,8 @@ def search(db, user: User, f: dict, limit: int = 50, offset: int = 0, root_ids=N
         else:
             q = q.where(DmsRecord.received_at <= d + timedelta(days=1))
     order = {"old": DmsRecord.received_at.asc(), "ref": DmsRecord.ref_no.asc(), "applicant": DmsRecord.applicant.asc()}
-    q = q.order_by(order.get(f.get("sort", ""), DmsRecord.received_at.desc()))
-    total = len(db.scalars(q.with_only_columns(DmsRecord.id)).all())
+    q = q.order_by(order.get(f.get("sort", ""), DmsRecord.received_at.desc()), DmsRecord.id)
+    total = db.scalar(q.order_by(None).with_only_columns(func.count(DmsRecord.id))) or 0
     return db.scalars(q.limit(limit).offset(offset)).all(), total
 
 
