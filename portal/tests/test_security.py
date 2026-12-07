@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from app import csvsafe, forms as fm, krank, main, maps, notify, proxy
 from app.db import Meeting, Notification, SessionLocal, User, get_settings
-from app.security import hash_password
+from app.security import csrf_token, csrf_valid, hash_password
 from conftest import client, csrf_of, login, settings
 
 ADMIN = ("admin@example.org", "admin-passwort-123")
@@ -165,3 +165,19 @@ def test_hsts_for_all_domains_with_letsencrypt():
         block = text.split(f"\n{host} {{", 1)[1].split("\n}", 1)[0]
         assert "Strict-Transport-Security" in block, host
     assert "Strict-Transport-Security" not in proxy.render({"tls_mode": "internal"})
+
+
+@pytest.mark.parametrize("bad", [None, "", "falsch", "ä", "🔒", b"token", 123, ["token"]])
+def test_csrf_rejects_malformed_input(bad):
+    session = {}
+    token = csrf_token(session)
+    assert csrf_valid(session, token)
+    assert not csrf_valid(session, bad)
+    assert not csrf_valid({}, token)
+
+
+def test_login_rejects_unicode_csrf_without_server_error():
+    c = client()
+    c.get("/login")
+    response = c.post("/login", data={"email": "admin@example.org", "password": "invalid", "csrf": "🔒"})
+    assert 400 <= response.status_code < 500
