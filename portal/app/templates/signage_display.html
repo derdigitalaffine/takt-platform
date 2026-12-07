@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="/static/signage-display.css">
   {% if design.stylesheet %}<link rel="stylesheet" href="{{ design.stylesheet }}">{% endif %}
 </head>
-<body class="{{ design.css_class }}" data-sg-design="{{ design_key }}" data-sg-auto-refresh="{{ (30 if passive or special else 60) if refresh else 0 }}" style="--sg-bg:{{ theme.background }};--sg-fg:{{ theme.foreground }};--sg-accent:{{ theme.accent }}">
+<body class="{{ design.css_class }}" data-sg-design="{{ design_key }}" data-sg-screen-version="{{ screen.version }}" data-sg-auto-refresh="{{ (30 if passive or special else 60) if refresh else 0 }}" style="--sg-bg:{{ theme.background }};--sg-fg:{{ theme.foreground }};--sg-accent:{{ theme.accent }}">
   <main class="sd-stage{{ ' sd-passive' if passive else '' }}" aria-label="Digitale Anzeige {{ screen.name }}">
     {% if design.header_template %}{% include design.header_template %}{% endif %}
     <header class="sd-header">

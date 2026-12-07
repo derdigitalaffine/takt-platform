@@ -285,3 +285,10 @@ Ein Designwechsel verändert weder die öffentliche Freigabe noch die Personen- 
 Die Geräteübersicht aktualisiert alle 60 Sekunden neben dem Heartbeat-Zustand auch die gemeldete Player-Version, Auflösung, Diagnose und Sollversion der Anzeige. Ein manueller Aktualisieren-Knopf ermöglicht eine sofortige Prüfung. Suche und Zustandsfilter sind kombinierbar. Der Filter **Handlungsbedarf** bündelt neue, verzögerte und offline befindliche Player, gemeldete Diagnosefehler, Versionsabweichungen und deaktivierte Anzeigen. Deaktivierte Anzeigen sind ausdrücklich gekennzeichnet; ein fehlendes Signal dort ist nicht automatisch ein Netzwerkausfall.
 
 Die Liste weist auf hinzugekommene oder entfernte Geräte hin und bietet einen gezielten Neuaufruf. Ein fehlgeschlagener Live-Abgleich kennzeichnet die bisherigen Werte als möglicherweise veraltet. Schlüsselrotation und Sperrung erfordern eine Bestätigung; die Zugangsdaten werden weiterhin nur einmal angezeigt. Der Heartbeat bestätigt ausschließlich die technische Verbindung, nicht das tatsächlich sichtbare Bild.
+
+
+## Eigenständiger Desktop-Player
+
+Für dedizierte Monitore steht zusätzlich ein [TAKT Signage Player](../signage-player/README.md) mit grafischem Vollbild, Gerätebindung per Bearer-Header, Wiederanlauf und Autostart für Linux und Windows bereit. Er kann auch interne Anzeigen darstellen, ohne sie öffentlich oder über einen Freigabelink zugänglich zu machen. Die Player-Schnittstelle liefert dieselbe öffentliche, datensparsame Projektion; interne Termintitel bleiben ausgeschlossen. Bei fehlgeschlagener Autorisierung oder veralteter Projektion wird der Inhalt maskiert.
+
+Für die erste Einrichtung ist ein vertrauenswürdiges HTTPS-Zertifikat erforderlich. Die Kopplungsdaten im dedizierten Benutzerprofil schützen. ARM/Raspberry Pi benötigt passende Qt-Pakete; eine native Android-APK ist noch nicht enthalten.

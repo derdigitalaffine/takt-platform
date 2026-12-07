@@ -473,14 +473,16 @@ def _device_access(request: Request, db, device_id: int):
     screen = db.get(SignageScreen, device.screen_id)
     if not screen or not screen.enabled:
         raise HTTPException(404)
+    _assert_screen_scope(db, screen)
     return device, screen
 
 
 @app.post("/signage/api/device/{device_id:int}/heartbeat")
 async def signage_heartbeat(device_id: int, request: Request, db: Session = Depends(get_db)):
     """Authentication is device-scoped; accept only minimal allowlisted telemetry."""
-    rate_limit(request, "signage-device", limit=90, window=60)
+    rate_limit(request, "signage-device-ip", limit=600, window=60)
     device, screen = _device_access(request, db, device_id)
+    rate_limit(request, "signage-device", limit=12, window=60, key=str(device.id))
     payload = {}
     if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() == "application/json":
         claimed_length = request.headers.get("content-length")
@@ -513,6 +515,15 @@ async def signage_heartbeat(device_id: int, request: Request, db: Session = Depe
                         headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
 
+@app.get("/signage/api/device/{device_id:int}/display")
+def signage_device_display(device_id: int, request: Request, db: Session = Depends(get_db)):
+    """Paired desktop player: same privacy projection as the public kiosk."""
+    rate_limit(request, "signage-device-display-ip", limit=600, window=60)
+    device, screen = _device_access(request, db, device_id)
+    rate_limit(request, "signage-device-display", limit=20, window=60, key=str(device.id))
+    return _render_display(request, db, screen, public=True)
+
+
 @app.get("/signage/api/device/{device_id:int}/manifest")
 def signage_device_manifest(device_id: int, request: Request, db: Session = Depends(get_db)):
     """Machine-readable player feed, limited to the same safe kiosk projection."""
@@ -533,7 +544,8 @@ def signage_device_manifest(device_id: int, request: Request, db: Session = Depe
                   "logo": f"/org/{org.id}/logo" if org and org.logo else None},
         "room": {"number": projected["room"].number,
                  "name": projected["room"].name} if projected["room"] else None,
-        "status": {"busy": bool(projected["busy"]), "updated_at": projected["now"].isoformat()},
+        "status": {"busy": bool(projected["busy"]), "known": projected["occupancy_known"],
+                   "updated_at": projected["now"].isoformat()},
         "events": events,
         "directory": projected["staff"],
         "waypoints": projected["waypoints"],

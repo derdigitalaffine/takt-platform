@@ -67,6 +67,7 @@
   const refreshSeconds = Number(document.body.dataset.sgAutoRefresh || 0);
   const staleOverlay = document.querySelector('[data-sg-stale]');
   if (refreshSeconds > 0 && staleOverlay) {
+    document.body.dataset.sgLastVerified = String(Date.now());
     let checking = false;
     function showStale() {
       staleOverlay.hidden = false;
@@ -89,6 +90,7 @@
         const incoming = new DOMParser().parseFromString(await response.text(), 'text/html');
         const nextProjection = projection(incoming);
         if (nextProjection === null) { showStale(); return; }
+        document.body.dataset.sgLastVerified = String(Date.now());
         // Re-authorize on every probe but only reload when content changes.
         // Stale data is masked until a fresh, authorized response arrives.
         if (nextProjection !== initialProjection || !staleOverlay.hidden) window.location.reload();
