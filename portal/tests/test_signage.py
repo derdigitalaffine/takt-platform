@@ -489,3 +489,23 @@ def test_classic_directory_public_projection_and_table():
     assert "Klassiker Freigegeben" in response.text and "K-17" in response.text
     assert "Ordnungsverwaltung" in response.text and "Teststandort Klassiker" in response.text
     assert "Klassiker Vertraulich" not in response.text
+
+
+def test_civic_monitor_design_and_inventory_keep_publication_separate():
+    c = _admin()
+    sid = _screen(c, "Behördenmonitor Test", kind="directory")
+    csrf = csrf_of(c.get(f"/signage/{sid}/edit").text)
+    response = c.post(f"/signage/{sid}/save", data={
+        "csrf": csrf, "name": "Behördenmonitor Test", "kind": "directory",
+        "visibility": "private", "enabled": "1", "data_level": "busy", "design": "civic",
+        "background": "#111e30", "foreground": "#f8fafc", "accent": "#42d4ad",
+        "layout_json": '["directory"]',
+    })
+    assert response.status_code == 303
+    preview = c.get(f"/signage/{sid}/preview")
+    assert preview.status_code == 200 and 'data-sg-design="civic"' in preview.text
+    assert "signage-design-civic.css" in preview.text and "sd-civic-header" in preview.text
+    assert client().get(f"/signage/view/{sid}").status_code == 404
+    inventory = c.get("/signage/screens")
+    assert inventory.status_code == 200 and "sg-thumb-civic" in inventory.text
+    assert "data-sg-screen-visibility" in inventory.text and "data-sg-screen-enabled" in inventory.text
