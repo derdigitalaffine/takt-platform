@@ -60,12 +60,18 @@ def _circulations(db, user):
 
 def _applications(db, user):
     from . import applications as apps
-    rows = db.scalars(apps.inbox_query(db, user).where(FormResponse.closed_at.is_(None))
-                      .order_by(FormResponse.created_at.desc())).all()
+    q = apps.inbox_query(db, user).where(FormResponse.closed_at.is_(None))
     now = utcnow()
-    return {"items": rows[:5], "open": len(rows), "overdue": sum(1 for r in rows if r.due_at and r.due_at < now),
-            "query": sum(1 for r in rows if r.status == "query"),
-            "new": sum(1 for r in rows if r.status == "received"), "statuses": apps.STATUSES}
+    from sqlalchemy import case
+    total, overdue, pending, received = db.execute(q.with_only_columns(
+        func.count(FormResponse.id),
+        func.count(case((FormResponse.due_at < now, 1))),
+        func.count(case((FormResponse.status == "query", 1))),
+        func.count(case((FormResponse.status == "received", 1))),
+    )).one()
+    rows = db.scalars(q.order_by(FormResponse.created_at.desc()).limit(5)).all()
+    return {"items": rows, "open": total, "overdue": overdue, "query": pending,
+            "new": received, "statuses": apps.STATUSES}
 
 
 def _meetings(db, user):
@@ -241,8 +247,14 @@ def tiles(db, user: User, modules: set, ctx=None, cache: dict | None = None) -> 
         available.append("applications")
     if user.can("video"):
         available.append("meetings")
-    if "polls" in modules and (user.can("polls") or _polls(db, user)["todo"]):
-        available.append("polls")
+    if "polls" in modules:
+        if user.can("polls"):
+            available.append("polls")
+        else:
+            if "polls" not in cache:
+                cache["polls"] = _polls(db, user)
+            if cache["polls"]["todo"]:
+                available.append("polls")
     if user.can("bookings") and "bookings" in modules:
         available.append("bookings")
     if "forms" in modules:
@@ -311,10 +323,10 @@ def overview(db, user: User, modules: set) -> tuple[dict, dict]:
         act(a["query"], "Rückfragen offen", "/forms/applications?status=query", "fa-comments", "secondary")
     if "calendars" in modules:
         from .leave_extensions import LeaveInbox
-        count = len(list(db.scalars(select(LeaveInbox.id).where(LeaveInbox.user_id == user.id, LeaveInbox.read.is_(False)))))
+        count = db.scalar(select(func.count(LeaveInbox.id)).where(LeaveInbox.user_id == user.id, LeaveInbox.read.is_(False))) or 0
         act(count, "Hinweise zur Urlaubsplanung", "/urlaub", "fa-calendar-check")
         from .calendar_models import CalendarDevice
-        expiring = len(list(db.scalars(select(CalendarDevice.id).where(CalendarDevice.user_id==user.id,CalendarDevice.revoked.is_(False),CalendarDevice.expires_at <= now+timedelta(days=7)))))
+        expiring = db.scalar(select(func.count(CalendarDevice.id)).where(CalendarDevice.user_id==user.id,CalendarDevice.revoked.is_(False),CalendarDevice.expires_at <= now+timedelta(days=7))) or 0
         act(expiring, "Kalendergerätezugänge erneuern", "/kalender/geraete", "fa-mobile-screen", "warning")
     if "seminars" in modules:
         from . import seminars
