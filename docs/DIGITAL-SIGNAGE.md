@@ -265,3 +265,16 @@ Technische Referenzen: [Tom Select – Search, Options, Dropdown](https://tom-se
 - Benutzer und Organisationsbezeichnungen werden textbasiert geescaped; die verfügbare Optionsliste überschreitet nie den ursprünglichen autorisierten Umfang.
 - Escape, Buttons und Statusmeldungen sind mit der Tastatur bedienbar; mobile Darstellung und dunkles Farbschema bleiben erhalten.
 - Für riesige Verzeichnisse bleibt eine getrennte, später zu prüfende serverseitige Suche offen.
+
+
+## Designvorlagen und Anzeigenverwaltung (Dezember 2026)
+
+Die Darstellung ist unabhängig von Datenquellen, Freigaben und Wegeführung. Im Studio gibt es drei umschaltbare Vorlagen:
+
+- **TAKT – modern:** individuell konfigurierbare Hintergrund-, Schrift- und Akzentfarben.
+- **VG-Wegweiser – klassisch:** blaue und grüne Wellen, Serifentitel, klassische Tabellen und rote Richtungspfeile.
+- **TAKT – Behördenmonitor:** helle, kontrastreiche Verwaltungsanzeige mit dunkelblauer Organisationsleiste, Uhr, großen Raumnummern und sachlicher Typografie.
+
+Visuelle Designkarten ergänzen das Auswahlfeld. Die Vorschau zeigt nur die jüngste Anfrage; ungespeicherte Designänderungen sind gekennzeichnet und beim Verlassen der Seite erscheint eine Browserwarnung. In der Anzeigenverwaltung lassen sich Zugriffsart, Betriebsstatus und Anzeigetyp mit der Suche kombinieren. Die Vorschaukarten zeigen die gewählte Designvorlage und die konfigurierten Farben. Sie sind schematische Miniaturen, keine Live-Screenshots.
+
+Ein Designwechsel verändert weder die öffentliche Freigabe noch die Personen- oder Raumzustimmungen. Hoch- und Querformat vor der Freigabe am tatsächlichen Bildschirm kontrollieren.
