@@ -2,20 +2,7 @@
 # Danach verwaltet das Portal die Datei (Admin > HTTPS & Zertifikat) und kann auf
 # Let's Encrypt umstellen. Änderungen hier wirken nur, solange data/caddy/conf/Caddyfile fehlt.
 
-# Videokonferenz
-{$MEET_DOMAIN} {
-	tls internal
-	encode gzip
-	# Design der Konferenzoberfläche (dynamicBrandingUrl) und Logo kommen vom Portal
-	handle /branding/* {
-		reverse_proxy portal:8000
-	}
-	handle {
-		reverse_proxy web:80
-	}
-}
-
-# Portal (Login, Benutzer, Aufnahmen, Benachrichtigungen, SpeechMind)
+# TAKT-Portal (Konferenz-Domain wird bei Bedarf durch das Portal ergänzt)
 {$PORTAL_DOMAIN} {
 	tls internal
 	encode gzip
