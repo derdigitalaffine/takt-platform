@@ -155,12 +155,12 @@ def events(db, screen: SignageScreen, *, public=True, now=None, viewer=None) -> 
 
 def staff_directory(db, screen: SignageScreen) -> list[dict]:
     """Only explicit public staff opt-ins, independent from private profile_data_enc."""
-    query = select(SignageOffice, User, SignageRoom, SignageFloor, SignageBuilding)
+    query = (select(SignageOffice, User, SignageRoom, SignageFloor, SignageBuilding)
         .join(User, User.id == SignageOffice.user_id)
         .join(SignageRoom, SignageRoom.id == SignageOffice.room_id)
         .join(SignageFloor, SignageFloor.id == SignageRoom.floor_id)
         .join(SignageBuilding, SignageBuilding.id == SignageFloor.building_id)
-        .where(SignageOffice.public.is_(True), User.active.is_(True), SignageBuilding.active.is_(True))
+        .where(SignageOffice.public.is_(True), User.active.is_(True), SignageBuilding.active.is_(True)))
     if screen.org_id is not None:
         query = query.where(SignageBuilding.org_id == screen.org_id)
     rows = db.execute(query.order_by(User.name, User.id, SignageOffice.id).limit(200)).all()
@@ -215,10 +215,10 @@ def shortest_paths(nodes, edges, start_id: int, *, barrier_free=False) -> dict[i
 
 
 def waypoints(db, screen: SignageScreen) -> list[dict]:
-    query = select(SignageRoom, SignageFloor, SignageBuilding)
+    query = (select(SignageRoom, SignageFloor, SignageBuilding)
         .join(SignageFloor, SignageRoom.floor_id == SignageFloor.id)
         .join(SignageBuilding, SignageFloor.building_id == SignageBuilding.id)
-        .where(SignageBuilding.active.is_(True))
+        .where(SignageBuilding.active.is_(True)))
     if screen.org_id is not None:
         query = query.where(SignageBuilding.org_id == screen.org_id)
     rows = db.execute(query.order_by(SignageBuilding.name, SignageFloor.level, SignageRoom.number, SignageRoom.id).limit(150)).all()
