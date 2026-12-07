@@ -8,6 +8,7 @@ on:
       - "portal/app/static/law-ai-workspace.css"
       - "portal/app/static/law-ai-ocr-progress.js"
       - "portal/tests/test_law_ai_workspace_ux.py"
+      - "portal/tests/test_law_agent_review_client.js"
       - "portal/app/templates/law_ai_workspace.html"
       - "portal/app/law_ai_coverage.py"
       - "portal/app/law_ai_agent_jobs.py"
@@ -29,3 +30,5 @@ jobs:
           node --check portal/app/static/law-ai-agents.js
           node --check portal/app/static/law-ai-workspace.js
           node --check portal/app/static/law-ai-ocr-progress.js
+
+          node --test portal/tests/test_law_agent_review_client.js
