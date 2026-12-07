@@ -166,7 +166,8 @@ def main():
                     self.mask()
             self.page.runJavaScript(
                 "document.querySelector('.sd-stage') && "
-                "document.querySelector('[data-sg-stale]')?.hidden ? "
+                "document.querySelector('[data-sg-stale]')?.hidden && "
+                "Date.now() - Number(document.body.dataset.sgLastVerified) <= 80000 ? "
                 "Number(document.body.dataset.sgScreenVersion) : 0", checked)
 
         def heartbeat(self):
