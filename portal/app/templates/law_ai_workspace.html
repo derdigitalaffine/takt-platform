@@ -242,21 +242,31 @@
                 {% if not agent_routes %}
                   <div class="alert alert-warning small">Mindestens eines der Ortsrecht-Profile <code>law_structure</code>, <code>law_metadata</code> oder <code>law_verify</code> muss vor der Nutzung in <a href="/admin/ai#ai-task-profiles">KI-Administration</a> jeweils einem freigegebenen aktiven Modell zugewiesen werden. Es wird kein fremder Provider als stiller Ersatz genutzt.</div>
                 {% else %}
-                  <div class="border rounded-3 p-3 mb-3" aria-label="Empfänger und KI-Modelle">
-                    <div class="small fw-semibold mb-1">Verfügbare KI-Profile – nur der ausgewählte Auftrag erhält den Dokumenttext:</div>
-                    <dl class="row small mb-0">
+                  <section class="mb-3" aria-label="Empfänger und KI-Modelle">
+                    <h4 class="h6 mb-2">Agenten und Modellzuweisungen</h4>
+                    <p class="small text-secondary mb-2">Nur der ausgewählte Auftrag erhält den Dokumenttext.</p>
+                    <div class="law-agent-grid">
+                      {% set descriptions = {'law_structure': 'Erkennt die tatsächlichen Überschriften und schlägt eine Markdown-Hierarchie vor.', 'law_metadata': 'Ermittelt Titel, Dokumentart, Körperschaft und belegte Datumsangaben.', 'law_verify': 'Markiert auffällige Beträge, Fristen, Verneinungen, Verweise und OCR-Stellen.'} %}
+                      {% set icons = {'law_structure': 'fa-list-tree', 'law_metadata': 'fa-id-card', 'law_verify': 'fa-magnifying-glass'} %}
                       {% for task,label in agent_stages %}
-                        <dt class="col-sm-5">{{ label }}</dt>
-                        <dd class="col-sm-7 text-break">
+                        <article class="law-agent-card" aria-label="{{ label }}">
+                          <div class="d-flex align-items-start gap-2">
+                            <span class="law-section-icon"><i class="fa-solid {{ icons[task] }}" aria-hidden="true"></i></span>
+                            <div class="flex-grow-1"><h5 class="h6 mb-1">{{ label }}</h5>
+                            <span class="badge {{ 'text-bg-success' if task in agent_routes else 'text-bg-secondary' }}">{{ 'Bereit' if task in agent_routes else 'Nicht konfiguriert' }}</span></div>
+                          </div>
+                          <p class="small text-secondary my-2">{{ descriptions[task] }}</p>
                           {% if task in agent_routes %}
-                          {{ agent_routes[task].name }} · {{ agent_routes[task].model_id }}
-                          <span class="badge text-bg-light border text-dark">{{ 'Streaming aktiviert' if agent_routes[task].stream_enabled else 'Antwort nach Abschluss' }}</span>
-                          <div class="text-secondary small">{{ agent_routes[task].destination }}</div>
-                          {% else %}<span class="text-warning">Nicht konfiguriert – Einzelauftrag derzeit nicht verfügbar</span>{% endif %}
-                        </dd>
+                            <dl class="small mb-0">
+                              <dt>Anbieter und Modell</dt><dd class="text-break mb-1">{{ agent_routes[task].name }} · {{ agent_routes[task].model_id }}</dd>
+                              <dt>Empfänger</dt><dd class="text-break mb-1">{{ agent_routes[task].destination }}</dd>
+                              <dt>Antwortmodus</dt><dd class="mb-0">{{ 'Streaming aktiviert' if agent_routes[task].stream_enabled else 'Antwort nach Abschluss' }}</dd>
+                            </dl>
+                          {% else %}<p class="small text-secondary mb-0">Einzelauftrag derzeit nicht verfügbar.</p>{% endif %}
+                        </article>
                       {% endfor %}
-                    </dl>
-                  </div>
+                    </div>
+                  </section>
                   <form method="post" action="/laws-assistant/{{ selected.id }}/agents" class="border rounded-3 p-3 mb-3" data-law-analysis-form>
                     <input type="hidden" name="csrf" value="{{ csrf }}">
                     <fieldset class="mb-3">
@@ -353,12 +363,21 @@
                   {% set structure = analysis_results.get('structure', {}) %}
                   {% set metadata = analysis_results.get('metadata', {}) %}
                   {% set verification = analysis_results.get('verification', {}) %}
-                  {% set coverage = verification.get('coverage', {}) %}
-                  <p class="small text-secondary">Textabdeckung der Gegenprüfung: 
-                    <strong>{{ 'Gesamter importierter Text wurde abschnittsweise an das Modell übermittelt' if coverage.get('mode') == 'full_text_submitted' else 'Nur Auszüge / Stichprobe' }}</strong>.
-                    {{ coverage.get('sections_analyzed', 0) }} von {{ coverage.get('sections_total', '?') }} Abschnitt(en), {{ coverage.get('source_chars', 0) }} Quellzeichen.
-                    Fundstellen sind Zeichenpositionen des OCR-/MarkItDown-Textes, keine amtlichen PDF-Seitenbelege.
-                  </p>
+                  <h4 class="h6 mt-3">Textabdeckung je Agent</h4>
+                  <div class="law-agent-grid mb-3" aria-label="Textabdeckung je Agent">
+                    {% for label,result in [('Gliederung',structure), ('Stammdaten',metadata), ('Gegenprüfung',verification)] %}
+                      {% set coverage = result.get('coverage', {}) %}
+                      <div class="law-agent-card">
+                        <strong>{{ label }}</strong>
+                        {% if coverage %}
+                        <div class="small mt-1">{{ 'Gesamter importierter Text wurde abschnittsweise an das Modell übermittelt' if coverage.get('mode') == 'full_text_submitted' else 'Nur Auszüge / Stichprobe' }}</div>
+                        <div class="small text-secondary mt-1">{{ coverage.get('sections_analyzed', 0) }} von {{ coverage.get('sections_total', '?') }} Abschnitt(en) · {{ coverage.get('source_chars', 0) }} Quellzeichen</div>
+                        {% elif result %}<div class="small text-secondary mt-1">Älterer Befund ohne Abdeckungsnachweis.</div>
+                        {% else %}<div class="small text-secondary mt-1">Nicht ausgeführt.</div>{% endif %}
+                      </div>
+                    {% endfor %}
+                  </div>
+                  <p class="small text-secondary">Fundstellen sind Zeichenpositionen des OCR-/MarkItDown-Textes, keine amtlichen PDF-Seitenbelege. Vollständige Übermittlung ist keine Garantie für vollständige Prüfung.</p>
                   <div class="law-results-summary" aria-label="Zusammenfassung der KI-Fundstellen">
                     <span><i class="fa-solid fa-id-card me-1" aria-hidden="true"></i><strong>{{ metadata.get('fields', [])|length }}</strong> Stammdaten</span>
                     <span><i class="fa-solid fa-list-ol me-1" aria-hidden="true"></i><strong>{{ structure.get('headings', [])|length }}</strong> Gliederungen</span>
