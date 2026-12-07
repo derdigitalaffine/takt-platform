@@ -16,9 +16,14 @@ def _esc(text: str) -> str:
         .replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\\n")
 
 
+def _single_line(text: str) -> str:
+    """Rohe iCalendar-Werte dürfen keine zusätzlichen Inhaltszeilen erzeugen."""
+    return (text or "").replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+
+
 def _param(text: str) -> str:
     """Parameterwert (z. B. CN) in Anführungszeichen, ohne verbotene Zeichen."""
-    return '"' + (text or "").replace('"', "'").replace("\n", " ") + '"'
+    return '"' + _single_line(text).replace('"', "'") + '"'
 
 
 def _fold(line: str) -> str:
@@ -50,9 +55,9 @@ def build(*, method: str, uid: str, sequence: int, start: datetime, minutes: int
         f"PRODID:{PRODID}",
         "VERSION:2.0",
         "CALSCALE:GREGORIAN",
-        f"METHOD:{method}",
+        f"METHOD:{_single_line(method)}",
         "BEGIN:VEVENT",
-        f"UID:{uid}",
+        f"UID:{_single_line(uid)}",
         f"SEQUENCE:{sequence}",
         f"DTSTAMP:{_dt(utcnow())}",
         f"DTSTART:{_dt(start)}",
@@ -60,7 +65,7 @@ def build(*, method: str, uid: str, sequence: int, start: datetime, minutes: int
         f"SUMMARY:{_esc(title)}",
         f"DESCRIPTION:{_esc(description)}",
         f"LOCATION:{_esc(location)}",
-        f"URL:{url}",
+        f"URL:{_single_line(url)}",
         f"STATUS:{'CANCELLED' if cancelled else 'CONFIRMED'}",
         "TRANSP:OPAQUE",
         "CLASS:PUBLIC",
@@ -68,10 +73,10 @@ def build(*, method: str, uid: str, sequence: int, start: datetime, minutes: int
         "X-MICROSOFT-CDO-INTENDEDSTATUS:BUSY",
     ]
     if organizer and organizer[1]:
-        lines.append(f"ORGANIZER;CN={_param(organizer[0])}:mailto:{organizer[1]}")
+        lines.append(f"ORGANIZER;CN={_param(organizer[0])}:mailto:{_single_line(organizer[1])}")
     for name, email in attendees:
         lines.append(f"ATTENDEE;CN={_param(name or email)};CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;"
-                     f"PARTSTAT={'NEEDS-ACTION' if rsvp else 'ACCEPTED'};RSVP={'TRUE' if rsvp else 'FALSE'}:mailto:{email}")
+                     f"PARTSTAT={'NEEDS-ACTION' if rsvp else 'ACCEPTED'};RSVP={'TRUE' if rsvp else 'FALSE'}:mailto:{_single_line(email)}")
     if not cancelled and alarm_minutes:
         lines += ["BEGIN:VALARM", "ACTION:DISPLAY", f"DESCRIPTION:{_esc(title)}",
                   f"TRIGGER:-PT{alarm_minutes}M", "END:VALARM"]

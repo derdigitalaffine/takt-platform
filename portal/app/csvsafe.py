@@ -13,8 +13,12 @@ _NUMBER = re.compile(r"[+-]?\d[\d.,]*")
 
 
 def cell(value):
-    if isinstance(value, str) and value.startswith(_DANGER) and not _NUMBER.fullmatch(value):
-        return "'" + value
+    if isinstance(value, str):
+        # Tabellenprogramme können führende Leerzeichen oder Steuerzeichen ignorieren.
+        if (value.startswith(_DANGER + ("\n",))
+                or value.lstrip().startswith(_DANGER + ("＝", "＋", "－", "＠"))):
+            if not _NUMBER.fullmatch(value):
+                return "'" + value
     return value
 
 
