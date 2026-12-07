@@ -69,11 +69,17 @@ def collect(db, user, modules, *, now=None):
         from . import tasks as native
         from .task_models import Task, TaskCheck
         from sqlalchemy import select
+        from sqlalchemy.orm import joinedload
         from .kita_be_tasks import represented as kita_represented, eligible as kita_eligible
         proxy_ids = kita_represented(db, user) if "kita_be" in modules and kita_eligible(user) else set()
-        rows = db.scalars(native.visible_query(user)).all()
+        rows = db.scalars(native.visible_query(user).options(joinedload(Task.assignee))).all()
         visible_ids = {task.id for task in rows}
-        unfinished = set(db.scalars(select(TaskCheck.task_id).where(TaskCheck.task_id.in_(visible_ids), TaskCheck.done.is_(False))))
+        predecessors_by_task = native.blockers_by_task(db, visible_ids)
+        unfinished = set()
+        ids = list(visible_ids)
+        for offset in range(0, len(ids), 500):
+            unfinished.update(db.scalars(select(TaskCheck.task_id).where(
+                TaskCheck.task_id.in_(ids[offset:offset + 500]), TaskCheck.done.is_(False)).distinct()))
         for task in rows:
             # A parent Anliegen task remains stored and retains its history,
             # but the actual open process step is the single actionable item
@@ -82,7 +88,7 @@ def collect(db, user, modules, *, now=None):
                     and task.source_id.isdigit()
                     and int(task.source_id) in shadow_case_ids):
                 continue
-            predecessors = native.blockers(db, task)
+            predecessors = predecessors_by_task.get(task.id, [])
             blocked = bool(predecessors)
             proxy = task.source_type == "kita_be" and task.assignee_id in proxy_ids
             own = task.assignee_id == user.id or proxy
