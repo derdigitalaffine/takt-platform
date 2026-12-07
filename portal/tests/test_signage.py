@@ -196,7 +196,8 @@ def test_calendar_event_occupancy_requires_explicit_room_binding_and_does_not_le
     url = f"/signage/view/{sid}"
     assert "GEHEIMER PERSONALTERMIN" not in client().get(url).text
     # No accidental calendar publication merely because the screen exists.
-    assert "Heute sind keine bestätigten Buchungen eingetragen" in client().get(url).text
+    assert "Keine verlässlichen Belegungsdaten verfügbar" in client().get(url).text
+    assert "GEHEIMER PERSONALTERMIN" not in client().get(url).text
     csrf = csrf_of(c.get("/signage").text)
     r = c.post(f"/signage/room/{room_id}/calendar",
                data={"csrf": csrf, "calendar_id": str(calendar_id)})
@@ -536,3 +537,22 @@ def test_org_scope_precedes_directory_and_wayfinding_limits():
         assert [p["number"] for p in signage.waypoints(db, screen)] == ["Z1"]
         # Keep the large fixture out of unrelated display tests.
         db.rollback()
+
+def test_civic_monitor_design_and_inventory_keep_publication_separate():
+    c = _admin()
+    sid = _screen(c, "Behördenmonitor Test", kind="directory")
+    csrf = csrf_of(c.get(f"/signage/{sid}/edit").text)
+    response = c.post(f"/signage/{sid}/save", data={
+        "csrf": csrf, "name": "Behördenmonitor Test", "kind": "directory",
+        "visibility": "private", "enabled": "1", "data_level": "busy", "design": "civic",
+        "background": "#111e30", "foreground": "#f8fafc", "accent": "#42d4ad",
+        "layout_json": '["directory"]',
+    })
+    assert response.status_code == 303
+    preview = c.get(f"/signage/{sid}/preview")
+    assert preview.status_code == 200 and 'data-sg-design="civic"' in preview.text
+    assert "signage-design-civic.css" in preview.text and "sd-civic-header" in preview.text
+    assert client().get(f"/signage/view/{sid}").status_code == 404
+    inventory = c.get("/signage/screens")
+    assert inventory.status_code == 200 and "sg-thumb-civic" in inventory.text
+    assert "data-sg-screen-visibility" in inventory.text and "data-sg-screen-enabled" in inventory.text
