@@ -212,3 +212,68 @@ def test_restore_does_not_link_a_reused_source_id(db):
     db.flush();db.refresh(newer)
     assert newer.dms_record_id is None
     db.delete(db.get(DmsRecord,record_id));db.delete(newer);db.flush();db.delete(area);db.commit()
+
+
+def test_search_count_and_stable_pages(db, monkeypatch):
+    from sqlalchemy import event
+    from app.db import DmsAccess
+    suffix = secrets.token_hex(4)
+    reader = User(name="DMS page reader", email=f"dms-reader-{suffix}@example.org", password_hash="unused")
+    allowed = DmsArea(name="Allowed " + suffix)
+    hidden = DmsArea(name="Hidden " + suffix)
+    db.add_all([reader, allowed, hidden])
+    db.flush()
+    db.add(DmsAccess(area_id=allowed.id, user_id=reader.id, level=dms.READ))
+    now = utcnow()
+    records = [DmsRecord(area_id=allowed.id, title=f"Page {i}", kind="manuell", received_at=now) for i in range(7)]
+    db.add_all(records + [
+        DmsRecord(area_id=hidden.id, title="Hidden", kind="manuell", received_at=now),
+        DmsRecord(area_id=allowed.id, title="Archived", kind="manuell", archived_at=now),
+    ])
+    db.flush()
+    statements = []
+    connection = db.connection()
+    def track(conn, cursor, statement, parameters, context, executemany):
+        if "dms_records" in statement.lower():
+            statements.append(statement.lower())
+    event.listen(connection, "before_cursor_execute", track)
+    try:
+        first, total = dms.search(db, reader, {}, limit=3)
+        second, total2 = dms.search(db, reader, {}, limit=3, offset=3)
+        assert total == total2 == 7
+        assert [x.id for x in first + second] == [x.id for x in records[:6]]
+        counts = [s for s in statements if "count(" in s]
+        assert len(counts) == 2 and all("order by" not in s for s in counts)
+        archived, archive_count = dms.search(db, reader, {"state": "archive"})
+        assert archive_count == 1 and archived[0].title == "Archived"
+    finally:
+        event.remove(connection, "before_cursor_execute", track)
+        db.rollback()
+
+
+def test_levels_reuse_area_snapshot_with_read_only_substitution(db, monkeypatch):
+    from unittest.mock import Mock
+    from app import absence
+    from app.db import DmsAccess
+    suffix = secrets.token_hex(4)
+    reader = User(name="Deputy", email=f"deputy-{suffix}@example.org", password_hash="unused")
+    owner = User(name="Owner", email=f"owner-{suffix}@example.org", password_hash="unused")
+    root = DmsArea(name="Root " + suffix)
+    db.add_all([reader, owner, root])
+    db.flush()
+    child = DmsArea(name="Child", parent_id=root.id)
+    db.add(child)
+    db.flush()
+    db.add_all([DmsAccess(area_id=root.id, user_id=owner.id, level=dms.WRITE),
+                DmsAccess(area_id=child.id, user_id=reader.id, level=dms.WRITE)])
+    db.flush()
+    monkeypatch.setattr(absence, "represented", lambda db, user: [owner.id])
+    load = Mock(wraps=dms.areas)
+    monkeypatch.setattr(dms, "areas", load)
+    try:
+        levels = dms.levels(db, reader)
+        assert levels[root.id] == dms.READ
+        assert levels[child.id] == dms.WRITE
+        assert load.call_count == 1
+    finally:
+        db.rollback()
