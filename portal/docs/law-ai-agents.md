@@ -1,6 +1,6 @@
 # TAKT Ortsrecht – mehrstufige LLM-Redaktionsagenten
 
-**Stand: Dezember 2026 (bis einschließlich PR #517).** Der Ortsrecht-Assistent verbindet geschützten Originalimport, lokale Texterkennung mit MarkItDown, PyMuPDF und Tesseract sowie drei spezialisierte KI-Redaktionsagenten. Die fachliche Veröffentlichung bleibt von der KI-Analyse getrennt.
+**Stand: Dezember 2026 (bis einschließlich PR #518).** Der Ortsrecht-Assistent verbindet geschützten Originalimport, lokale Texterkennung mit MarkItDown, PyMuPDF und Tesseract sowie drei spezialisierte KI-Redaktionsagenten. Die fachliche Veröffentlichung bleibt von der KI-Analyse getrennt.
 
 ## Wie die Analyse startet
 
@@ -68,6 +68,7 @@ Hinweis: Anders als ein echter serverseitiger Zwischenstand ist die aktuelle Bro
 - Mehrfach vorkommende Zitate werden dokumentweit erkannt. Mehrdeutige Gliederungs- und Fundstellenaktionen werden nicht unmittelbar angewendet. Überschriften werden nach Quellposition sortiert.
 - Unterschiedliche belegte Stammdatenwerte werden als Konflikt markiert; die direkte Übernahme wird gesperrt. Kritische Befunde werden vor niedrigeren Prioritäten angezeigt und vor dem Anzeigelimit berücksichtigt.
 - Die private Historie listet die letzten 30 Prüfaufträge dieses Entwurfs mit Agentenumfang, Modus und Status. Alte Ergebnisse sind auswählbar, solange der Quelltext unverändert ist. Das Prüfprotokoll verwendet den historischen Anbieter-/Modellsnapshot, nicht die aktuelle Konfiguration.
+- Fundstellen aller drei Agenten öffnen den Editor ohne Seitenwechsel; der Rücksprung erhält ungespeicherte Eingaben. Die Gegenprüfung bietet Suche und Prioritätsfilter. Mehrdeutige Offsets nach Textänderungen werden nicht blind übernommen; das Ersetzen bearbeiteter Stammdaten erfordert eine Bestätigung.
 - Auftragsbezogene SSE- und JSON-Statusabfragen halten mehrere Prüfungen auseinander. Ein abgebrochener Auftrag darf nicht nachträglich als erfolgreich markiert werden.
 
 ## Live-Feedback und Streaming-Modelle
@@ -98,7 +99,7 @@ cd portal
 python -m pytest -q tests/test_law_ai_agents.py tests/test_law_ai_coverage.py tests/test_law_ai_controls.py tests/test_law_ai_slow_models.py tests/test_law_ai_workspace_ux.py tests/test_law_ai_staging.py tests/test_law_ocr_queue.py
 ```
 
-Die Agententests verwenden **Fake-LLM-Modelle** und senden keine echten Daten; geprüft werden getrennte Modellrouten, JSON-Schemas, erfundene Belegstellen, Rollenkontrolle, Providerwechsel, Quelltext-Fingerabdruck und Nichtveröffentlichung. Die gesamte Portal-Suite und die vorhandenen OCR-Image-Smokes bleiben Merge-Gates.
+Die Agententests verwenden **Fake-LLM-Modelle** und senden keine echten Daten; geprüft werden getrennte Modellrouten, JSON-Schemas, erfundene Belegstellen, Rollenkontrolle, Providerwechsel, Quelltext-Fingerabdruck und Nichtveröffentlichung. Die gesamte Portal-Suite und die vorhandenen OCR-Image-Smokes bleiben Merge-Gates. Zusätzlich prüft der UI-Workflow fünf JavaScript-Verhaltensfälle mit `node --test portal/tests/test_law_agent_review_client.js` (vom Repository-Stamm aus).
 
 ## Nicht Bestandteil dieses Slices
 
