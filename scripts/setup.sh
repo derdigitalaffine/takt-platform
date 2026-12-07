@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Erzeugt .env mit Domains und zufälligen Secrets und legt die Datenordner an.
 set -euo pipefail
+ORIGINAL_UMASK=$(umask)
 umask 077
 
 cd "$(dirname "$0")/.."
@@ -9,6 +10,7 @@ cd "$(dirname "$0")/.."
 SEARXNG_MODE=ask
 CONFERENCE_MODE=keep
 RECORDING_MODE=keep
+APPLY=0
 FORCE=0
 for arg in "$@"; do
   case "$arg" in
@@ -18,10 +20,12 @@ for arg in "$@"; do
     --disable-recording) RECORDING_MODE=disable ;;
     --enable-searxng) SEARXNG_MODE=enable ;;
     --disable-searxng) SEARXNG_MODE=disable ;;
+    --apply) APPLY=1 ;;
     --force) FORCE=1 ;;
     -h|--help)
-      echo "Verwendung: ./scripts/setup.sh [--enable-conferences|--disable-conferences] [--enable-recording|--disable-recording] [--enable-searxng|--disable-searxng] [--force]"
+      echo "Verwendung: ./scripts/setup.sh [--enable-conferences|--disable-conferences] [--enable-recording|--disable-recording] [--enable-searxng|--disable-searxng] [--apply] [--force]"
       echo "Vorhandene .env: Profile verwalten und Altinstallationen migrieren, ohne Secrets zu ändern."
+      echo "--apply: deaktivierte Dienste gezielt stoppen und konfigurierte Dienste starten (ohne Daten zu löschen)."
       exit 0 ;;
     *) echo "Unbekannte Option: $arg" >&2; exit 2 ;;
   esac
@@ -129,6 +133,9 @@ configure_conferences() {
     if [ "$previous" = 0 ] && [ -t 0 ] && [ "${RECONFIGURE:-0}" = 1 ]; then
       meet=$(ask "Separate Domain für Videokonferenzen" "$(env_get MEET_DOMAIN)")
       ip=$(ask "Öffentliche IP für die Videobridge" "$(env_get JVB_ADVERTISE_IPS)")
+      if [ -z "$meet" ] || [ "$meet" = "$(env_get PORTAL_DOMAIN)" ]; then
+        echo "Portal- und Konferenzdomain müssen verschieden sein." >&2; return 1
+      fi
       env_set MEET_DOMAIN "$meet"
       env_set PUBLIC_URL "https://$meet"
       env_set JVB_ADVERTISE_IPS "$ip"
@@ -154,6 +161,22 @@ configure_conferences() {
   echo "Konferenzen: $current · Aufzeichnung: $recording"
 }
 
+apply_stack() {
+  [ "$APPLY" = 1 ] || return 0
+  docker compose config --quiet
+  # Only stop services explicitly disabled by configuration; never down -v.
+  if [ "$(env_get ENABLE_RECORDING)" = 0 ]; then
+    docker compose --profile recording stop jibri
+  fi
+  if [ "$(env_get TAKT_CONFERENCES_ENABLED)" = 0 ]; then
+    docker compose --profile conference stop web jicofo jvb prosody
+  fi
+  if [ "$(env_get SEARXNG_ENABLED)" = 0 ]; then
+    docker compose --profile searxng stop searxng
+  fi
+  docker compose up -d --build
+}
+
 if [ -f .env ] && [ "$FORCE" -eq 0 ]; then
   echo "== TAKT-Setup: vorhandene Installation =="
   echo "Domains, Admin-Zugang und alle bestehenden Secrets bleiben unverändert."
@@ -164,6 +187,7 @@ if [ -f .env ] && [ "$FORCE" -eq 0 ]; then
   echo "Beim Abschalten zuerst gezielt stoppen: docker compose --profile recording stop jibri; ggf. docker compose --profile conference stop web prosody jicofo jvb"
   echo "Änderungen übernehmen: docker compose up -d --build"
   echo "Beim Deaktivieren ggf. zuvor: docker compose --profile searxng stop searxng"
+  apply_stack
   exit 0
 fi
 
@@ -224,6 +248,7 @@ chmod 600 .env
 configure_conferences
 configure_searxng
 
+umask "$ORIGINAL_UMASK"
 mkdir -p data/{web/crontabs,transcripts,prosody/config,prosody/prosody-plugins-custom,jicofo,jvb,jibri,recordings,portal,caddy/data,caddy/config,caddy/conf,portal-rooms,portal-chat}
 chmod +x jibri/finalize.sh
 # Jibri schreibt als eigener Benutzer in das Aufnahmeverzeichnis
@@ -247,4 +272,5 @@ echo "             Portal ein: Admin > HTTPS & Zertifikat (DNS muss auf diesen S
 echo
 echo "Firewall: TCP 80 und 443 freigeben."
 if [ "$(env_get TAKT_CONFERENCES_ENABLED)" = 1 ]; then echo "Zusätzlich UDP ${JVB_PORT:-10000} für Jitsi freigeben."; fi
-echo "Start:     docker compose up -d --build"
+echo "Start:     docker compose up -d --build (oder ./scripts/setup.sh --apply)"
+apply_stack
