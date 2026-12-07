@@ -3,10 +3,22 @@
   const search = document.querySelector('[data-sg-screen-search]');
   if (search) {
     const cards = [...document.querySelectorAll('[data-sg-screen-item]')];
-    search.addEventListener('input', () => {
-      const q = search.value.trim().toLocaleLowerCase('de-DE');
-      for (const card of cards) card.hidden = !!q && !card.textContent.toLocaleLowerCase('de-DE').includes(q);
-    });
+    const controls = ['visibility', 'enabled', 'kind'].map(key => [key, document.querySelector('[data-sg-screen-' + key + ']')]);
+    const count = document.querySelector('[data-sg-screen-count]');
+    function filterScreens() {
+      const q = search.value.trim().toLocaleLowerCase('de-DE').split(/\s+/).filter(Boolean);
+      let visible = 0;
+      for (const card of cards) {
+        const match = q.every(term => card.textContent.toLocaleLowerCase('de-DE').includes(term)) &&
+          controls.every(([key, control]) => !control?.value || card.getAttribute('data-sg-' + key) === control.value);
+        card.hidden = !match;
+        if (match) visible++;
+      }
+      if (count) count.textContent = visible + ' von ' + cards.length + ' Anzeigen';
+    }
+    search.addEventListener('input', filterScreens);
+    controls.forEach(([, control]) => control?.addEventListener('change', filterScreens));
+    filterScreens();
   }
   const treeSearch = document.querySelector('[data-sg-tree-search]');
   if (treeSearch) {
