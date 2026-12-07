@@ -64,7 +64,9 @@ def csrf_token(session: dict) -> str:
 
 def csrf_valid(session: dict, token: str | None) -> bool:
     expected = session.get("csrf")
-    return bool(expected and token and hmac.compare_digest(expected, token))
+    return bool(isinstance(expected, str) and isinstance(token, str)
+                and expected and token and expected.isascii() and token.isascii()
+                and hmac.compare_digest(expected, token))
 
 
 # --- Räume & Jitsi-JWT ------------------------------------------------------
