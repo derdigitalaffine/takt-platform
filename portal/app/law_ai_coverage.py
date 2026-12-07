@@ -115,7 +115,14 @@ def aggregate(stage: str, parts: list[tuple[Section, dict, bool]],
     metadata_values: dict[str, set[str]] = {}
     excluded = 0
     navigation = law_ai_toc.toc_ranges(full_source)
+    global_offsets = {}
+    expected_start = 0
     for section, result, sampled in parts:
+        if (section.start != expected_start or section.end <= section.start
+                or section.end > len(full_source)
+                or full_source[section.start:section.end] != section.text):
+            raise ValueError("Ein Textabschnitt fehlt oder seine Quellposition ist ungültig.")
+        expected_start = section.end
         if sampled:
             warnings.append(f"Abschnitt {section.number}: Nur ausgewählte Textteile analysiert.")
         if section.split_line:
@@ -134,8 +141,7 @@ def aggregate(stage: str, parts: list[tuple[Section, dict, bool]],
             offsets = [section.start + p for p in law_ai_toc.source_line_offsets(section.text, quote)]
             usable = [p for p in offsets if not law_ai_toc.in_toc(
                 p, p + len(quote), navigation)]
-            # A repeated quote in the body is not a unique anchor:
-            # reject for structures and mark metadata as ambiguous.
+            # Keep the section-specific anchor but count all body occurrences.
             if not usable:
                 excluded += 1
                 continue
@@ -143,27 +149,36 @@ def aggregate(stage: str, parts: list[tuple[Section, dict, bool]],
             if full_source[absolute_pos:absolute_pos + len(quote)] != quote:
                 excluded += 1
                 continue
+            if quote not in global_offsets:
+                global_offsets[quote] = [p for p in law_ai_toc.source_line_offsets(full_source, quote)
+                                         if not law_ai_toc.in_toc(p, p + len(quote), navigation)]
             candidate = dict(item)
             candidate.update({
                 "section": section.number,
                 "source_start": absolute_pos,
                 "source_end": absolute_pos + len(quote),
-                # A quote can be repeated in the same source section. In that
-                # case no precise *semantic* occurrence is proven; prohibit
-                # direct one-click transformations in the UI.
-                "quote_occurrences": len(usable),
+                "quote_occurrences": len(global_offsets[quote]),
             })
             fingerprint = (candidate.get("field"), candidate.get("value"),
-                           candidate.get("level"), quote, absolute_pos)
+                           candidate.get("level"), candidate.get("severity"),
+                           candidate.get("reason"), quote, absolute_pos)
             if fingerprint in seen:
                 continue
             seen.add(fingerprint)
             if stage == "law_metadata":
                 metadata_values.setdefault(str(item.get("field")), set()).add(str(item.get("value")))
-            if len(accumulated) < MAX_COMBINED_ITEMS:
-                accumulated.append(candidate)
-            else:
-                excluded += 1
+            accumulated.append(candidate)
+    if stage == "law_verify":
+        severity_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+        accumulated.sort(key=lambda item: (severity_rank.get(item.get("severity"), 4),
+                                           item["source_start"]))
+    elif stage == "law_structure":
+        accumulated.sort(key=lambda item: item["source_start"])
+    if stage == "law_metadata":
+        for candidate in accumulated:
+            candidate["conflicting"] = len(metadata_values.get(candidate["field"], ())) > 1
+    excluded += max(0, len(accumulated) - MAX_COMBINED_ITEMS)
+    accumulated = accumulated[:MAX_COMBINED_ITEMS]
     if excluded:
         warnings.append(
             f"{excluded} Fundstelle(n) nicht übernommen oder wegen des Anzeigelimits ausgelassen."
