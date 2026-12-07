@@ -1,8 +1,8 @@
 # TAKT-Benutzerhandbuch
 
-**Startseite aller Bedienungsanleitungen · aktualisiert im November 2026**
+**Startseite aller Bedienungsanleitungen · aktualisiert im Dezember 2026**
 
-Willkommen im TAKT-Portal. Die Dokumentation ist jetzt **nach Aufgaben gegliedert**: eine eigenständige **Grundlagenanleitung** für Anmeldung und die Bedienoberfläche sowie **je eine Anleitung pro aktivierbarem Fachmodul**. So findest du deinen Arbeitsablauf, ohne in einem sehr langen Handbuch nach Kapitelnummern suchen zu müssen.
+Willkommen bei TAKT, der modularen Arbeits- und Verwaltungsplattform für Kommunen. Aufgaben, Fachverfahren, Bürgerservice, Wissen und Zusammenarbeit stehen im Mittelpunkt; Videokonferenzen sind ein integrierter Teilbereich. Die Dokumentation ist **nach Aufgaben gegliedert**: eine eigenständige **Grundlagenanleitung** für Anmeldung und die Bedienoberfläche sowie **je eine Anleitung pro aktivierbarem Fachmodul**. So findest du deinen Arbeitsablauf, ohne in einem sehr langen Handbuch nach Kapitelnummern suchen zu müssen.
 
 > **Du siehst einen Menüpunkt nicht?** Nicht alle Module sind in jeder Organisation aktiviert. Zusätzlich entscheiden persönliche und organisatorische Rechte, welche Aufgaben und Informationen du sehen oder bearbeiten darfst.
 
@@ -25,9 +25,11 @@ Willkommen im TAKT-Portal. Die Dokumentation ist jetzt **nach Aufgaben geglieder
 - **Büros zuordnen oder digitale Wegweiser erstellen:** [Digital Signage](handbuch/module/digital-signage.md)
 - **Eine interne Frage an den KI-Assistenten stellen:** [TAKT Agent](handbuch/module/takt-agent.md)
 
+- **Eine Satzung aus einem PDF vorbereiten und prüfen:** [Rechtstexte und Ortsrecht-Assistent](handbuch/module/rechtstexte.md)
+
 ## Modulanleitungen
 
-Alle **22 konfigurierbaren Module** aus dem aktuellen Portal sowie zusätzlich die übergreifenden Arbeitsbereiche Meetings, Abwesenheiten und Zahlungen haben eine eigene Anleitung. Die Reihenfolge entspricht typischen Arbeitsaufgaben, nicht technischen Modulkennungen.
+Die konfigurierbaren Fachmodule und die übergreifenden Arbeitsbereiche haben eigene Anleitungen. Die Reihenfolge entspricht typischen Arbeitsaufgaben, nicht technischen Modulkennungen.
 
 ### Mein Arbeitsplatz
 

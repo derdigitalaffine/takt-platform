@@ -1,6 +1,6 @@
 # Rechtstexte & Ortsrecht
 
-**TAKT-Benutzeranleitung · aktualisiert: November 2026**
+**TAKT-Benutzeranleitung · aktualisiert: Dezember 2026**
 
 [← Alle Anleitungen](../../BENUTZERHANDBUCH.md) · [Grundlagen & Anmeldung](../grundlagen.md) · [Admin-Handbuch](../../ADMIN-HANDBUCH.md)
 
@@ -8,7 +8,7 @@
 >
 > **Für wen?** Bürgerinnen und Bürger für veröffentlichte Texte; berechtigte Redaktion für Pflege und Freigaben.
 
-**Im Portal öffnen:** `/recht` (sofern für dich freigeschaltet). Wenn du den Eintrag nicht siehst, nutze **Module entdecken** oder frage nach deinen Rechten.
+**Im Portal öffnen:** `/recht` zum Lesen, `/laws` zum Pflegen und `/laws-assistant` für den geschützten Ortsrecht-Assistenten (entsprechende Berechtigungen vorausgesetzt). Wenn du den Eintrag nicht siehst, nutze **Module entdecken** oder frage nach deinen Rechten.
 
 ## Schnellstart: So gehst du vor
 
@@ -17,6 +17,20 @@
 3. Berechtigte Redaktionen erfassen neue oder geänderte Texte und kontrollieren Veröffentlichung und Historie.
 
 **Wichtig:** Nur freigegebene Fassungen als verbindlich behandeln. Entwürfe sind keine veröffentlichte Rechtsgrundlage.
+
+## Satzungen mit dem Ortsrecht-Assistenten vorbereiten
+
+1. Öffne in der Rechtstextverwaltung den **Ortsrecht-Assistenten**. Importiere PDF, Word, Bild, Markdown oder Text; bei Bedarf starte die lokale Texterkennung (OCR). Die Originaldatei bleibt unverändert.
+2. Prüfe den erkannten Text. Im Bereich **KI-Agenten** stehen – sofern freigeschaltet – Gliederung, Stammdaten und Texttreue zur Verfügung. Du kannst einen Agenten einzeln oder alle gemeinsam ausführen.
+3. Wähle **Schnellcheck** (lange Texte in Auszügen) oder **Gesamter Text** (abschnittsweise Übermittlung innerhalb des Zeichenlimits). Kontrolliere Modell, Empfänger und mögliche zusätzliche Anfragen und bestätige erst dann die Übermittlung.
+4. Öffne die Ergebnisse. Jeder Agent weist seine eigene Textabdeckung aus; widersprüchliche Stammdaten erfordern manuelle Klärung. Kritische Befunde sind priorisiert und lassen sich durchsuchen und filtern.
+5. Über die Fundstellenmarkierung gelangst du direkt zum Text im eingeblendeten Editor; mit dem Rücksprung kehrst du zum Befund zurück. Bereits bearbeitete Stammdaten werden nicht ohne zusätzliche Bestätigung ersetzt. Mehrdeutige Fundstellen sind manuell zu prüfen.
+6. In der **Prüfhistorie** findest du die letzten 30 Aufträge einschließlich Einzelprüfungen, Abbrüchen und Modellzuweisung. Ergebnisse einer veränderten Quellfassung stehen nicht zur Übernahme bereit.
+7. Vergleiche Titel, Daten, Wortlaut und Gliederung mit der Originaldatei. Prüfe den Markdown-Text und bestätige die Übernahme als **unveröffentlichten Entwurf**. Die Veröffentlichung erfolgt anschließend separat in der Rechtstextverwaltung.
+
+**Grenzen:** Ein KI-Befund ist keine juristische Prüfung oder amtliche Richtigkeitsbestätigung. Selbst eine vollständige Textübermittlung beweist nicht, dass die KI alle Fehler erkannt hat. Browseränderungen sind bis zur Übernahme nicht dauerhaft gespeichert. Die KI erhält nur den importierten Textvorschlag, nicht das Original als Binärdatei oder deine ungespeicherten Bearbeitungen.
+
+[Technische Dokumentation und administrative Modellzuweisung](../../../portal/docs/law-ai-agents.md).
 
 ## Ausführliche Bedienung
 
