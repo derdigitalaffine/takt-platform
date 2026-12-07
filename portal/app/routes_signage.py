@@ -513,11 +513,21 @@ async def signage_heartbeat(device_id: int, request: Request, db: Session = Depe
                         headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
 
+@app.get("/signage/api/device/{device_id:int}/display")
+def signage_device_display(device_id: int, request: Request, db: Session = Depends(get_db)):
+    """Paired desktop player: same privacy projection as the public kiosk."""
+    rate_limit(request, "signage-device-display-ip", limit=600, window=60)
+    device, screen = _device_access(request, db, device_id)
+    rate_limit(request, "signage-device-display", limit=20, window=60, key=str(device.id))
+    return _render_display(request, db, screen, public=True)
+
+
 @app.get("/signage/api/device/{device_id:int}/manifest")
 def signage_device_manifest(device_id: int, request: Request, db: Session = Depends(get_db)):
     """Machine-readable player feed, limited to the same safe kiosk projection."""
     rate_limit(request, "signage-manifest", limit=120, window=60)
     _, screen = _device_access(request, db, device_id)
+    _assert_screen_scope(db, screen)
     projected = signage.context(db, screen, public=True)
     events = [{
         "start": ev["start"].isoformat(), "end": ev["end"].isoformat(),
@@ -533,7 +543,8 @@ def signage_device_manifest(device_id: int, request: Request, db: Session = Depe
                   "logo": f"/org/{org.id}/logo" if org and org.logo else None},
         "room": {"number": projected["room"].number,
                  "name": projected["room"].name} if projected["room"] else None,
-        "status": {"busy": bool(projected["busy"]), "updated_at": projected["now"].isoformat()},
+        "status": {"busy": bool(projected["busy"]), "known": projected["occupancy_known"],
+                   "updated_at": projected["now"].isoformat()},
         "events": events,
         "directory": projected["staff"],
         "waypoints": projected["waypoints"],
