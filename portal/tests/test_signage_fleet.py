@@ -161,3 +161,44 @@ def test_telemetry_state_and_credential_revoke_does_not_expose_old_diagnostics()
     assert any(x["id"] == did and x["status"] == "revoked" for x in feed["devices"])
     assert client().post(f"/signage/api/device/{did}/heartbeat",
                          headers=_auth(secret)).status_code == 403
+
+
+def test_fleet_live_feed_tracks_diagnostics_versions_and_disabled_screens():
+    from app.signage_models import SignageScreen
+    c, sid, did, token = _paired()
+    def state():
+        feed = c.get("/signage/fleet/status").json()
+        return next(x for x in feed["devices"] if x["id"] == did)
+    url = f"/signage/api/device/{did}/heartbeat"
+    assert client().post(url, headers=_auth(token), json={
+        "platform": "linux", "screen_width": 1920, "screen_height": 1080,
+        "reported_screen_version": 0, "diagnostic_code": "render_error",
+    }).status_code == 200
+    row = state()
+    assert {"diagnostic", "version"} <= set(row["issues"])
+    assert row["diagnostic_label"] == "Darstellungsfehler"
+    assert row["screen_width"] == 1920 and row["platform"] == "linux"
+    assert client().post(url, headers=_auth(token), json={
+        "reported_screen_version": row["screen_version"], "diagnostic_code": "ok",
+    }).status_code == 200
+    assert state()["issues"] == []
+    with SessionLocal() as db:
+        db.get(SignageScreen, sid).enabled = False
+        db.commit()
+    assert state()["screen_enabled"] is False
+    assert state()["issues"] == ["disabled"]
+    assert client().post(url, headers=_auth(token)).status_code == 404
+
+
+def test_fleet_revoked_player_does_not_expose_telemetry_even_if_legacy_row_remains():
+    c, sid, did, token = _paired()
+    assert client().post(f"/signage/api/device/{did}/heartbeat", headers=_auth(token),
+                         json={"platform": "android", "client_version": "9.8.7",
+                               "diagnostic_code": "network_error"}).status_code == 200
+    with SessionLocal() as db:
+        db.get(SignageDevice, did).revoked = True
+        db.commit()
+    row = next(x for x in c.get("/signage/fleet/status").json()["devices"] if x["id"] == did)
+    assert row["status"] == "revoked"
+    assert row["platform"] is None and row["client_version"] is None
+    assert row["diagnostic_code"] is None and row["issues"] == []
