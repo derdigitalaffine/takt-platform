@@ -74,10 +74,17 @@ def clean_url(url: str) -> str | None:
     url = (url or "").strip()
     if url and "://" not in url and re.match(r"^[\w.-]+\.[a-z]{2,}(/|$)", url, re.I):
         url = "https://" + url
-    parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https") or not parsed.netloc or any(c in url for c in "\r\n\t "):
+    if len(url) > 4000 or any(c.isspace() or ord(c) < 32 or ord(c) == 127 or c == "\\" for c in url):
         return None
-    return url[:4000]
+    try:
+        parsed = urlparse(url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return None
+        # Der Portzugriff validiert auch ungültige und zu große Portnummern.
+        _ = parsed.port
+    except ValueError:
+        return None
+    return url
 
 
 def clean_tags(text: str) -> str:
@@ -131,7 +138,11 @@ def parse_agent(ua: str) -> dict:
 
 def record_visit(db, link: ShortLink, user_agent: str, referer: str) -> None:
     info = parse_agent(user_agent)
-    host = (urlparse(referer).hostname or "")[:255] if referer else ""
+    try:
+        host = (urlparse(referer).hostname or "")[:255] if referer else ""
+    except ValueError:
+        # Ein fehlerhafter optionaler HTTP-Header darf die Weiterleitung nicht blockieren.
+        host = ""
     db.add(ShortVisit(link_id=link.id, referer_host=host, browser=info["browser"], os=info["os"],
                       device=info["device"], bot=info["bot"]))
     if info["bot"]:
@@ -145,20 +156,28 @@ def record_visit(db, link: ShortLink, user_agent: str, referer: str) -> None:
 
 def stats(db, link: ShortLink, days: int = 30, include_bots: bool = False) -> dict:
     since = utcnow() - timedelta(days=days)
-    q = select(ShortVisit).where(ShortVisit.link_id == link.id, ShortVisit.at >= since)
+    q = select(ShortVisit.at, ShortVisit.browser, ShortVisit.os, ShortVisit.device,
+               ShortVisit.referer_host).where(ShortVisit.link_id == link.id, ShortVisit.at >= since)
     if not include_bots:
         q = q.where(ShortVisit.bot.is_(False))
-    visits = db.scalars(q).all()
+    # Nur die benötigten Spalten lesen, keine ORM-Objekte für sämtliche Aufrufe halten.
+    per_day, browsers, systems, devices, referers = (Counter() for _ in range(5))
+    total = 0
+    for at, browser, system, device, referer in db.execute(q.execution_options(yield_per=1000)):
+        per_day[to_local(at).date()] += 1
+        browsers[browser or "–"] += 1
+        systems[system or "–"] += 1
+        devices[device or "–"] += 1
+        referers[referer or "–"] += 1
+        total += 1
     today = to_local(utcnow()).date()
-    per_day = Counter(to_local(v.at).date() for v in visits)
     labels, values = [], []
     for i in range(days - 1, -1, -1):
         d = today - timedelta(days=i)
         labels.append(d.strftime("%d.%m."))
         values.append(per_day.get(d, 0))
-    top = lambda attr: Counter(getattr(v, attr) or "–" for v in visits).most_common(6)  # noqa: E731
-    return {"labels": labels, "counts": values, "total": len(visits), "browsers": top("browser"),
-            "os": top("os"), "devices": top("device"), "referers": top("referer_host")}
+    return {"labels": labels, "counts": values, "total": total, "browsers": browsers.most_common(6),
+            "os": systems.most_common(6), "devices": devices.most_common(6), "referers": referers.most_common(6)}
 
 
 def totals(db, owner_id: int | None = None) -> dict:
