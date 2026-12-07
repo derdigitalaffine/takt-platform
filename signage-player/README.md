@@ -15,7 +15,7 @@ bash setup-linux.sh
 bash run-linux.sh
 ```
 
-Der Assistent richtet eine eigene virtuelle Python-Umgebung ein und legt einen XDG-Autostarteintrag für den angemeldeten Benutzer an. Bei Bedarf `bash setup-linux.sh --no-autostart`. Nicht als root starten. Für Debian/Ubuntu sind je nach Desktop u. a. python3-venv, libxcb-cursor0, libnss3 und libegl1 erforderlich. Ein Raspberry Pi mit 64-Bit-OS ist ein mögliches Ziel, **sofern passende PySide6/Qt-WebEngine-Pakete und Grafiktreiber verfügbar sind**; ARM-Hardware ist noch nicht abgenommen.
+Der Assistent richtet eine eigene virtuelle Python-Umgebung ein und legt einen XDG-Autostarteintrag für den angemeldeten Benutzer an. Bei Bedarf `bash setup-linux.sh --no-autostart`. Nicht als root starten. Für Debian/Ubuntu sind je nach Desktop u. a. python3-venv, libxcb-cursor0, libnss3, libegl1, libxkbcommon-x11-0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-render-util0 und libxcb-xinerama0 erforderlich. Bei Qt-Startproblemen kann QT_DEBUG_PLUGINS=1 die fehlende Bibliothek anzeigen. Ein Raspberry Pi mit 64-Bit-OS ist ein mögliches Ziel, **sofern passende PySide6/Qt-WebEngine-Pakete und Grafiktreiber verfügbar sind**; ARM-Hardware ist noch nicht abgenommen.
 
 ### Windows
 
