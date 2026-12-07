@@ -688,6 +688,8 @@ def render(request: Request, name: str, user: User | None = None, **ctx) -> HTML
         "pipeline": PIPELINE,
         "active_statuses": ACTIVE_STATUSES,
         "meet_base_url": settings.meet_base_url,
+        "conferences_enabled": settings.conferences_enabled,
+        "recording_enabled": settings.recording_enabled,
         "modules": enabled_modules(),
         **navctx,
         "update_hint": _update_hint(user),
@@ -737,6 +739,9 @@ def unique_room(db: Session, base: str) -> str:
 
 
 def join_url(user: User, room: str, recording: bool = True, moderator: bool = True) -> str:
+    if not settings.conferences_enabled:
+        raise HTTPException(503, "Videokonferenzen sind auf diesem Server nicht aktiviert.")
+    recording = recording and settings.recording_enabled
     return f"{settings.meet_base_url}/{room}?{urlencode({'jwt': jitsi_token(user, room, recording, moderator)})}"
 
 
@@ -746,6 +751,8 @@ def hosts(user: User, meeting: Meeting | None) -> bool:
 
 
 def guest_join_url(name: str, room: str, uid: str, email: str = "") -> str:
+    if not settings.conferences_enabled:
+        raise HTTPException(503, "Videokonferenzen sind auf diesem Server nicht aktiviert.")
     return f"{settings.meet_base_url}/{room}?{urlencode({'jwt': guest_token(name, room, uid, email)})}"
 
 
@@ -1018,7 +1025,7 @@ def logout(request: Request, db: Session = Depends(get_db)):
 
 
 def anonymous_allowed(db: Session) -> bool:
-    return get_settings(db).get("allow_anonymous") == "1"
+    return settings.conferences_enabled and get_settings(db).get("allow_anonymous") == "1"
 
 
 def session_user(request: Request, db: Session) -> User | None:
@@ -1034,6 +1041,8 @@ def jitsi_auth(request: Request, room: str = "", db: Session = Depends(get_db)):
     """Ziel von TOKEN_AUTH_URL: Jitsi schickt hierher, wenn ein Raum Anmeldung verlangt
     ("Ich bin der Gastgeber"). Das betrifft Portal-Räume und, falls Räume ohne Anmeldung
     gesperrt sind, alle Räume."""
+    if not settings.conferences_enabled:
+        raise HTTPException(503, "Videokonferenzen sind auf diesem Server nicht aktiviert.")
     room = clean_room(room)
     if not room:
         return redirect("/")
@@ -1062,6 +1071,8 @@ def _display_hash(name: str) -> str:
 
 @app.get("/open")
 def open_form(request: Request, db: Session = Depends(get_db)):
+    if not settings.conferences_enabled:
+        raise HTTPException(503, "Videokonferenzen sind auf diesem Server nicht aktiviert.")
     user = session_user(request, db)
     return render(request, "open.html", user, mode="form", enabled=anonymous_allowed(db),
                   meet_host=settings.meet_base_url)
@@ -1087,6 +1098,8 @@ def open_start(request: Request, name: str = Form(""), room: str = Form(""), db:
 
 @app.get("/join/{token}")
 def join_personal(request: Request, token: str, db: Session = Depends(get_db)):
+    if not settings.conferences_enabled:
+        raise HTTPException(503, "Videokonferenzen sind auf diesem Server nicht aktiviert.")
     """Persönlicher Einwahllink aus der Einladung: gilt als angemeldet, ohne Aufnahmerecht."""
     inv = db.scalar(select(Invitee).where(Invitee.join_token == token)) if len(token) > 10 else None
     if inv is None:
@@ -1146,6 +1159,8 @@ def rsvp_calendar(token: str, db: Session = Depends(get_db)):
 
 @app.get("/g/{token}")
 def join_guest_form(request: Request, token: str, db: Session = Depends(get_db)):
+    if not settings.conferences_enabled:
+        raise HTTPException(503, "Videokonferenzen sind auf diesem Server nicht aktiviert.")
     meeting = db.scalar(select(Meeting).where(Meeting.guest_token == token)) if len(token) > 10 else None
     user = session_user(request, db)
     if meeting is None:
