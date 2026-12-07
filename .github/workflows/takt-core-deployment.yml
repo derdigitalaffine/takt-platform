@@ -1,0 +1,57 @@
+name: TAKT core deployment
+on:
+  pull_request:
+    paths:
+      - "docker-compose.yml"
+      - ".env.example"
+      - "caddy/Caddyfile"
+      - "scripts/setup.sh"
+      - "portal/**"
+      - ".github/workflows/takt-core-deployment.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fresh non-interactive installation
+        run: |
+          bash -n scripts/setup.sh
+          printf 'portal.example.com\nTestverwaltung\nTAKT\nit@example.com\nadmin@example.com\n' | bash scripts/setup.sh
+          grep -qx 'TAKT_CONFERENCES_ENABLED=0' .env
+          grep -qx 'ENABLE_RECORDING=0' .env
+          grep -qx 'COMPOSE_PROFILES=' .env
+          grep -qx 'BRAND_PRODUCT=TAKT' .env
+      - name: Validate core, conference and recording service graphs
+        run: |
+          docker compose config --quiet
+          test "$(docker compose config --services | sort | tr '\n' ' ')" = "caddy portal "
+          bash scripts/setup.sh --enable-conferences </dev/null
+          docker compose config --quiet
+          test "$(docker compose config --services | sort | tr '\n' ' ')" = "caddy jicofo jvb portal prosody web "
+          bash scripts/setup.sh --enable-recording </dev/null
+          docker compose config --quiet
+          docker compose config --services | grep -qx jibri
+          bash scripts/setup.sh --disable-conferences </dev/null
+          test "$(docker compose config --services | sort | tr '\n' ' ')" = "caddy portal "
+      - name: Start core without Jitsi or Jibri
+        run: docker compose up -d --build
+      - name: Check HTTPS and portal readiness
+        run: |
+          for i in {1..60}; do
+            if curl -fkSs --resolve portal.example.com:443:127.0.0.1 https://portal.example.com/readyz; then break; fi
+            sleep 2
+          done
+          curl -fkSs --resolve portal.example.com:443:127.0.0.1 https://portal.example.com/readyz | grep -qx ok
+          curl -fkSs --resolve portal.example.com:443:127.0.0.1 https://portal.example.com/login >/dev/null
+          test "$(docker compose ps --status running --services | sort | tr '\n' ' ')" = "caddy portal "
+          ! grep -q 'reverse_proxy web:80' data/caddy/conf/Caddyfile
+      - name: Diagnose failed deployment
+        if: failure()
+        run: docker compose logs --tail=120 caddy portal
+      - name: Stop test services
+        if: always()
+        run: docker compose down -v
