@@ -2,6 +2,26 @@
 (() => {
   "use strict";
 
+  const editor = document.getElementById("law-ai-body");
+  const originalText = editor?.value;
+  const workspace = document.querySelector(".law-workspace");
+  let returnTo = null;
+
+  function revealEditor(control, button) {
+    if (!control) return;
+    returnTo = button;
+    workspace?.classList.add("law-review-editor-open");
+    const back = document.querySelector("[data-law-return-to-finding]");
+    if (back) back.hidden = false;
+    control.focus();
+    control.scrollIntoView({ block: "center", behavior: "auto" });
+  }
+  document.querySelector("[data-law-return-to-finding]")?.addEventListener("click", () => {
+    if (!returnTo) return;
+    returnTo.focus();
+    returnTo.scrollIntoView({ block: "center", behavior: "auto" });
+  });
+
   const fields = {
     title: "law-ai-title",
     short_title: "law-ai-short-title",
@@ -13,6 +33,10 @@
     level: "law-ai-level",
   };
 
+  const initialFields = new Map(Object.values(fields).map(id => {
+    const control = document.getElementById(id);
+    return [id, control?.value];
+  }));
   document.querySelectorAll("[data-law-ai-apply-field]").forEach((button) => {
     button.addEventListener("click", () => {
       const field = button.getAttribute("data-law-ai-apply-field");
@@ -21,6 +45,7 @@
       if (!id) return;
       const control = document.getElementById(id);
       if (!control) return;
+      let nextValue = value;
       if (control.tagName === "SELECT") {
         let candidate = Array.from(control.options).find((opt) =>
           opt.value === value ||
@@ -30,19 +55,19 @@
           button.textContent = "Bitte passende Auswahl manuell prüfen";
           return;
         }
-        control.value = candidate.value;
+        nextValue = candidate.value;
       } else {
         if (value.length > (control.maxLength > 0 ? control.maxLength : 400)) return;
         if (control.type === "date" && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
-        control.value = value;
       }
+      if (control.value !== initialFields.get(id) && control.value !== nextValue &&
+          !window.confirm("Dieses Feld wurde bereits bearbeitet. Den aktuellen Wert durch den KI-Vorschlag ersetzen?")) return;
+      control.value = nextValue;
       control.dispatchEvent(new Event("change", { bubbles: true }));
       button.textContent = "Übertragen – bitte prüfen";
-      control.focus();
+      revealEditor(control, button);
     });
   });
-
-  const editor = document.getElementById("law-ai-body");
 
   // Python source offsets count Unicode code points. Browser textareas use
   // UTF-16 offsets; correctly handle supplementary characters in OCR text.
@@ -74,19 +99,21 @@
         ? editor.value.slice(0, offset).split("\n").length - 1 : -1;
       const matches = lines.map((line, index) => normalized(line) === quote ? index : -1)
         .filter((index) => index >= 0);
-      const chosen = targetLine >= 0 && normalized(lines[targetLine]) === quote
+      const chosen = editor.value === originalText && targetLine >= 0 && normalized(lines[targetLine]) === quote
         ? targetLine : matches.length === 1 ? matches[0] : -1;
       if (chosen < 0) {
         button.textContent = "Fundstelle nicht eindeutig – bitte manuell prüfen";
         return;
       }
       const line = lines[chosen];
-      const inner = line.trim().replace(/^#{1,5}\s+/, "");
+      const inner = line.trim().replace(/^#{1,6}\s+/, "");
       lines[chosen] = "#".repeat(level) + " " + inner;
       editor.value = lines.join("\n");
       editor.dispatchEvent(new Event("input", { bubbles: true }));
       button.textContent = "Im Entwurf formatiert – vor Übernahme prüfen";
-      editor.focus();
+      revealEditor(editor, button);
+      const start = lines.slice(0, chosen).reduce((sum, item) => sum + item.length + 1, 0);
+      editor.setSelectionRange(start, start + lines[chosen].length);
     });
   });
 
@@ -100,16 +127,35 @@
       const exact = offset >= 0 && editor.value.slice(offset, offset + quote.length) === quote;
       const first = editor.value.indexOf(quote);
       const ambiguous = first >= 0 && editor.value.indexOf(quote, first + quote.length) >= 0;
-      const index = exact ? offset : !ambiguous ? first : -1;
+      const index = exact && editor.value === originalText ? offset : !ambiguous ? first : -1;
       if (index < 0 || !quote) {
         button.textContent = "Fundstelle verändert oder mehrdeutig – bitte manuell suchen";
         return;
       }
-      editor.focus();
+      revealEditor(editor, button);
       editor.setSelectionRange(index, index + quote.length);
-      editor.scrollIntoView({ behavior: "smooth", block: "center" });
     });
   });
+
+  const filter = document.querySelector("[data-law-findings-filter]");
+  const search = document.querySelector("[data-law-findings-search]");
+  const findingRows = Array.from(document.querySelectorAll("[data-law-finding]"));
+  const count = document.querySelector("[data-law-findings-count]");
+  function filterFindings() {
+    const severity = filter?.value || "all";
+    const query = (search?.value || "").trim().toLocaleLowerCase("de");
+    let visible = 0;
+    for (const row of findingRows) {
+      const match = (severity === "all" || row.dataset.lawFinding === severity ||
+        (severity === "important" && ["critical", "high"].includes(row.dataset.lawFinding))) &&
+        row.textContent.toLocaleLowerCase("de").includes(query);
+      row.hidden = !match;
+      if (match) visible++;
+    }
+    if (count) count.textContent = visible + " von " + findingRows.length + " Hinweisen sichtbar";
+  }
+  filter?.addEventListener("change", filterFindings);
+  search?.addEventListener("input", filterFindings);
 
   const panel = document.querySelector("[data-law-ai-analysis-pending]");
   const id = panel?.getAttribute("data-draft-id");

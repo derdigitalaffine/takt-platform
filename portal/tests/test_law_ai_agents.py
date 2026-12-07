@@ -196,6 +196,12 @@ def test_three_agents_run_with_distinct_models_and_no_publishing(monkeypatch, ag
     review = admin.get(f"/laws-assistant/{draft_id}")
     assert "Hausordnung" in review.text and "Stammdaten ·" in review.text
     assert "Die Gebühr beträgt 10 €." in review.text
+    assert 'data-law-findings-search' in review.text
+    assert 'data-law-findings-filter' in review.text
+    assert 'data-law-finding="high"' in review.text
+    assert 'data-law-return-to-finding' in review.text
+    assert 'data-law-ai-locate="Hausordnung der Musterstadt"' in review.text
+    assert 'data-law-ai-locate="§ 2 Gebühren"' in review.text
     with SessionLocal() as db:
         row = db.get(LawAiDraft, draft_id)
         assert row.accepted_law_id is None
