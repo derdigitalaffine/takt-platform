@@ -366,22 +366,27 @@
                   </div>
                   <p class="small text-secondary">Öffne die passende Gruppe und übertrage nur nach Abgleich mit der Originaldatei. Die KI bietet keine OCR-Texttreue und keine amtliche oder juristische Richtigkeitsgarantie.</p>
                   {% set law_field_names = {'title': 'Titel', 'short_title': 'Kurztitel', 'doc_type': 'Dokumentart', 'level': 'Körperschaft', 'version_note': 'Fassungshinweis', 'issued_on': 'Ausfertigungsdatum', 'valid_from': 'Inkrafttreten', 'valid_until': 'Außerkrafttreten'} %}
+                  {% set active_result = analysis.mode.split(':')[-1] %}
                   <div class="accordion mb-2" id="law-agent-results-{{ analysis.id }}">
                     <div class="accordion-item">
-                      <h4 class="accordion-header"><button class="accordion-button {{ '' if analysis.mode == 'advanced' else 'collapsed' }}" type="button" data-bs-toggle="collapse" data-bs-target="#law-agent-metadata-{{ analysis.id }}" aria-expanded="{{ 'true' if analysis.mode == 'advanced' else 'false' }}"><i class="fa-solid fa-id-card me-2" aria-hidden="true"></i>Stammdaten · {{ metadata.get('fields', [])|length }} Vorschläge</button></h4>
-                      <div id="law-agent-metadata-{{ analysis.id }}" class="accordion-collapse collapse {{ 'show' if analysis.mode == 'advanced' else '' }}" data-bs-parent="#law-agent-results-{{ analysis.id }}">
+                      <h4 class="accordion-header"><button class="accordion-button {{ '' if active_result in ('advanced','m') else 'collapsed' }}" type="button" data-bs-toggle="collapse" data-bs-target="#law-agent-metadata-{{ analysis.id }}" aria-expanded="{{ 'true' if active_result in ('advanced','m') else 'false' }}"><i class="fa-solid fa-id-card me-2" aria-hidden="true"></i>Stammdaten · {{ metadata.get('fields', [])|length }} Vorschläge</button></h4>
+                      <div id="law-agent-metadata-{{ analysis.id }}" class="accordion-collapse collapse {{ 'show' if active_result in ('advanced','m') else '' }}" data-bs-parent="#law-agent-results-{{ analysis.id }}">
                         <div class="accordion-body">
                           {% if metadata.get('sampled') %}<p class="small text-warning">Nur Textauszüge analysiert – möglicherweise fehlen weitere Angaben.</p>{% endif %}
                           {% for entry in metadata.get('fields', []) %}
                             <div class="law-result-row">
                               <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
                                 <span><span class="badge text-bg-secondary">{{ law_field_names.get(entry.field, entry.field) }}</span> <strong class="text-break">{{ entry.value }}</strong> {% if entry.origin|default("") == "rule_based" %}<span class="badge text-bg-info">Regelbasiert erkannt</span>{% else %}<span class="badge text-bg-light border text-body">KI-Fundstelle</span>{% endif %}</span>
-                                <button type="button" class="btn btn-outline-primary btn-sm" data-law-ai-apply-field="{{ entry.field }}" data-law-ai-value="{{ entry.value }}" title="Vorschlag manuell ins Formular übertragen">Ins Formular übernehmen</button>
+                                {% if entry.conflicting|default(false) %}
+                                  <span class="badge text-bg-warning">Widersprüchliche Werte – manuell klären</span>
+                                {% else %}
+                                  <button type="button" class="btn btn-outline-primary btn-sm" data-law-ai-apply-field="{{ entry.field }}" data-law-ai-value="{{ entry.value }}" title="Vorschlag manuell ins Formular übertragen">Ins Formular übernehmen</button>
+                                {% endif %}
                               </div>
                               <blockquote class="law-quote small text-secondary mt-2 mb-0">{{ entry.evidence }}</blockquote>
                               {% if entry.source_start is defined %}
                                 <div class="small text-secondary">Textabschnitt {{ entry.section }} · Zeichen {{ entry.source_start + 1 }}–{{ entry.source_end }}
-                                  {% if entry.quote_occurrences|default(1) > 1 %}· Das Zitat kommt {{ entry.quote_occurrences }}-mal in diesem Abschnitt vor; die genaue Fundstelle ist nicht eindeutig.{% endif %}
+                                  {% if entry.quote_occurrences|default(1) > 1 %}· Das Zitat kommt {{ entry.quote_occurrences }}-mal im Dokument vor; die genaue Fundstelle ist nicht eindeutig.{% endif %}
                                 </div>
                               {% endif %}
                             </div>
@@ -391,8 +396,8 @@
                       </div>
                     </div>
                     <div class="accordion-item">
-                      <h4 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#law-agent-outline-{{ analysis.id }}" aria-expanded="false"><i class="fa-solid fa-list-ol me-2" aria-hidden="true"></i>Gliederung · {{ structure.get('headings', [])|length }} Vorschläge</button></h4>
-                      <div id="law-agent-outline-{{ analysis.id }}" class="accordion-collapse collapse" data-bs-parent="#law-agent-results-{{ analysis.id }}">
+                      <h4 class="accordion-header"><button class="accordion-button {{ '' if active_result == 's' else 'collapsed' }}" type="button" data-bs-toggle="collapse" data-bs-target="#law-agent-outline-{{ analysis.id }}" aria-expanded="{{ 'true' if active_result == 's' else 'false' }}"><i class="fa-solid fa-list-ol me-2" aria-hidden="true"></i>Gliederung · {{ structure.get('headings', [])|length }} Vorschläge</button></h4>
+                      <div id="law-agent-outline-{{ analysis.id }}" class="accordion-collapse collapse {{ 'show' if active_result == 's' else '' }}" data-bs-parent="#law-agent-results-{{ analysis.id }}">
                         <div class="accordion-body">
                           {% if structure.get('sampled') %}<p class="small text-warning">Nur Ausschnitte und Überschriften ausgewertet.</p>{% endif %}
                           {% for entry in structure.get('headings', []) %}
@@ -401,7 +406,7 @@
                               <div class="small text-secondary">Original: {{ entry.quote }}</div>
                               {% if entry.source_start is defined %}
                                 <div class="small text-secondary">Textabschnitt {{ entry.section }} · Zeichen {{ entry.source_start + 1 }}–{{ entry.source_end }}
-                                  {% if entry.quote_occurrences|default(1) > 1 %}· Mehrdeutige Fundstelle: {{ entry.quote_occurrences }} Vorkommen im Abschnitt.{% endif %}
+                                  {% if entry.quote_occurrences|default(1) > 1 %}· Mehrdeutige Fundstelle: {{ entry.quote_occurrences }} Vorkommen im Dokument.{% endif %}
                                 </div>
                               {% endif %}
                               <button class="btn btn-outline-secondary btn-sm mt-1" type="button"
@@ -417,8 +422,8 @@
                       </div>
                     </div>
                     <div class="accordion-item">
-                      <h4 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#law-agent-verify-{{ analysis.id }}" aria-expanded="false"><i class="fa-solid fa-shield-halved me-2" aria-hidden="true"></i>Texttreue · {{ verification.get('findings', [])|length }} Hinweise</button></h4>
-                      <div id="law-agent-verify-{{ analysis.id }}" class="accordion-collapse collapse" data-bs-parent="#law-agent-results-{{ analysis.id }}">
+                      <h4 class="accordion-header"><button class="accordion-button {{ '' if active_result == 'v' else 'collapsed' }}" type="button" data-bs-toggle="collapse" data-bs-target="#law-agent-verify-{{ analysis.id }}" aria-expanded="{{ 'true' if active_result == 'v' else 'false' }}"><i class="fa-solid fa-shield-halved me-2" aria-hidden="true"></i>Texttreue · {{ verification.get('findings', [])|length }} Hinweise</button></h4>
+                      <div id="law-agent-verify-{{ analysis.id }}" class="accordion-collapse collapse {{ 'show' if active_result == 'v' else '' }}" data-bs-parent="#law-agent-results-{{ analysis.id }}">
                         <div class="accordion-body">
                           {% if verification.get('sampled') %}<p class="small text-warning">Stichproben, keine Vollprüfung des Originals.</p>{% endif %}
                           {% for finding in verification.get('findings', []) %}
@@ -445,7 +450,7 @@
                     <div>Prüf-ID: {{ analysis.id }} · Modus: {{ analysis.mode }} · Stand: {{ analysis.updated_at|local }}</div>
                     <div class="font-monospace text-break">Text-SHA-256: {{ analysis.source_sha256 }}</div>
                     {% for task,label in agent_stages %}
-                      {% if agent_routes.get(task) %}<div>{{ label }}: {{ agent_routes[task].name }} · {{ agent_routes[task].model_id }}</div>{% endif %}
+                      {% if analysis_routes.get(task) %}<div>{{ label }}: {{ analysis_routes[task].name }} · {{ analysis_routes[task].model_id }} · {{ analysis_routes[task].destination }}</div>{% else %}<div>{{ label }}: Kein Modell im historischen Auftrag hinterlegt.</div>{% endif %}
                     {% endfor %}
                   </details>
                 {% endif %}
