@@ -82,3 +82,41 @@ def test_setup_preserves_legacy_secrets_and_unrelated_profiles(tmp_path):
     restored = run("--enable-recording")
     assert restored["TAKT_CONFERENCES_ENABLED"] == restored["ENABLE_RECORDING"] == "1"
     assert {"conference", "recording"} <= set(restored["COMPOSE_PROFILES"].split(","))
+
+
+def test_recording_disabled_token_never_grants_recording(monkeypatch):
+    from app import main
+    monkeypatch.setattr(settings, "conferences_enabled", True)
+    monkeypatch.setattr(settings, "recording_enabled", False)
+    observed = []
+    def fake_token(user, room, recording, moderator):
+        observed.append((recording, moderator))
+        return "test"
+    monkeypatch.setattr(main, "jitsi_token", fake_token)
+    assert "jwt=test" in main.join_url(User(is_admin=True), "room")
+    assert observed == [(False, True)]
+
+
+def test_setup_apply_stops_only_disabled_services(tmp_path, monkeypatch):
+    root = Path(__file__).resolve().parents[2]
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    shutil.copy(root / "scripts/setup.sh", scripts / "setup.sh")
+    (tmp_path / ".env").write_text("MEET_DOMAIN=meet.example.org\nPORTAL_DOMAIN=portal.example.org\n"
+        "TAKT_CONFERENCES_ENABLED=1\nENABLE_RECORDING=1\nCOMPOSE_PROFILES=conference,recording,ocr\n")
+    log = tmp_path / "docker.log"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "docker"
+    fake.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$DOCKER_TEST_LOG"\n')
+    fake.chmod(0o755)
+    import os
+    monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ["PATH"])
+    monkeypatch.setenv("DOCKER_TEST_LOG", str(log))
+    result = subprocess.run(["bash", str(scripts / "setup.sh"), "--disable-recording", "--apply"],
+                            input="", capture_output=True, text=True, timeout=15)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().splitlines() == [
+        "compose config --quiet", "compose --profile recording stop jibri",
+        "compose up -d --build",
+    ]
