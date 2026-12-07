@@ -159,15 +159,16 @@ def main():
             def checked(valid):
                 if generation != self.generation or self.loading:
                     return
-                if valid and self.connected_at is not None and time.monotonic() - self.connected_at <= 80:
-                    self.reported_version = self.pending_version
+                if type(valid) in (int, float) and valid > 0 and self.connected_at is not None and time.monotonic() - self.connected_at <= 80:
+                    self.reported_version = int(valid)
                     self.stack.setCurrentWidget(self.view)
                 else:
                     self.reported_version = None
                     self.mask()
             self.page.runJavaScript(
-                "Boolean(document.querySelector('.sd-stage') && "
-                "document.querySelector('[data-sg-stale]')?.hidden)", checked)
+                "document.querySelector('.sd-stage') && "
+                "document.querySelector('[data-sg-stale]')?.hidden ? "
+                "Number(document.body.dataset.sgScreenVersion) : 0", checked)
 
         def heartbeat(self):
             if self.reply is not None:
@@ -209,7 +210,7 @@ def main():
                 reply.deleteLater()
             recovering = self.connected_at is None or self.stack.currentWidget() is self.notice
             self.connected_at = time.monotonic()
-            changed = self.pending_version != version
+            changed = self.reported_version != version
             self.pending_version = version
             if recovering or changed or not self.loaded:
                 self.reload_display()
