@@ -40,6 +40,10 @@ class MailError(Exception):
     pass
 
 
+class InvalidMail(MailError):
+    """Permanently malformed queued message; retrying cannot repair it."""
+
+
 # --- Konfiguration -----------------------------------------------------------
 
 def mail_configured(cfg: dict[str, str]) -> bool:
@@ -48,7 +52,8 @@ def mail_configured(cfg: dict[str, str]) -> bool:
 
 def _port(value: str, default: int) -> int:
     try:
-        return int(value)
+        port = int(value)
+        return port if 1 <= port <= 65535 else default
     except (TypeError, ValueError):
         return default
 
@@ -63,6 +68,7 @@ def _smtp_connect(cfg: dict[str, str]) -> smtplib.SMTP:
     host, port = cfg["smtp_host"], _port(cfg.get("smtp_port"), 587)
     security = cfg.get("smtp_security", "starttls")
     context = ssl.create_default_context()
+    server = None
     try:
         if security == "ssl":
             server = smtplib.SMTP_SSL(host, port, timeout=TIMEOUT, context=context)
@@ -76,6 +82,11 @@ def _smtp_connect(cfg: dict[str, str]) -> smtplib.SMTP:
             server.login(cfg["smtp_user"], decrypt(cfg.get("smtp_password_enc")))
         return server
     except (OSError, smtplib.SMTPException) as exc:
+        if server is not None:
+            try:
+                server.close()
+            except OSError:
+                pass
         raise MailError(f"SMTP-Server {host}:{port}: {exc}") from exc
 
 
@@ -85,6 +96,7 @@ def _imap_connect(cfg: dict[str, str]) -> imaplib.IMAP4:
         raise MailError("Kein IMAP-Server eingetragen.")
     security = cfg.get("imap_security", "ssl")
     context = ssl.create_default_context()
+    conn = None
     try:
         if security == "ssl":
             conn = imaplib.IMAP4_SSL(host, port, ssl_context=context, timeout=TIMEOUT)
@@ -95,6 +107,11 @@ def _imap_connect(cfg: dict[str, str]) -> imaplib.IMAP4:
         conn.login(cfg.get("imap_user", ""), decrypt(cfg.get("imap_password_enc")))
         return conn
     except (OSError, imaplib.IMAP4.error) as exc:
+        if conn is not None:
+            try:
+                conn.shutdown()
+            except OSError:
+                pass
         raise MailError(f"IMAP-Server {host}:{port}: {exc}") from exc
 
 
@@ -288,7 +305,10 @@ def deliver(cfg: dict[str, str], to_addr: str, subject: str, body: str,
             attachments: list[dict] | None = None, reply_to: str | None = None, *, kind: str = "") -> None:
     if not mail_configured(cfg):
         raise MailError("E-Mail-Versand ist nicht eingerichtet.")
-    msg = _build(cfg, to_addr, subject, body, attachments, reply_to, kind=kind)
+    try:
+        msg = _build(cfg, to_addr, subject, body, attachments, reply_to, kind=kind)
+    except (ValueError, TypeError, KeyError, AttributeError) as exc:
+        raise InvalidMail("Ungültige E-Mail-Kopfdaten oder Anhänge.") from exc
     server = _smtp_connect(cfg)
     try:
         server.send_message(msg)
@@ -419,7 +439,13 @@ def process_queue() -> int:
                 continue
             n.attempts += 1
             try:
-                attachments = json.loads(n.attachments_json) if n.attachments_json else None
+                try:
+                    attachments = json.loads(n.attachments_json) if n.attachments_json else None
+                    if attachments is not None and (not isinstance(attachments, list) or
+                            any(not isinstance(item, dict) for item in attachments)):
+                        raise ValueError("Invalid attachment structure")
+                except (ValueError, TypeError) as exc:
+                    raise InvalidMail("Ungültige Anhangsdaten in der Warteschlange.") from exc
                 # AU attachments for organizational supervisors must remain
                 # authorized when the queued email is actually sent. Drop the
                 # entire medical email if a supervisor/HR permission was revoked.
@@ -459,7 +485,7 @@ def process_queue() -> int:
                             reply_to=n.reply_to)
             except MailError as exc:
                 n.error = str(exc)[:1000]
-                if n.attempts >= MAX_ATTEMPTS or not mail_configured(cfg):
+                if isinstance(exc, InvalidMail) or n.attempts >= MAX_ATTEMPTS or not mail_configured(cfg):
                     n.status = "failed"
                     if n.kind == "krank":
                         from . import krank
