@@ -7,26 +7,57 @@
     document.querySelectorAll('[data-sg-time]').forEach(el => { el.textContent = label; });
     document.querySelectorAll('[data-sg-date]').forEach(el => { el.textContent = date; });
   }
+  // Match German spelling variants and independent terms, regardless of order.
+  function normalize(value) {
+    return value.toLocaleLowerCase('de-DE').replace(/ä/g, 'ae').replace(/ö/g, 'oe')
+      .replace(/ü/g, 'ue').replace(/ß/g, 'ss').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  }
+  const filters = [];
+  let lastInteraction = Date.now();
+  function interact() { lastInteraction = Date.now(); }
+  for (const event of ['pointerdown', 'keydown', 'input']) {
+    document.addEventListener(event, interact, { passive: true });
+  }
+  // Visitors should not inherit the previous visitor's search and open routes.
+  setInterval(() => {
+    if (Date.now() - lastInteraction < 90000) return;
+    filters.forEach(reset => reset());
+    document.querySelectorAll('.sd-route-details[open]').forEach(el => { el.open = false; });
+  }, 5000);
+
   document.querySelectorAll('[data-sg-search]').forEach(input => {
     const section = input.closest('section');
+    if (!section) return;
     const entries = [...section.querySelectorAll('[data-sg-entry]')];
+    const index = entries.map(entry => normalize(entry.textContent));
     const status = document.createElement('p');
     status.className = 'sd-search-status';
     status.setAttribute('role', 'status');
     status.setAttribute('aria-live', 'polite');
     input.parentElement.insertAdjacentElement('afterend', status);
     function filter() {
-      const query = input.value.toLocaleLowerCase('de-DE').trim();
+      const query = normalize(input.value).trim().split(/\s+/).filter(Boolean);
       let count = 0;
-      entries.forEach(entry => {
-        const match = !query || entry.textContent.toLocaleLowerCase('de-DE').includes(query);
+      entries.forEach((entry, i) => {
+        const match = query.every(term => index[i].includes(term));
         entry.hidden = !match;
         if (match) count++;
       });
-      status.textContent = query ? count + (count === 1 ? ' Treffer' : ' Treffer') : '';
+      status.textContent = query.length ? (count ? count + ' Treffer' : 'Keine Treffer – bitte Suchbegriff ändern') : '';
     }
     input.addEventListener('input', filter);
+    input.addEventListener('keydown', event => { if (event.key === 'Escape') { input.value = ''; filter(); } });
+    filters.push(() => { if (input.value) { input.value = ''; filter(); } });
   });
+  // Compare only the server-rendered projection; exclude continuously ticking fields.
+  function projection(doc) {
+    const stage = doc.querySelector('.sd-stage');
+    if (!stage) return null;
+    const clone = stage.cloneNode(true);
+    clone.querySelectorAll('[data-sg-time], [data-sg-date]').forEach(el => { el.textContent = ''; });
+    return [doc.body.className, doc.body.getAttribute('style'), doc.title, clone.outerHTML].join('\n');
+  }
+  const initialProjection = projection(document);
   updateClock();
   setInterval(updateClock, 15000);
   // A kiosk must not pass stale room occupancy or special-operation directions
@@ -54,9 +85,12 @@
           showStale();
           return;
         }
-        // A real reload is needed for new server-rendered room data and
-        // publication status. Its next response is independently authorized.
-        window.location.reload();
+        const incoming = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const nextProjection = projection(incoming);
+        if (nextProjection === null) { showStale(); return; }
+        // Re-authorize on every probe but only reload when content changes.
+        // Stale data is masked until a fresh, authorized response arrives.
+        if (nextProjection !== initialProjection || !staleOverlay.hidden) window.location.reload();
       } catch (_) {
         showStale();
       } finally {
@@ -76,10 +110,11 @@
   const pages = Array.from(document.querySelectorAll('[data-sg-target-page]'));
   const pageCount = document.querySelector('[data-sg-page-count]');
   if (pages.length > 1 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const start = Date.now();
     function showPage() {
-      const index = Math.floor(Date.now() / 15000) % pages.length;
+      const index = Math.floor((Date.now() - start) / 15000) % pages.length;
       pages.forEach((page, i) => { page.hidden = i !== index; });
-      pageCount.textContent = (index + 1) + ' / ' + pages.length;
+      if (pageCount) pageCount.textContent = (index + 1) + ' / ' + pages.length;
     }
     showPage();
     setInterval(showPage, 1000);
