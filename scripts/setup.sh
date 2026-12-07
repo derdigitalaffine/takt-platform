@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Erzeugt .env mit Domains und zufälligen Secrets und legt die Datenordner an.
 set -euo pipefail
+umask 077
 
 cd "$(dirname "$0")/.."
 
@@ -93,11 +94,23 @@ configure_searxng() {
   env_set COMPOSE_PROFILES "$joined"
 }
 
+ask() {
+  local prompt="$1" default="${2:-}" answer
+  if [ -n "$default" ]; then
+    read -r -p "$prompt [$default]: " answer
+    echo "${answer:-$default}"
+  else
+    read -r -p "$prompt: " answer
+    echo "$answer"
+  fi
+}
+
 configure_conferences() {
-  local current recording profiles item joined
+  local current recording profiles item joined previous meet ip
   local -a parts retained
   current="$(env_get TAKT_CONFERENCES_ENABLED)"
   recording="$(env_get ENABLE_RECORDING)"
+  previous="$current"
   # A real pre-profile installation has a configured meeting domain. Keep its
   # previously running services unless an operator explicitly opts out.
   if [ -z "$current" ]; then
@@ -113,6 +126,13 @@ configure_conferences() {
   if [ "$current" != 1 ]; then current=0; recording=0; fi
   if [ "$recording" != 1 ]; then recording=0; fi
   if [ "$current" = 1 ]; then
+    if [ "$previous" = 0 ] && [ -t 0 ] && [ "${RECONFIGURE:-0}" = 1 ]; then
+      meet=$(ask "Separate Domain für Videokonferenzen" "$(env_get MEET_DOMAIN)")
+      ip=$(ask "Öffentliche IP für die Videobridge" "$(env_get JVB_ADVERTISE_IPS)")
+      env_set MEET_DOMAIN "$meet"
+      env_set PUBLIC_URL "https://$meet"
+      env_set JVB_ADVERTISE_IPS "$ip"
+    fi
     if [ -z "$(env_get MEET_DOMAIN)" ] || [ "$(env_get MEET_DOMAIN)" = "$(env_get PORTAL_DOMAIN)" ]; then
       echo "Konferenz benötigt eine separate MEET_DOMAIN in .env." >&2
       return 1
@@ -137,6 +157,7 @@ configure_conferences() {
 if [ -f .env ] && [ "$FORCE" -eq 0 ]; then
   echo "== TAKT-Setup: vorhandene Installation =="
   echo "Domains, Admin-Zugang und alle bestehenden Secrets bleiben unverändert."
+  RECONFIGURE=1
   configure_conferences
   configure_searxng
   echo
@@ -146,16 +167,6 @@ if [ -f .env ] && [ "$FORCE" -eq 0 ]; then
   exit 0
 fi
 
-ask() {
-  local prompt="$1" default="${2:-}" answer
-  if [ -n "$default" ]; then
-    read -r -p "$prompt [$default]: " answer
-    echo "${answer:-$default}"
-  else
-    read -r -p "$prompt: " answer
-    echo "$answer"
-  fi
-}
 
 echo "== TAKT – modulare Verwaltungsplattform – Setup =="
 PORTAL_DOMAIN=$(ask "Domain für TAKT" "portal.example.com")
