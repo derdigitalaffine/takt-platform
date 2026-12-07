@@ -181,7 +181,7 @@ def exercise():
         state = {"name": "Müller Bürgerbüro", "requests": 0}
         def serve_projection(route):
             state["requests"] += 1
-            route.fulfill(status=200, headers={"X-TAKT-Signage": "display", "Content-Type": "text/html"},
+            route.fulfill(status=200, headers={"X-TAKT-Signage": "display", "Content-Type": "text/html; charset=utf-8"},
                 body='<html lang="de"><head><title>Test</title></head>'
                      '<body data-sg-auto-refresh="60"><main class="sd-stage"><section>'
                      '<label>Suche<input type="search" data-sg-search></label>'
