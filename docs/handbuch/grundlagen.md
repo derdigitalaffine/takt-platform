@@ -1,9 +1,11 @@
 # TAKT-Grundlagen: Start, Navigation, Profil und Sicherheit
 
-**Allgemeine Benutzeranleitung · Stand November 2026**
+**Allgemeine Benutzeranleitung · Stand Dezember 2026**
 
 [← Zur Handbuchübersicht](../BENUTZERHANDBUCH.md) · [Module entdecken](../BENUTZERHANDBUCH.md#modulanleitungen)
 
+> TAKT ist die gemeinsame modulare Arbeits- und Verwaltungsplattform. Ob du Anträge bearbeitest, Aufgaben organisierst, Rechtstexte pflegst oder Besprechungen planst: Anmeldung, Navigation und Berechtigungen funktionieren über denselben Arbeitsplatz.
+>
 > Diese Anleitung erklärt die Funktionen, die du in vielen TAKT-Modulen brauchst. Ausführliche fachliche Arbeitsschritte stehen in den [einzelnen Modulanleitungen](../BENUTZERHANDBUCH.md#modulanleitungen).
 
 ## In fünf Schritten starten
