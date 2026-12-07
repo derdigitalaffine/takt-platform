@@ -1,38 +1,54 @@
-# Videokonferenzserver der Verbandsgemeinde Otterbach-Otterberg
+# TAKT – die modulare Verwaltungsplattform für Kommunen
 
-**Selbst gehostetes Portal für Verwaltungen:** Videokonferenzen mit [Jitsi Meet](https://jitsi.org/), Aufnahme und Transkription über [SpeechMind](https://www.speechmind.com/), Besprechungsplanung mit Outlook-Einladungen, gemeinsamen Kalendern und Urlaubsplanung, Terminumfragen wie Doodle, Abstimmungen und Wahlen, Terminbuchung wie Calendly, Buchung von Bürgerhäusern, Räumen, Grillplätzen und Geräten, Kurzlinks mit QR-Codes, ein Formularserver mit Online-Anträgen, Bezahlung per PayPal oder Überweisung, eine Ablage (DMS), ein Kartenbrowser, öffentliche und interne Rechtstexte sowie Aushänge und Dokumentenumläufe mit wiederverwendbaren Sammelmappen – alles auf dem eigenen Server, ohne Daten an große Plattformen.
+**Digitale Zusammenarbeit, Verwaltungsprozesse und Bürgerservice in einer gemeinsamen, selbst gehosteten Plattform.**
 
-Herausgegeben von der Verbandsgemeinde Otterbach-Otterberg und als **freie Software (MIT-Lizenz)** ausdrücklich für alle anderen Verwaltungen gedacht: Verbandsgemeinden, Städte, Kreise, Zweckverbände. Nutzen Sie es, passen Sie es an Ihr Haus an, und teilen Sie Verbesserungen, damit alle davon profitieren. Name, Farben und Logo stellen Sie in der Oberfläche um (Design & Branding), voreingestellt über `BRAND_NAME` und `BRAND_PRODUCT` in `.env`.
+TAKT bündelt kommunale Fach- und Querschnittsaufgaben, die häufig über einzelne Anwendungen, E-Mail, Tabellen und Papier abgewickelt werden. Ein gemeinsames Benutzer- und Organisationsmodell verbindet Aufgaben, Vorgänge, Dokumente, Termine, Wissen und öffentliche Angebote. Die Verwaltung entscheidet, welche Module sie aktiviert, welche Personen Zugriff erhalten und welche externen Dienste sie einbindet.
 
+Entwickelt und herausgegeben von der **Verbandsgemeinde Otterbach-Otterberg** in Rheinland-Pfalz, als freie Software unter der [MIT-Lizenz](LICENSE) für Verbandsgemeinden, Städte, Gemeinden, Landkreise, Zweckverbände und andere öffentliche Einrichtungen. TAKT ist aus einer Videokonferenzlösung hervorgegangen; Videokonferenzen sind heute ein Teilbereich der Plattform, nicht ihr Hauptzweck.
+
+## Auf einen Blick
+
+| Arbeitsbereich | Beispiele |
+|---|---|
+| Zusammenarbeit und Arbeitsplatz | Aufgaben, Boards, interne Anliegen, Umläufe, Sammelmappen, Aushänge, Wissensmanagement |
+| Digitale Verwaltungsverfahren | Formulare, Online-Anträge, Zuständigkeiten, Workflows, Nachforderungen, Bescheidentwürfe, DMS, Zahlungen |
+| Termine und Ressourcen | Kalender, Terminfindung, Terminbuchung, Raumvermietung, interne Ressourcen, Seminare und Lehrgänge |
+| Personal und Organisation | Urlaub, Abwesenheit und Vertretung, Krankmeldungen, digitales Verbandbuch, Personalratswahl, Organisationshierarchie |
+| Bürgerservice und Beteiligung | Öffentliche Formulare, Buchungsseiten, Umfragen und Abstimmungen, Kurzlinks, QR-Codes, digitale Wegweiser |
+| Wissen, Recht und Geoinformation | Ortsrecht und interne Regelwerke, Fassungen, OCR- und KI-Redaktionsassistent, Kartenbrowser und GIS-Dienste |
+| KI und Kommunikation | TAKT Agent mit freigegebenen Wissensquellen und bestätigungspflichtigen Aktionen; Jitsi-Besprechungen und optionale Transkription |
+
+**Gemeinsame Grundlage:** modulare Freischaltung, Rechte und Gruppen, Organisationszuordnungen, persönliche Navigation, Zwei-Faktor-Anmeldung, OIDC, Benachrichtigungen, Branding und Datenhaltung auf der eigenen Infrastruktur.
+
+TAKT ist keine pauschal zertifizierte E-Akte, kein Ersatz für sämtliche Fachverfahren und keine automatische Rechtsprüfung. Die Eignung eines Moduls für verbindliche Verwaltungsabläufe, Aufbewahrung, Datenschutz und rechtliche Anforderungen ist vor dem produktiven Einsatz fachlich zu prüfen. Konfigurierte KI-, Karten-, Zahlungs-, Mail- und Transkriptionsdienste können externe Datenverarbeitung erfordern.
+
+## Einstieg
+
+- [Installation und Betrieb](#installation-in-11-schritten) – Docker Compose und Einrichtungsassistent.
+- [Benutzerhandbuch](docs/BENUTZERHANDBUCH.md) – Einstieg nach Arbeitsaufgaben und Modulen.
+- [Admin-Handbuch](docs/ADMIN-HANDBUCH.md) – Einrichtung, Berechtigungen, Betrieb und Sicherung.
+- [Ortsrecht-Assistent](docs/handbuch/module/rechtstexte.md) · [TAKT Agent](docs/handbuch/module/takt-agent.md) · [Entwicklung](#entwicklung).
+
+## Architektur
+
+```text
+ Browser / öffentliche Modul-Domains
+                │ HTTPS
+             Caddy
+                │
+          TAKT-Portal (FastAPI)
+                ├── SQLite + persistente Dokumente / Uploads
+                ├── Fachmodule, Rollen, Organisation, öffentliche Dienste
+                ├── Hintergrundverarbeitung / SMTP / IMAP
+                ├── optionale KI-Anbieter und RAG (Qdrant)
+                ├── optionale lokale OCR und SearXNG
+                └── Besprechungsintegration: Jitsi / Prosody / Jibri
+                                      └── optionale SpeechMind-Transkription
 ```
-                 ┌────────────┐
- Browser ──443──►│   Caddy    │── meet.example.com ──► Jitsi web ─┬─ prosody (JWT + Portal-Module)
-                 │ (TLS, LE)  │                                   ├─ jicofo
-                 └─────┬──────┘                                   └─ jvb ◄── UDP 10000
-                       │
-                       ├── portal.example.com ──► Portal: Meetings, Planung, Kurzlinks, Formulare, Recht
-                       │                              ▲          │
-                       └── kurz.example.com (opt.)    │          ▼
-                                    Jibri ── Aufnahme ┘   ffmpeg → SpeechMind GraphQL API
-```
+
+Der vorhandene Docker-Compose-Standardstack enthält weiterhin die Jitsi-Komponenten. Qdrant, SearXNG und der OCR-Worker verwenden gesonderte Compose-Profile. Die fachliche Modulfreischaltung im Portal ist nicht gleichbedeutend mit dem Abschalten von Containern. Ein eigenständiges, getestetes Portal-only-Produktionsprofil wird hier nicht vorausgesetzt; für die lokale Entwicklung kann das Portal ohne Jitsi gestartet werden.
 
 ## Funktionen
-
-### Videokonferenzen
-
-- **Portal-Räume** (im Portal angelegt) sind nur mit Anmeldung oder per **Gastlink / persönlichem Einladungslink** erreichbar. Gäste dürfen nicht aufnehmen und werden **nie automatisch Moderator**. Durchgesetzt von zwei kleinen Prosody-Modulen (`prosody/`).
-- **Freie Räume:** Jede:r kann ohne Konto unter beliebigem Namen einen Raum eröffnen (abschaltbar) – dort gibt es keine Aufnahme.
-- **Aufnahme** über Jibri. Das Portal erzeugt eine MP3 und erkennt stumme Aufnahmen.
-- **Chatprotokoll und Umfragen:** Gruppenchat und Jitsi-Umfragen (Frage, Ergebnis, Abstimmende) während einer Aufnahme werden mit der Aufnahme gespeichert; ohne Aufnahme nach 48 Stunden gelöscht.
-- **Transkription auf Knopfdruck** (nie automatisch) über SpeechMind: Protokoll mit Beschlüssen und Aufgaben, Wortlaut mit Zeitmarken, Download als TXT. Verarbeitungsstand sichtbar.
-- **Aufnahmen löschen** einzeln oder gesammelt: nur Medien, alles außer dem Verweis auf SpeechMind, oder alles.
-
-### Besprechungen planen
-
-- Termin, Dauer, Tagesordnung, Teilnehmende (Kolleg:innen werden vorgeschlagen, Gäste per Adresse).
-- Jede Person bekommt eine eigene **Outlook-Besprechungsanfrage** mit ICS und persönlichem Einwahllink. Änderungen, Ausladungen und Absagen aktualisieren die Kalender; beim Löschen eines Meetings werden Absagen vorgeschlagen.
-- **Zu- und Absagen** per Kalender (IMAP-Auswertung inkl. Outlook/Exchange-Sonderformaten, mit Postfach-Diagnose) oder per Link in jedem Mailprogramm.
-
 
 ### Kalender und Urlaub – getrennte Arbeitsbereiche (Modul zunächst deaktiviert)
 
@@ -45,7 +61,7 @@ Herausgegeben von der Verbandsgemeinde Otterbach-Otterberg und als **freie Softw
 - **Schließzeiten & Notbesetzung:** Leitungseinteilung, freiwillige Meldung oder beide Wege gemeinsam; Konflikte und vorhandene verbindliche Zeiten bleiben maßgeblich. Interne Feiertagskalender sind von den Preisregeln der Ressourcenbuchung getrennt.
 - **Einrichtung:** Admins aktivieren das bestehende Modul „Kalender & Urlaub“ unter **Administration → Module**, ordnen Personen und Bereichsrollen zu und konfigurieren je Einheit die Verfahren. Die Datenbankergänzungen sind additiv, bestehende Fach-IDs und ICS-Pfade bleiben erhalten. Geräte-Zugangswege und Token-URLs brauchen HTTPS, und persönliche ICS-Pfade sind aus Proxy-Zugriffslogs auszunehmen.
 
-Die integrierte Neugestaltung wird in [PR #185](https://github.com/derdigitalaffine/takt-platform/pull/185) geprüft. Dokumentation: [Benutzerhandbuch](docs/BENUTZERHANDBUCH.md#12e-kalender--urlaubsplanung), [Admin-Handbuch](docs/ADMIN-HANDBUCH.md#kalender--urlaubsplanung-konfigurieren), [Organisationsverwaltung](docs/organisationsverwaltung.md), [Umsetzung und Grenzen](docs/kalender-urlaub-umsetzungsstand.md), [Security- und Datenschutzreview PR #185](docs/SECURITY-REVIEW-PR185.md), [UI-Polish Kalender & Urlaub](docs/kalender-urlaub-ui-polish.md), [einfache Jahresplanung & Fachkalender](docs/KALENDER-EINFACHE-JAHRESPLANUNG.md). Auf realen iOS-/Android-/Outlook-Geräten ist weiterhin keine vollständige Geräteabnahme dokumentiert.
+Die integrierte Neugestaltung wurde in [PR #185](https://github.com/derdigitalaffine/takt-platform/pull/185) dokumentiert. Dokumentation: [Benutzerhandbuch](docs/BENUTZERHANDBUCH.md#12e-kalender--urlaubsplanung), [Admin-Handbuch](docs/ADMIN-HANDBUCH.md#kalender--urlaubsplanung-konfigurieren), [Organisationsverwaltung](docs/organisationsverwaltung.md), [Umsetzung und Grenzen](docs/kalender-urlaub-umsetzungsstand.md), [Security- und Datenschutzreview PR #185](docs/SECURITY-REVIEW-PR185.md), [UI-Polish Kalender & Urlaub](docs/kalender-urlaub-ui-polish.md), [einfache Jahresplanung & Fachkalender](docs/KALENDER-EINFACHE-JAHRESPLANUNG.md). Auf realen iOS-/Android-/Outlook-Geräten ist weiterhin keine vollständige Geräteabnahme dokumentiert.
 
 ### Einheitliche Umfragen & Abstimmungen
 
@@ -204,11 +220,32 @@ Die persönliche **[Modulübersicht](docs/MODULE-HUB-REDESIGN.md)** unter `/modu
 - **Volltextsuche** über alle Texte, einzelne Ebenen oder einen Text, mit Fundstellen und Hervorhebung; § direkt suchbar („§ 3 Hauptsatzung“).
 - Entwürfe, Stand/Fassung, Ausfertigungs- und Inkrafttretensdaten, **frühere Fassungen** mit Wiederherstellen. Pflege mit eigenem Recht „Rechtstexte“.
 
+### KI, Wissensmanagement und redaktionelle Assistenz
+
+- **TAKT Agent:** Chat, freigegebene Wissensquellen, optional Websuche und ausdrücklich bestätigte Portalaktionen. Siehe [Benutzeranleitung](docs/handbuch/module/takt-agent.md) und [Agenten-Workflows](portal/docs/agent-workflows.md).
+- **Ortsrecht-Assistent:** geschützter Originalimport, lokale OCR, drei getrennt konfigurierbare Prüfagenten für Gliederung, Stammdaten und Texttreue, Schnellcheck oder Volltext, quellenbezogene Vorschläge und private Prüfhistorie. Keine automatische Veröffentlichung. [Technische Dokumentation](portal/docs/law-ai-agents.md).
+- Weitere Fachmodule und Anleitungen: [Wissensmanagement](docs/handbuch/module/wissensmanagement.md), [Personalratswahl](docs/handbuch/module/personalratswahl.md), [Digitales Verbandbuch](docs/handbuch/module/digitales-verbandbuch.md), [Kita-Betriebserlaubnisse](docs/handbuch/module/kita-betriebserlaubnisse.md), [Digital Signage](docs/handbuch/module/digital-signage.md), [Interne Anliegen](docs/handbuch/module/interne-anliegen.md).
+
+### Videokonferenzen
+
+- **Portal-Räume** (im Portal angelegt) sind nur mit Anmeldung oder per **Gastlink / persönlichem Einladungslink** erreichbar. Gäste dürfen nicht aufnehmen und werden **nie automatisch Moderator**. Durchgesetzt von zwei kleinen Prosody-Modulen (`prosody/`).
+- **Freie Räume:** Jede:r kann ohne Konto unter beliebigem Namen einen Raum eröffnen (abschaltbar) – dort gibt es keine Aufnahme.
+- **Aufnahme** über Jibri. Das Portal erzeugt eine MP3 und erkennt stumme Aufnahmen.
+- **Chatprotokoll und Umfragen:** Gruppenchat und Jitsi-Umfragen (Frage, Ergebnis, Abstimmende) während einer Aufnahme werden mit der Aufnahme gespeichert; ohne Aufnahme nach 48 Stunden gelöscht.
+- **Transkription auf Knopfdruck** (nie automatisch) über SpeechMind: Protokoll mit Beschlüssen und Aufgaben, Wortlaut mit Zeitmarken, Download als TXT. Verarbeitungsstand sichtbar.
+- **Aufnahmen löschen** einzeln oder gesammelt: nur Medien, alles außer dem Verweis auf SpeechMind, oder alles.
+
+### Besprechungen planen
+
+- Termin, Dauer, Tagesordnung, Teilnehmende (Kolleg:innen werden vorgeschlagen, Gäste per Adresse).
+- Jede Person bekommt eine eigene **Outlook-Besprechungsanfrage** mit ICS und persönlichem Einwahllink. Änderungen, Ausladungen und Absagen aktualisieren die Kalender; beim Löschen eines Meetings werden Absagen vorgeschlagen.
+- **Zu- und Absagen** per Kalender (IMAP-Auswertung inkl. Outlook/Exchange-Sonderformaten, mit Postfach-Diagnose) oder per Link in jedem Mailprogramm.
+
 ### Verwaltung und Sicherheit
 
 - **Gemeinsame Organisationsverwaltung** für Hierarchie, Körperschaften und Einrichtungen, Wappen und Stammdaten, Haupt-/Zusatzzuordnungen sowie Bereichsrollen. Planung, Genehmigung, Urlaubsregeln und Abwesenheitsverwaltung sind getrennte Rechte. [Details](docs/organisationsverwaltung.md).
 - **Benutzerverwaltung** mit Einladung per E-Mail, **Rechten je Bereich** (Videokonferenzen, Kurzlinks, Formulare, Formularbausteine, Online-Anträge einrichten, Prozesse, Aktenplan verwalten, Terminumfragen, Abstimmungen, Terminbuchung, Ressourcen, Zahlungen, Karten, Kartenlayer & Geocoding, Rechtstexte, Krankmeldungen, Krankmelder verwalten, Benutzerverwaltung) und **Gruppen**. **CSV-Import** mit Vorlage und Vorschau: Konten mit oder ohne Startpasswort, Gruppen werden angelegt bzw. ergänzt, Konten ohne Passwort auf Wunsch per Mail eingeladen.
-- **Gehärtet:** Content-Security-Policy und weitere Sicherheits-Header, CSRF-Schutz für alle Formulare, Bremse gegen Passwort-Raten je IP und je Konto, keine Kontenermittlung über Antwortzeiten, Uploads nur als Download, aktuelle Bibliotheken ohne bekannte Sicherheitslücken.
+- **Gehärtet:** Content-Security-Policy und weitere Sicherheits-Header, CSRF-Schutz für alle Formulare, Bremse gegen Passwort-Raten je IP und je Konto, keine Kontenermittlung über Antwortzeiten, Uploads nur als Download, lokal bereitgestellte Bibliotheken; regelmäßige Sicherheitsupdates und Betriebsprüfung erforderlich.
 - **Nextcloud / OIDC-Anmeldung:** Einrichtung im Administrationsbereich, ausdrückliche Kontoverknüpfung, Gruppenzuordnung und optionale zentrale Abmeldung. Lokale Anmeldung bleibt verfügbar. [Einrichtung und Grenzen](docs/NEXTCLOUD-OIDC.md).
 - **Zwei-Faktor-Anmeldung** per **Authenticator-App (TOTP)** oder **Code per E-Mail**, mit Notfallcodes; freiwillig oder Pflicht für Admins/alle. „Passwort vergessen“ per Mail-Link.
 - **Module** Kalender & Urlaub, Kurzlinks, Formulare, Online-Anträge, Ablage (DMS), Umfragen & Abstimmungen, Terminbuchung, Ressourcenbuchung, Kartenbrowser, Rechtstexte und Krankmelder komplett abschaltbar; auf Wunsch je Modul mit **eigener Domain**.
@@ -238,7 +275,7 @@ Sie brauchen: einen Linux-Server (Ubuntu/Debian), Zugriff per SSH mit `sudo`, un
 
 ### Vorher klären (Checkliste)
 
-- [ ] **Server:** mindestens 4 Kerne und 12 GB RAM, 100 GB Platz (Aufnahmen brauchen Speicher). Jitsi allein käme mit 2 Kernen / 4 GB aus, **Jibri** (die Aufnahme) braucht zusätzlich etwa 4 Kerne / 8 GB und nimmt **eine** Konferenz gleichzeitig auf.
+- [ ] **Server (Richtwert für den vollständigen Stack einschließlich Konferenzen/Aufnahmen):** mindestens 4 Kerne und 12 GB RAM, 100 GB Platz. Der tatsächliche Bedarf hängt von Datenvolumen, gleichzeitiger Nutzung, OCR und KI-Diensten ab. Jitsi allein käme mit 2 Kernen / 4 GB aus, **Jibri** (die Aufnahme) braucht zusätzlich etwa 4 Kerne / 8 GB und nimmt **eine** Konferenz gleichzeitig auf.
 - [ ] **Öffentliche IP-Adresse** des Servers (`curl https://api.ipify.org` auf dem Server zeigt sie).
 - [ ] **Zwei Domainnamen**, die beide auf diese IP zeigen (DNS-Eintrag „A“), z. B. `meet.vg-otterbach-otterberg.example` und `portal.vg-otterbach-otterberg.example`. Den DNS-Eintrag legt Ihre IT oder der Domain-Anbieter an; es dauert bis zu einigen Stunden, bis er überall gilt.
 - [ ] **Firewall** (auch die des Rechenzentrums/Routers): **TCP 80, TCP 443 und UDP 10000** müssen von außen offen sein. UDP 10000 vergessen Leute am häufigsten, dann gibt es kein Bild und keinen Ton.
@@ -260,8 +297,8 @@ docker compose version             # muss eine Versionsnummer zeigen
 **2. Projekt herunterladen:**
 
 ```bash
-git clone https://github.com/derdigitalaffine/jitsii-speechmind.git
-cd jitsii-speechmind
+git clone https://github.com/derdigitalaffine/takt-platform.git
+cd takt-platform
 ```
 
 **3. Einrichtungsassistent starten** – er stellt Fragen und schreibt die Datei `.env` mit allen Passwörtern:
@@ -296,15 +333,15 @@ Alle Zeilen sollten „running“ oder „Up“ zeigen. Der Proxy startet mit **
 
 **8. E-Mail einrichten:** Links im Menü auf **Benachrichtigungen** klicken, SMTP-Daten eintragen, **Speichern**, dann **Testmail senden**. Kommt die Mail an, ist alles in Ordnung. Wie die Felder auszufüllen sind, steht im [Admin-Handbuch](docs/ADMIN-HANDBUCH.md#e-mail-einrichten).
 
-**9. SpeechMind verbinden:** Links auf **SpeechMind**, API-Key eintragen, **Speichern**, **Verbindung testen**, ein Projekt auswählen, **Speichern**.
+**9. Optional: SpeechMind verbinden (nur für Transkription):** Links auf **SpeechMind**, API-Key eintragen, **Speichern**, **Verbindung testen**, ein Projekt auswählen, **Speichern**.
 
-**10. Kolleginnen und Kollegen einladen:** Links auf **Benutzer & Gruppen**, E-Mail-Adressen eintragen, **Rechte** wählen (Videokonferenzen, Kurzlinks, Formulare, Terminumfragen, Terminbuchung, Benutzerverwaltung), **Einladen**. Die Person bekommt eine Mail mit einem Link und legt ihr Passwort selbst fest. Empfehlung: im selben Menü unter „Anmeldung & Zwei-Faktor“ die Zwei-Faktor-Anmeldung mindestens für Admins zur Pflicht machen.
+**10. Kolleginnen und Kollegen einladen:** Links auf **Benutzer & Gruppen**, E-Mail-Adressen eintragen, **Rechte** passend zu Aufgaben und Fachmodulen wählen, **Einladen**. Die Person bekommt eine Mail mit einem Link und legt ihr Passwort selbst fest. Empfehlung: im selben Menü unter „Anmeldung & Zwei-Faktor“ die Zwei-Faktor-Anmeldung mindestens für Admins zur Pflicht machen.
 
 **11. Öffentliches Zertifikat (Let's Encrypt) einschalten:** Sind DNS-Einträge und Ports 80/443 bereit, im Portal links auf **HTTPS & Zertifikat**, **Let's Encrypt** wählen, E-Mail prüfen, **Speichern und anwenden**. Nach etwa einer Minute steht oben „vertrauenswürdig“ und die Browser-Warnung ist weg. Zum gefahrlosen Üben vorher „Testumgebung“ einschalten. Details im [Admin-Handbuch](docs/ADMIN-HANDBUCH.md#https-und-zertifikat).
 
-**Probelauf (empfohlen):** Legen Sie ein Meeting an, treten Sie bei, starten Sie über „…“ › „Aufnahme starten“, sprechen Sie ein paar Sätze, beenden Sie die Aufnahme. Nach kurzer Zeit erscheint sie unter **Aufnahmen** mit MP3.
+**Probelauf (empfohlen):** Prüfen Sie Anmeldung, Organisationseinheiten, Rollen und Modulfreischaltungen. Legen Sie mit einem Testkonto eine Aufgabe, ein Testformular oder eine Terminbuchung an und kontrollieren Sie die zugehörigen Rechte, E-Mails und öffentlichen Ansichten. Falls Videokonferenzen genutzt werden, testen Sie zusätzlich Einwahl, Ton, Bild und gegebenenfalls Aufnahme.
 
-Fertig. Brauchen Sie Kurzlinks oder Formulare nicht, schalten Sie sie unter **Module** ab. Alles Weitere (Updates, Sicherung, Probleme) steht unten und im [Admin-Handbuch](docs/ADMIN-HANDBUCH.md).
+Aktivieren Sie unter **Administration → Module** nur die benötigten Fachmodule und richten Sie diese anhand des Admin-Handbuchs ein. Alles Weitere (Updates, Sicherung, Probleme) steht unten und im [Admin-Handbuch](docs/ADMIN-HANDBUCH.md).
 
 ### Update einer bestehenden Installation
 
@@ -400,7 +437,7 @@ docker compose exec portal python -c "import sqlite3; s=sqlite3.connect('/data/p
 - Mit SpeechMind ist ein Vertrag zur Auftragsverarbeitung (AVV) nötig.
 - Die Option „Video nach fertigem Transkript löschen“ reduziert die auf dem Server gespeicherten Daten.
 - „Teilnehmernamen als Sprecherliste übergeben“ ist standardmäßig aus.
-- Das Portal lädt keine Ressourcen von Drittanbietern.
+- Die Portaloberfläche verwendet lokal bereitgestellte Bibliotheken. Konfigurierte externe Integrationen, Kartenquellen, KI-Anbieter und Zahlungsdienste können dennoch Netzwerkverbindungen und Datenübermittlungen auslösen.
 - Kurzlinks zählen Aufrufe **ohne IP-Adressen** und ohne Cookies.
 - Formulare: nur abfragen, was nötig ist; Antworten und Uploads liegen auf dem eigenen Server und werden mit dem Formular gelöscht. CSV/JSON-Anhänge in Benachrichtigungen enthalten personenbezogene Daten – nur an berechtigte Postfächer.
 - Zwei-Faktor-Anmeldung schützt Konten mit Zugriff auf Aufnahmen und Formulardaten; für Admins als Pflicht empfohlen.
