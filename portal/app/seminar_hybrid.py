@@ -46,6 +46,9 @@ def configure_term(db,row,term,data):
     delivery=str(data.get('delivery_mode',term.delivery_mode or 'onsite'))
     kind=str(data.get('video_kind',term.video_kind or 'manual'))
     if delivery not in LABELS or kind not in {'manual','term','series'}:raise HTTPException(422,'Ungültige Durchführung.')
+    from .config import settings
+    if delivery != 'onsite' and kind != 'manual' and not settings.conferences_enabled:
+        raise HTTPException(409, 'Integrierte Videokonferenzen sind deaktiviert. Externe Links bleiben möglich.')
     online_capacity=sm.integer(data.get('online_capacity',term.online_capacity or 0))
     url=sm.safe_url(data.get('online_url',term.online_url or '')) if kind=='manual' else ''
     existing=list(db.scalars(select(SeminarEnrollment).where(SeminarEnrollment.seminar_id==row.id,

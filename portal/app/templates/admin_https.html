@@ -53,12 +53,12 @@
       <div class="form-check border rounded p-3 ps-5 mb-3">
         <input class="form-check-input" type="radio" name="tls_mode" id="m1" value="selfsigned" {% if cfg.tls_mode != 'letsencrypt' %}checked{% endif %}>
         <label class="form-check-label" for="m1"><strong>Selbst signiert</strong> <span class="badge text-bg-secondary ms-1">Standard</span>
-          <div class="form-text mt-1">Funktioniert sofort und ohne öffentliche Domain. Der Browser warnt, solange das Root-Zertifikat nicht auf den Geräten installiert ist (siehe rechts). Konferenzen und Aufnahmen funktionieren trotzdem.</div></label>
+          <div class="form-text mt-1">Funktioniert sofort und ohne öffentliche Domain. Der Browser warnt, solange das Root-Zertifikat nicht auf den Geräten installiert ist (siehe rechts). Bei installierten Konferenzdiensten sind deren Zertifikate gesondert zu prüfen.</div></label>
       </div>
       <div class="form-check border rounded p-3 ps-5 mb-3">
         <input class="form-check-input" type="radio" name="tls_mode" id="m2" value="letsencrypt" {% if cfg.tls_mode == 'letsencrypt' %}checked{% endif %}>
         <label class="form-check-label" for="m2"><strong>Let's Encrypt</strong> <span class="badge text-bg-success ms-1">automatisch</span>
-          <div class="form-text mt-1">Kostenlose, öffentlich anerkannte Zertifikate. Werden automatisch beantragt und rechtzeitig erneuert. Voraussetzung: beide Domains zeigen auf diesen Server, die Ports 80 und 443 sind aus dem Internet erreichbar.</div></label>
+          <div class="form-text mt-1">Kostenlose, öffentlich anerkannte Zertifikate. Werden automatisch beantragt und rechtzeitig erneuert. Voraussetzung: alle aktivierten Domains zeigen auf diesen Server, die Ports 80 und 443 sind aus dem Internet erreichbar.</div></label>
       </div>
       <div id="le-options" class="ps-1">
         <label class="form-label" for="em">E-Mail für Let's Encrypt</label>

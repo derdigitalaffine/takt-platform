@@ -66,7 +66,7 @@ def guest_teacher_video(request:Request,token:str,db:Session=Depends(get_db)):
     row,term,access,teacher=hybrid.guest_teacher(db,token)
     if term.delivery_mode=='onsite':raise HTTPException(404)
     if term.meeting_id:
-        if get_settings(db).get('module_video','1')!='1':raise HTTPException(404)
+        if not settings.conferences_enabled or get_settings(db).get('module_video','1')!='1':raise HTTPException(404)
         meeting=db.get(Meeting,term.meeting_id)
         if not meeting or meeting.cancelled_at:raise HTTPException(404)
         jwt=_jitsi_jwt(meeting.room,'seminar-teacher-'+str(access.id),teacher['name'],access.email,False,True)

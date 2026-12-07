@@ -18,7 +18,7 @@ Entwickelt und herausgegeben von der **Verbandsgemeinde Otterbach-Otterberg** in
 | Wissen, Recht und Geoinformation | Ortsrecht und interne Regelwerke, Fassungen, OCR- und KI-Redaktionsassistent, Kartenbrowser und GIS-Dienste |
 | KI und Kommunikation | TAKT Agent mit freigegebenen Wissensquellen und bestätigungspflichtigen Aktionen; Jitsi-Besprechungen und optionale Transkription |
 
-**Gemeinsame Grundlage:** modulare Freischaltung, Rechte und Gruppen, Organisationszuordnungen, persönliche Navigation, Zwei-Faktor-Anmeldung, OIDC, Benachrichtigungen, Branding und Datenhaltung auf der eigenen Infrastruktur. Die Produktbezeichnung, der Name der Organisation, Farben und Logo lassen sich unter Design & Branding anpassen. Bei älteren Installationen und der bisherigen Setup-Vorlage kann noch die Bezeichnung „Videokonferenzserver“ voreingestellt sein.
+**Gemeinsame Grundlage:** modulare Freischaltung, Rechte und Gruppen, Organisationszuordnungen, persönliche Navigation, Zwei-Faktor-Anmeldung, OIDC, Benachrichtigungen, Branding und Datenhaltung auf der eigenen Infrastruktur. Die Produktbezeichnung, der Name der Organisation, Farben und Logo lassen sich unter Design & Branding anpassen. Neue Installationen verwenden standardmäßig die Produktbezeichnung TAKT. Bestehende individuelle Branding-Einstellungen bleiben unverändert.
 
 TAKT ist keine pauschal zertifizierte E-Akte, kein Ersatz für sämtliche Fachverfahren und keine automatische Rechtsprüfung. Die Eignung eines Moduls für verbindliche Verwaltungsabläufe, Aufbewahrung, Datenschutz und rechtliche Anforderungen ist vor dem produktiven Einsatz fachlich zu prüfen. Konfigurierte KI-, Karten-, Zahlungs-, Mail- und Transkriptionsdienste können externe Datenverarbeitung erfordern.
 
@@ -46,7 +46,9 @@ TAKT ist keine pauschal zertifizierte E-Akte, kein Ersatz für sämtliche Fachve
                                       └── optionale SpeechMind-Transkription
 ```
 
-Der vorhandene Docker-Compose-Standardstack enthält weiterhin die Jitsi-Komponenten. Qdrant, SearXNG und der OCR-Worker verwenden gesonderte Compose-Profile. Die fachliche Modulfreischaltung im Portal ist nicht gleichbedeutend mit dem Abschalten von Containern. Ein eigenständiges, getestetes Portal-only-Produktionsprofil wird hier nicht vorausgesetzt; für die lokale Entwicklung kann das Portal ohne Jitsi gestartet werden.
+Die Standardinstallation startet nur **Portal und Caddy**. Videokonferenzen (Profil `conference`) und serverseitige Aufzeichnung (Profil `recording`) sind getrennt zuschaltbar. Qdrant, SearXNG und der OCR-Worker verwenden ebenfalls gesonderte Compose-Profile. Fachliche Modulfreischaltung im Portal und technische Containerkonfiguration sind getrennt.
+
+> **Wichtig bei Updates aus älteren Versionen:** Vor dem ersten Compose-Neustart nach diesem Update `bash scripts/setup.sh </dev/null` ausführen. Der Assistent übernimmt vorhandene Konferenzdienste in die neuen Profile und erhält Secrets und Daten. Ein bloßes `docker compose up` ohne Profilmigration reicht bei Altinstallationen nicht aus.
 
 ## Funktionen
 
@@ -277,8 +279,8 @@ Sie brauchen: einen Linux-Server (Ubuntu/Debian), Zugriff per SSH mit `sudo`, un
 
 - [ ] **Server (Richtwert für den vollständigen Stack einschließlich Konferenzen/Aufnahmen):** mindestens 4 Kerne und 12 GB RAM, 100 GB Platz. Der tatsächliche Bedarf hängt von Datenvolumen, gleichzeitiger Nutzung, OCR und KI-Diensten ab. Jitsi allein käme mit 2 Kernen / 4 GB aus, **Jibri** (die Aufnahme) braucht zusätzlich etwa 4 Kerne / 8 GB und nimmt **eine** Konferenz gleichzeitig auf.
 - [ ] **Öffentliche IP-Adresse** des Servers (`curl https://api.ipify.org` auf dem Server zeigt sie).
-- [ ] **Zwei Domainnamen**, die beide auf diese IP zeigen (DNS-Eintrag „A“), z. B. `meet.vg-otterbach-otterberg.example` und `portal.vg-otterbach-otterberg.example`. Den DNS-Eintrag legt Ihre IT oder der Domain-Anbieter an; es dauert bis zu einigen Stunden, bis er überall gilt.
-- [ ] **Firewall** (auch die des Rechenzentrums/Routers): **TCP 80, TCP 443 und UDP 10000** müssen von außen offen sein. UDP 10000 vergessen Leute am häufigsten, dann gibt es kein Bild und keinen Ton.
+- [ ] **TAKT-Domain** (A/AAAA-Eintrag). Nur bei Jitsi eine zusätzliche, davon verschiedene Konferenzdomain.
+- [ ] **Firewall:** TCP 80/443 für Caddy; UDP 10000 nur bei aktivierter Videobridge. Keine zusätzlichen Jitsi-Ports für den reinen Portalbetrieb.
 - [ ] **E-Mail-Zugang für den Versand** (SMTP-Server, Benutzername, Passwort, Absenderadresse) – bekommen Sie von Ihrer IT. Ohne das geht alles außer E-Mails.
 - [ ] **SpeechMind-API-Key** (kommt vom Anbieter) – nur für die Transkription nötig, kann nachgereicht werden.
 
@@ -307,7 +309,7 @@ cd takt-platform
 ./scripts/setup.sh
 ```
 
-Beantworten Sie die Fragen (Domains, E-Mail für Zertifikate, öffentliche IP, Admin-E-Mail). **Am Ende zeigt er das Startpasswort des Admins. Notieren Sie es jetzt**, es wird nicht wieder angezeigt.
+Beantworten Sie die Fragen zu TAKT-Domain, Organisationsname, Produktbezeichnung, Zertifikatskontakt und Admin-E-Mail. Jitsi und Jibri werden nur auf Wunsch eingerichtet; erst dann werden die zusätzliche Domain und öffentliche Videobridge-IP abgefragt. **Am Ende zeigt er das Startpasswort des Admins. Notieren Sie es jetzt**, es wird nicht wieder angezeigt.
 
 **Optionale KI-Websuche:** Im Setup lässt sich die kostenfreie, selbst gehostete SearXNG-Suche zuschalten (standardmäßig aus). Bei vorhandener Installation jederzeit ohne Überschreiben der .env wieder aufrufbar: `./scripts/setup.sh --enable-searxng` oder `./scripts/setup.sh --disable-searxng`; anschließend `docker compose up -d --build` ausführen. Der Administrator muss die Websuche außerdem unter **Admin → KI** für berechtigte Benutzer freigeben. Details: [SearXNG einrichten](docs/SEARXNG.md).
 
@@ -343,12 +345,25 @@ Alle Zeilen sollten „running“ oder „Up“ zeigen. Der Proxy startet mit **
 
 Aktivieren Sie unter **Administration → Module** nur die benötigten Fachmodule und richten Sie diese anhand des Admin-Handbuchs ein. Alles Weitere (Updates, Sicherung, Probleme) steht unten und im [Admin-Handbuch](docs/ADMIN-HANDBUCH.md).
 
+### Optionale Konferenzdienste und Aufzeichnung
+
+```bash
+./scripts/setup.sh --enable-conferences --apply  # Jitsi ohne neue Aufzeichnung
+./scripts/setup.sh --enable-recording --apply    # Jitsi + Jibri
+./scripts/setup.sh --disable-recording --apply   # Jibri stoppen, Konferenzen behalten
+./scripts/setup.sh --disable-conferences --apply # alle Konferenzdienste stoppen
+```
+
+Ohne `--apply` wird nur die Konfiguration geändert. Bestehende Dateien, Konferenzdaten und Konten werden nicht gelöscht; Meeting-/Aufnahmerouten sind bei deaktivierter Konferenzintegration nicht zugänglich. Vor dem Abschalten bestehende Online-Termine und Seminarzugänge fachlich klären. Externe manuelle Seminarlinks bleiben möglich. Beim späteren Aktivieren die Konferenzdomain, DNS, Videobridge-IP und Firewall prüfen.
+
 ### Update einer bestehenden Installation
 
 ```bash
-git pull
+git pull --ff-only
+bash scripts/setup.sh </dev/null     # Legacy-Profile migrieren, vorhandene Secrets erhalten
 docker compose up -d --build        # Portal neu bauen; die Datenbank wird automatisch angepasst
-docker compose restart prosody      # nur nötig, wenn sich prosody/*.lua geändert hat (trennt laufende Konferenzen kurz)
+ # Nur bei aktivem Konferenzprofil und geänderten Prosody-Modulen:
+# docker compose restart prosody    # trennt laufende Konferenzen kurz
 ```
 
 Vorher sichern (siehe [Daten & Sicherung](#daten--sicherung)). Ob eine neue Version vorliegt, zeigt das Portal Admins auf der Startseite und unter „Über dieses Portal“ (Datei `portal/app/VERSION`). Updates laufen bewusst **nicht** automatisch; Zertifikate dagegen erneuert Caddy selbstständig.

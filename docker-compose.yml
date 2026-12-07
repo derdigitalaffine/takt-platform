@@ -1,4 +1,4 @@
-# Jitsi Meet (self-hosted, JWT-Auth) + Jibri-Aufzeichnung + SpeechMind-Portal
+# TAKT – kommunale Verwaltungsplattform mit optionaler Konferenzintegration
 #
 # Aufbau:
 #   caddy   – Reverse Proxy mit TLS (selbst signiert, Let's Encrypt per Admin-GUI) für MEET_DOMAIN und PORTAL_DOMAIN
@@ -50,13 +50,13 @@ services:
       - ${CONFIG}/caddy/data:/data
       - ${CONFIG}/caddy/config:/config
     depends_on:
-      - web
       - portal
     networks:
       meet.jitsi:
 
   web:
     <<: *jitsi-common
+    profiles: ["conference", "recording"]
     image: jitsi/web:${JITSI_IMAGE_VERSION:-stable-11031}
     environment:
       - PORTAL_SECRET_KEY=
@@ -83,6 +83,7 @@ services:
 
   prosody:
     <<: *jitsi-common
+    profiles: ["conference", "recording"]
     image: jitsi/prosody:${JITSI_IMAGE_VERSION:-stable-11031}
     expose:
       - "5222"
@@ -112,6 +113,7 @@ services:
 
   jicofo:
     <<: *jitsi-common
+    profiles: ["conference", "recording"]
     image: jitsi/jicofo:${JITSI_IMAGE_VERSION:-stable-11031}
     environment:
       - PORTAL_SECRET_KEY=
@@ -124,6 +126,7 @@ services:
 
   jvb:
     <<: *jitsi-common
+    profiles: ["conference", "recording"]
     image: jitsi/jvb:${JITSI_IMAGE_VERSION:-stable-11031}
     environment:
       - PORTAL_SECRET_KEY=
@@ -137,6 +140,7 @@ services:
 
   jibri:
     <<: *jitsi-common
+    profiles: ["recording"]
     image: jitsi/jibri:${JITSI_IMAGE_VERSION:-stable-11031}
     shm_size: "2gb"
     # Jibri braucht SYS_ADMIN für Chrome und das virtuelle Audiogerät; no-new-privileges verträgt sich nicht
@@ -164,7 +168,7 @@ services:
     # Jibri öffnet https://MEET_DOMAIN in Chrome. Damit das ohne Hairpin-NAT
     # klappt, zeigt die Domain im Container direkt auf den Host (Caddy).
     extra_hosts:
-      - "${MEET_DOMAIN}:host-gateway"
+      - "${MEET_DOMAIN:-meet.example.com}:host-gateway"
     depends_on:
       - jicofo
 
@@ -254,7 +258,7 @@ services:
     environment:
       - TZ
       - PORTAL_BASE_URL=https://${PORTAL_DOMAIN}
-      - MEET_BASE_URL=https://${MEET_DOMAIN}
+      - MEET_BASE_URL=https://${MEET_DOMAIN:-meet.example.com}
       - PORTAL_SECRET_KEY
       # Eigenständige Fachverschlüsselung + manuell dokumentierte Betriebsfreigabe.
       - VERBANDBUCH_ENCRYPTION_KEY
@@ -262,7 +266,9 @@ services:
       - PORTAL_ADMIN_EMAIL
       - PORTAL_ADMIN_PASSWORD
       - BRAND_NAME=${BRAND_NAME:-Verbandsgemeinde Otterbach-Otterberg}
-      - BRAND_PRODUCT=${BRAND_PRODUCT:-Videokonferenzserver}
+      - BRAND_PRODUCT=${BRAND_PRODUCT:-TAKT}
+      - TAKT_CONFERENCES_ENABLED=${TAKT_CONFERENCES_ENABLED:-1}
+      - TAKT_RECORDING_ENABLED=${ENABLE_RECORDING:-1}
       - JWT_APP_ID
       - JWT_APP_SECRET
       - JWT_ACCEPTED_AUDIENCES

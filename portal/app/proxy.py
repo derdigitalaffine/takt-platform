@@ -35,10 +35,11 @@ STAGING_CA = "https://acme-staging-v02.api.letsencrypt.org/directory"
 
 def hosts() -> dict[str, str]:
     """Domains von Konferenz und Portal (aus den Basis-URLs der Konfiguration)."""
-    return {
-        "meet": (urlparse(settings.meet_base_url).hostname or "").lower(),
-        "portal": (urlparse(settings.portal_base_url).hostname or "").lower(),
-    }
+    result = {}
+    if settings.conferences_enabled:
+        result["meet"] = (urlparse(settings.meet_base_url).hostname or "").lower()
+    result["portal"] = (urlparse(settings.portal_base_url).hostname or "").lower()
+    return result
 
 
 def available() -> bool:
@@ -59,6 +60,8 @@ def render(cfg: dict[str, str]) -> str:
             raise ValueError(f"Ungültige Domain für {name}: {host!r}")
     letsencrypt = cfg.get("tls_mode") == "letsencrypt"
     email = cfg.get("tls_email", "")
+    if h.get("meet") == h["portal"]:
+        raise ValueError("Portal- und Konferenzdomain müssen verschieden sein.")
     if letsencrypt and not valid_email(email):
         raise ValueError("Für Let's Encrypt wird eine gültige E-Mail-Adresse benötigt.")
 
@@ -73,15 +76,18 @@ def render(cfg: dict[str, str]) -> str:
     hsts = '\t\tStrict-Transport-Security "max-age=31536000"\n' if letsencrypt else ""
     mode_label = "Let's Encrypt" if letsencrypt else "selbst signiert"
     head = "{\n" + "\n".join(glob) + "\n}\n\n" if glob else ""
+    meet_block = (
+        f"{h['meet']} {{\n{tls}\tencode gzip\n"
+        + (f"\theader {{\n{hsts}\t}}\n" if hsts else "") +
+        "\t# Branding der Konferenzoberfläche kommt vom Portal\n"
+        "\thandle /branding/* {\n\t\treverse_proxy portal:8000\n\t}\n"
+        "\thandle {\n\t\treverse_proxy web:80\n\t}\n}\n\n"
+    ) if "meet" in h else ""
     return (
         "# Von der Portal-Oberfläche erzeugt (Admin › HTTPS / Zertifikat). Nicht von Hand ändern.\n"
         f"# Modus: {mode_label}\n"
         f"{head}"
-        f"{h['meet']} {{\n{tls}\tencode gzip\n"
-        + (f"\theader {{\n{hsts}\t}}\n" if hsts else "") +
-        "\t# Design der Konferenzoberfläche (dynamicBrandingUrl) und Logo kommen vom Portal\n"
-        "\thandle /branding/* {\n\t\treverse_proxy portal:8000\n\t}\n"
-        "\thandle {\n\t\treverse_proxy web:80\n\t}\n}\n\n"
+        f"{meet_block}"
         f"{h['portal']} {{\n{tls}\tencode gzip\n\trequest_body {{\n\t\tmax_size 60MB\n\t}}\n"
         "\theader {\n"
         f"{hsts}"

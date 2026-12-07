@@ -8,8 +8,8 @@
   <div class="row g-3 mb-4">
     <div class="col-12 col-xl-4"><div class="card h-100"><div class="card-body">
       <div class="d-flex align-items-center gap-3 mb-2"><span class="stat-icon"><i class="fa-solid fa-video"></i></span>
-        <div><div class="fw-semibold">Videokonferenzen</div><span class="badge text-bg-secondary">immer aktiv</span></div></div>
-      <p class="small text-secondary mb-0">Kernfunktion: Meetings, Planung mit Kalendereinladungen, Aufnahme und Transkription. Wer sie nutzen darf, legen Sie je Person unter „Benutzer &amp; Gruppen“ fest.</p>
+        <div><div class="fw-semibold">Videokonferenzen</div><span class="badge text-bg-{{ 'success' if conferences_enabled else 'secondary' }}">{{ 'Installiert' if conferences_enabled else 'Nicht installiert' }}</span></div></div>
+      <p class="small text-secondary mb-0">Optionaler Dienst: Meetings und Planung mit Kalendereinladungen. {% if conferences_enabled %}Aufzeichnung: {{ 'aktiv' if recording_enabled else 'nicht installiert' }}. Nutzungsrechte unter „Benutzer &amp; Gruppen“.{% else %}Alle übrigen Fachmodule bleiben unabhängig davon nutzbar. Installation über <code>./scripts/setup.sh --enable-conferences</code> auf dem Server.{% endif %}</p>
     </div></div></div>
     {% for key, (label, setting, prefixes) in all_modules.items() %}
     <div class="col-12 col-md-6 col-xl-4"><div class="card h-100"><div class="card-body">

@@ -97,6 +97,8 @@ class User(Base):
         return {p for p in (self.permissions or "").split(",") if p in PERMISSIONS}
 
     def can(self, perm: str) -> bool:
+        if perm == "video" and not settings.conferences_enabled:
+            return False
         if self.is_admin or perm in self.perms:
             return True
         if perm in {"kita_be_read", "kita_be_edit"} and self.active and self.id is not None:

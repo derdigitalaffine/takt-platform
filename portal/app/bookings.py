@@ -362,6 +362,8 @@ def book(db, page: BookingPage, start: datetime, name: str, email: str, phone: s
          answers: str = "") -> tuple[Booking | None, str]:
     """Termin buchen. Im erweiterten Umfang mit Terminart bt (und optional gewünschter Person); braucht die Art
     eine Bestätigung, ist der Termin zunächst „angefragt“ (Platz bleibt reserviert)."""
+    if not settings.conferences_enabled and (bt.online if bt is not None else page.online):
+        return None, "Online-Termine sind derzeit nicht verfügbar. Bitte kontaktieren Sie den Anbieter."
     # Serialize availability checks with calendar and organization mutations.
     # Without the lock two parallel requests could both reserve the final slot.
     from .leave import lock
@@ -400,6 +402,9 @@ def confirm(db, b: Booking) -> None:
     """Angefragten Termin bestätigen: Bestätigung mit Kalendereintrag an den Gast."""
     if b.status != "requested":
         return
+    if not settings.conferences_enabled and (b.type.online if b.type else b.page.online):
+        from fastapi import HTTPException
+        raise HTTPException(409, "Online-Termine sind derzeit nicht verfügbar.")
     b.status = "booked"
     _meeting_for(db, b)
     _send_guest(db, b, "booking_confirm", "REQUEST")

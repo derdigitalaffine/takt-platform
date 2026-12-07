@@ -11,7 +11,10 @@ class Settings:
     meet_base_url = _env("MEET_BASE_URL", "http://localhost:8080").rstrip("/")
 
     brand_name = _env("BRAND_NAME", "Verbandsgemeinde Otterbach-Otterberg")
-    brand_product = _env("BRAND_PRODUCT", "Videokonferenzserver")
+    brand_product = _env("BRAND_PRODUCT", "TAKT")
+    # Legacy deployments retain application access until explicit migration.
+    conferences_enabled = _env("TAKT_CONFERENCES_ENABLED", "1") == "1"
+    recording_enabled = conferences_enabled and _env("TAKT_RECORDING_ENABLED", "1") == "1"
 
     secret_key = _env("PORTAL_SECRET_KEY")
     # Standard-Administrator, wird nur angelegt, solange es noch keinen Benutzer gibt.
