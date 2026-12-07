@@ -16,7 +16,7 @@
     const status = stateFilter?.value || '';
     let visible = 0;
     for (const row of items) {
-      const match = terms.every(term => row.textContent.toLocaleLowerCase('de-DE').includes(term)) &&
+      const match = row.dataset.removed !== '1' && terms.every(term => row.textContent.toLocaleLowerCase('de-DE').includes(term)) &&
         (!status || (status === 'attention' ? row.dataset.attention === '1' : row.dataset.status === status));
       row.hidden = !match;
       if (match) visible++;
@@ -63,7 +63,8 @@
       if (changed) changed.hidden = !inventoryChanged;
       for (const row of items) {
         const device = byId.get(row.dataset.deviceId);
-        if (!device) { row.dataset.status = ''; row.dataset.attention = '0'; row.hidden = true; continue; }
+        if (!device) { row.dataset.removed = '1'; row.dataset.status = ''; row.dataset.attention = '0'; row.hidden = true; continue; }
+        row.dataset.removed = '0';
         row.dataset.status = device.status;
         row.dataset.attention = device.issues.length ? '1' : '0';
         const badge = row.querySelector('[data-fleet-health]');
