@@ -18,7 +18,7 @@ Entwickelt und herausgegeben von der **Verbandsgemeinde Otterbach-Otterberg** in
 | Wissen, Recht und Geoinformation | Ortsrecht und interne Regelwerke, Fassungen, OCR- und KI-Redaktionsassistent, Kartenbrowser und GIS-Dienste |
 | KI und Kommunikation | TAKT Agent mit freigegebenen Wissensquellen und bestätigungspflichtigen Aktionen; Jitsi-Besprechungen und optionale Transkription |
 
-**Gemeinsame Grundlage:** modulare Freischaltung, Rechte und Gruppen, Organisationszuordnungen, persönliche Navigation, Zwei-Faktor-Anmeldung, OIDC, Benachrichtigungen, Branding und Datenhaltung auf der eigenen Infrastruktur.
+**Gemeinsame Grundlage:** modulare Freischaltung, Rechte und Gruppen, Organisationszuordnungen, persönliche Navigation, Zwei-Faktor-Anmeldung, OIDC, Benachrichtigungen, Branding und Datenhaltung auf der eigenen Infrastruktur. Die Produktbezeichnung, der Name der Organisation, Farben und Logo lassen sich unter Design & Branding anpassen. Bei älteren Installationen und der bisherigen Setup-Vorlage kann noch die Bezeichnung „Videokonferenzserver“ voreingestellt sein.
 
 TAKT ist keine pauschal zertifizierte E-Akte, kein Ersatz für sämtliche Fachverfahren und keine automatische Rechtsprüfung. Die Eignung eines Moduls für verbindliche Verwaltungsabläufe, Aufbewahrung, Datenschutz und rechtliche Anforderungen ist vor dem produktiven Einsatz fachlich zu prüfen. Konfigurierte KI-, Karten-, Zahlungs-, Mail- und Transkriptionsdienste können externe Datenverarbeitung erfordern.
 
@@ -425,7 +425,7 @@ Alles Persistente liegt unter `data/` (konfigurierbar über `CONFIG`):
 - `data/caddy/` – Zertifikate und die vom Portal verwaltete Proxy-Konfiguration (`conf/Caddyfile`)
 - übrige Ordner – Jitsi-Konfiguration (wird beim Start neu erzeugt)
 
-Sicherung: `data/portal/` und `.env` regelmäßig wegsichern. Für eine konsistente Kopie der Datenbank:
+Sicherung: `data/portal/` und `.env` regelmäßig geschützt sichern. Für eine vollständige Wiederherstellung müssen zusätzlich alle tatsächlich verwendeten persistenten Speicher (insbesondere Originale, Anlagen, Aufnahmen, DMS, Proxy-Konfiguration und gegebenenfalls RAG-Speicher) sowie der konkrete Compose-/Profilstand berücksichtigt werden. Sicherungen verschlüsselt aufbewahren und die Wiederherstellung testen. Für eine konsistente Kopie der Datenbank:
 
 ```bash
 docker compose exec portal python -c "import sqlite3; s=sqlite3.connect('/data/portal.db'); d=sqlite3.connect('/data/backup.db'); s.backup(d)"
@@ -433,6 +433,8 @@ docker compose exec portal python -c "import sqlite3; s=sqlite3.connect('/data/p
 
 ## Datenschutz
 
+- Rollen- und Objektberechtigungen, Zweckbindung, Datenminimierung, Aufbewahrung und Löschung müssen für die jeweils eingesetzten Fachmodule geprüft werden.
+- KI-Funktionen setzen freigegebene Anbieter und passende Nutzungsrechte voraus. Der Ortsrecht-Assistent sendet Dokumenttext nur nach ausdrücklicher Übermittlungsfreigabe; die fachliche Veröffentlichung erfolgt separat.
 - Aufzeichnungen enthalten personenbezogene Daten. Holen Sie die Einwilligung der Teilnehmenden ein; Jitsi kündigt laufende Aufnahmen an, das ersetzt aber keine rechtliche Grundlage.
 - Mit SpeechMind ist ein Vertrag zur Auftragsverarbeitung (AVV) nötig.
 - Die Option „Video nach fertigem Transkript löschen“ reduziert die auf dem Server gespeicherten Daten.
