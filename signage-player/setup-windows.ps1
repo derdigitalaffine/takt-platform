@@ -12,7 +12,7 @@ if (-not $NoAutostart) {
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Startup')) 'TAKT Signage.lnk'))
     $shortcut.TargetPath = Join-Path $PSScriptRoot '.venv\Scripts\pythonw.exe'
-    $shortcut.Arguments = '"' + (Join-Path $PSScriptRoot 'player.py') + '"'
+    $shortcut.Arguments = '"' + (Join-Path $PSScriptRoot 'watch.py') + '"'
     $shortcut.WorkingDirectory = $PSScriptRoot
     $shortcut.Save()
 }
