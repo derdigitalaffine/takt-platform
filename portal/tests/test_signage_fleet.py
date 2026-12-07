@@ -161,3 +161,34 @@ def test_telemetry_state_and_credential_revoke_does_not_expose_old_diagnostics()
     assert any(x["id"] == did and x["status"] == "revoked" for x in feed["devices"])
     assert client().post(f"/signage/api/device/{did}/heartbeat",
                          headers=_auth(secret)).status_code == 403
+
+
+def test_paired_html_display_is_private_device_scoped_and_revocable():
+    from app.signage_models import SignageScreen
+    c, sid, did, token = _paired()
+    url = f"/signage/api/device/{did}/display"
+    assert client().get(url).status_code == 403
+    assert client().get(f"/signage/view/{sid}").status_code == 404
+    assert client().get(url, headers=_auth("a" * 43)).status_code == 403
+    page = client().get(url, headers=_auth(token))
+    assert page.status_code == 200 and page.headers["x-takt-signage"] == "display"
+    assert "no-store" in page.headers["cache-control"]
+    assert token not in page.text
+    assert 'data-sg-screen-version="1"' in page.text
+    assert client().get(f"/signage/api/device/{did + 100000}/display", headers=_auth(token)).status_code == 403
+    with SessionLocal() as db:
+        db.get(SignageScreen, sid).enabled = False
+        db.commit()
+    assert client().get(url, headers=_auth(token)).status_code == 404
+    with SessionLocal() as db:
+        db.get(SignageScreen, sid).enabled = True
+        db.get(SignageDevice, did).revoked = True
+        db.commit()
+    assert client().get(url, headers=_auth(token)).status_code == 403
+
+
+def test_manifest_distinguishes_unconfigured_room_from_free():
+    c, sid, did, token = _paired()
+    result = client().get(f"/signage/api/device/{did}/manifest", headers=_auth(token))
+    assert result.status_code == 200
+    assert result.json()["status"]["known"] is False
