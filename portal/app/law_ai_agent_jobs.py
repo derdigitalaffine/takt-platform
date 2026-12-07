@@ -215,11 +215,14 @@ async def process_one(job_id: int) -> None:
                             provider.model_id != routes[task]["model_id"] or
                             provider.base_url != routes[task]["destination"]):
                         raise ValueError("Der freigegebene KI-Datenempfänger wurde geändert.")
+                    context_limit = (6000 if depth and mode == "simple"
+                                     else law_ai_agents.MAX_CONTEXT_CHARS)
                     messages, sampled = law_ai_agents.prompt(
-                        task, section.text,
-                        context_limit=(6000 if depth and mode == "simple"
-                                       else law_ai_agents.MAX_CONTEXT_CHARS),
+                        task, section.text, context_limit=context_limit,
                     )
+                    submitted_context = (law_ai_agents.extract_context(
+                        section.text, task, context_limit=context_limit)[0]
+                        if sampled else section.text)
                     if depth:
                         messages[0]["content"] += (
                             " KORREKTURVERSUCH: Gib ausschließlich EIN vollständiges "
@@ -239,8 +242,10 @@ async def process_one(job_id: int) -> None:
                 answer = await _answer(provider, messages, job_id, step,
                                        remaining=remaining,
                                        max_tokens=4096 if depth else 3072)
-                result = law_ai_agents.validate(task, answer, section.text, with_hints=True,
-                                                allow_header=section.start == 0)
+                result = law_ai_agents.validate(
+                    task, answer, section.text, with_hints=True,
+                    allow_header=section.start == 0, submitted_context=submitted_context,
+                )
                 # Number only *successfully* validated sections, in document
                 # order, for unambiguous global character offsets.
                 stage_parts.append((replace(section, number=len(stage_parts) + 1),

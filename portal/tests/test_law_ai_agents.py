@@ -710,3 +710,49 @@ def test_explicit_context_limit_is_recovered_without_switching_model(monkeypatch
     assert len(calls) == 5
     assert calls[0][0] == calls[1][0] == calls[2][0] == "model-step-1"
     assert calls[1][1] + calls[2][1] == source
+
+
+@pytest.mark.parametrize("stage,key,item,visible", [
+    ("law_structure", "headings",
+     {"quote": "§ 2 Gebühren", "level": 3}, "§ 1 Geltungsbereich"),
+    ("law_metadata", "fields",
+     {"field": "issued_on", "value": "13.11.2026", "evidence": "Ausgefertigt am 13.11.2026"},
+     "Hausordnung der Musterstadt"),
+    ("law_verify", "findings",
+     {"severity": "high", "quote": "Die Gebühr beträgt 10 €.", "reason": "Betrag prüfen"},
+     "Diese Satzung ist anzuwenden."),
+])
+def test_agent_cannot_verify_evidence_outside_submitted_context(stage, key, item, visible):
+    answer = json.dumps({key: [item]})
+    assert law_ai_agents.validate(stage, answer, SOURCE)[key]
+    result = law_ai_agents.validate(stage, answer, SOURCE, submitted_context=visible)
+    assert result[key] == []
+    assert any("verworfen" in w for w in result["warnings"])
+
+
+@pytest.mark.parametrize("stage,key,items", [
+    ("law_metadata", "fields", [
+        {"field": ["title"], "value": "Hausordnung", "evidence": "Hausordnung der Musterstadt"},
+        {"field": {}, "value": "Hausordnung", "evidence": "Hausordnung der Musterstadt"},
+    ]),
+    ("law_verify", "findings", [
+        {"severity": ["high"], "quote": "Die Gebühr beträgt 10 €.", "reason": "prüfen"},
+        {"severity": {}, "quote": "Die Gebühr beträgt 10 €.", "reason": "prüfen"},
+        {"severity": "high", "quote": "Die Gebühr beträgt 10 €.", "reason": " "},
+    ]),
+])
+def test_agent_discards_invalid_field_types_without_losing_valid_json(stage, key, items):
+    result = law_ai_agents.validate(stage, json.dumps({key: items}), SOURCE)
+    assert result[key] == []
+    assert any("verworfen" in w for w in result["warnings"])
+
+
+def test_agent_deduplicates_identical_proposals():
+    entry = {"quote": "§ 2 Gebühren", "level": 3}
+    result = law_ai_agents.validate("law_structure", json.dumps({"headings": [entry, entry]}), SOURCE)
+    assert len(result["headings"]) == 1
+
+
+def test_unknown_agent_rejected_for_short_source():
+    with pytest.raises(ValueError):
+        law_ai_agents.extract_context("Kurzer Text", "unknown")
