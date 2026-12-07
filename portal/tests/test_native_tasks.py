@@ -231,3 +231,40 @@ def test_board_choices_offer_only_possible_next_steps(db,task_people):
     ts.transition(db,task_people[1],row,'done');db.commit()
     assert not ts.status_choices(task_people[1],row)
     assert 'done' in ts.status_choices(task_people[0],row)
+
+
+def test_batched_blockers_preserve_visibility_and_query_count(db, task_people):
+    from sqlalchemy import event
+    a, b, _, outsider = task_people
+    tasks = [Task(title=f"Visible {i}", creator_id=a.id, assignee_id=b.id) for i in range(12)]
+    hidden = Task(title="Hidden dependency", creator_id=outsider.id, assignee_id=outsider.id)
+    completed = Task(title="Completed dependency", creator_id=a.id, assignee_id=b.id, status="done")
+    db.add_all(tasks + [hidden, completed])
+    db.flush()
+    db.add_all([TaskDependency(task_id=row.id, blocker_id=hidden.id) for row in tasks])
+    db.add(TaskDependency(task_id=tasks[0].id, blocker_id=completed.id))
+    db.commit()
+    ids = [row.id for row in tasks]
+    # The helper makes no queries for an empty selection and uses one query
+    # per batch even with hundreds of task IDs.
+    queries = []
+    connection = db.connection()
+    def track(conn, cursor, statement, parameters, context, executemany):
+        if "task_dependencies" in statement.lower():
+            queries.append(statement)
+    event.listen(connection, "before_cursor_execute", track)
+    try:
+        assert ts.blockers_by_task(db, []) == {}
+        assert not queries
+        result = ts.blockers_by_task(db, ids + list(range(-600, 0)))
+        assert len(queries) == 2
+        assert set(result) == set(ids)
+        assert all([x.id for x in result[k]] == [hidden.id] for k in ids)
+        queries.clear()
+        view = task_overview.collect(db, b, {"tasks"})
+        assert len(queries) == 1
+        visible = [item for item in view["waiting"] if item.get("native_id") in ids]
+        assert len(visible) == len(ids)
+        assert all(item["blocked"] and item["dependencies"] == [] for item in visible)
+    finally:
+        event.remove(connection, "before_cursor_execute", track)
