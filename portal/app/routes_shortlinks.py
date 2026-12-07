@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 
 from fastapi import Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, joinedload
 
 from . import csvsafe, proxy, shortlinks as sl
@@ -61,11 +61,14 @@ def _apply(link: ShortLink, db: Session, form) -> str:
     if link.valid_from and link.valid_until and link.valid_until <= link.valid_from:
         return "„Gültig bis“ muss nach „Gültig ab“ liegen."
     max_visits = str(form.get("max_visits", "")).strip()
-    link.max_visits = int(max_visits) if max_visits.isdigit() and int(max_visits) > 0 else None
+    if max_visits and (not max_visits.isascii() or not max_visits.isdecimal()
+                       or len(max_visits) > 19 or int(max_visits) > 2**63 - 1):
+        return "Bitte eine gültige maximale Aufrufzahl angeben."
+    link.max_visits = int(max_visits or "0") or None
     link.forward_query = form.get("forward_query") == "1"
     link.active = form.get("active", "1") == "1"
     code_http = str(form.get("redirect_code", "302"))
-    link.redirect_code = int(code_http) if code_http.isdigit() and int(code_http) in sl.REDIRECT_CODES else 302
+    link.redirect_code = next((code for code in sl.REDIRECT_CODES if str(code) == code_http), 302)
     return ""
 
 
@@ -171,8 +174,7 @@ def shortlink_toggle(request: Request, link_id: int, next: str = Form("/shortlin
 def shortlink_reset(request: Request, link_id: int, user: User = Depends(shortlink_user),
                     db: Session = Depends(get_db)):
     link = _own_link(db, link_id, user)
-    for visit in db.scalars(select(ShortVisit).where(ShortVisit.link_id == link.id)):
-        db.delete(visit)
+    db.execute(delete(ShortVisit).where(ShortVisit.link_id == link.id))
     link.visit_count, link.bot_count, link.last_visit_at = 0, 0, None
     db.commit()
     flash(request, "Statistik zurückgesetzt.")
@@ -239,7 +241,7 @@ def shortlinks_settings(request: Request, short_domain: str = Form(""), short_fa
             return redirect("/shortlinks#einstellungen")
     set_setting(db, "short_domain", domain)
     set_setting(db, "short_fallback_url", fallback or "")
-    length = short_code_length if short_code_length.isdigit() and 4 <= int(short_code_length) <= 20 else "6"
+    length = short_code_length if short_code_length in {str(n) for n in range(4, 21)} else "6"
     set_setting(db, "short_code_length", length)
     db.commit()
     flash(request, "Einstellungen gespeichert." + (
