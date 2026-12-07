@@ -278,3 +278,10 @@ Die Darstellung ist unabhängig von Datenquellen, Freigaben und Wegeführung. Im
 Visuelle Designkarten ergänzen das Auswahlfeld. Die Vorschau zeigt nur die jüngste Anfrage; ungespeicherte Designänderungen sind gekennzeichnet und beim Verlassen der Seite erscheint eine Browserwarnung. In der Anzeigenverwaltung lassen sich Zugriffsart, Betriebsstatus und Anzeigetyp mit der Suche kombinieren. Die Vorschaukarten zeigen die gewählte Designvorlage und die konfigurierten Farben. Sie sind schematische Miniaturen, keine Live-Screenshots.
 
 Ein Designwechsel verändert weder die öffentliche Freigabe noch die Personen- oder Raumzustimmungen. Hoch- und Querformat vor der Freigabe am tatsächlichen Bildschirm kontrollieren.
+
+
+## Live-Betriebsübersicht
+
+Die Geräteübersicht aktualisiert alle 60 Sekunden neben dem Heartbeat-Zustand auch die gemeldete Player-Version, Auflösung, Diagnose und Sollversion der Anzeige. Ein manueller Aktualisieren-Knopf ermöglicht eine sofortige Prüfung. Suche und Zustandsfilter sind kombinierbar. Der Filter **Handlungsbedarf** bündelt neue, verzögerte und offline befindliche Player, gemeldete Diagnosefehler, Versionsabweichungen und deaktivierte Anzeigen. Deaktivierte Anzeigen sind ausdrücklich gekennzeichnet; ein fehlendes Signal dort ist nicht automatisch ein Netzwerkausfall.
+
+Die Liste weist auf hinzugekommene oder entfernte Geräte hin und bietet einen gezielten Neuaufruf. Ein fehlgeschlagener Live-Abgleich kennzeichnet die bisherigen Werte als möglicherweise veraltet. Schlüsselrotation und Sperrung erfordern eine Bestätigung; die Zugangsdaten werden weiterhin nur einmal angezeigt. Der Heartbeat bestätigt ausschließlich die technische Verbindung, nicht das tatsächlich sichtbare Bild.
