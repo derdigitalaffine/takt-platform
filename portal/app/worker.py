@@ -50,7 +50,7 @@ def resolve_credentials(db, meeting: Meeting | None) -> tuple[str, str, str]:
     cfg = get_settings(db)
     api_key = decrypt(cfg.get("sm_api_key_enc"))
     project = cfg.get("sm_project_slug", "")
-    if meeting and cfg.get("allow_user_keys") == "1":
+    if meeting and meeting.owner and cfg.get("allow_user_keys") == "1":
         owner = meeting.owner
         own_key = decrypt(owner.sm_api_key_enc)
         if own_key:
@@ -361,6 +361,11 @@ async def pipeline_tick() -> None:
     for rec_id in queued:
         await submit_recording(rec_id)
 
+    # Abgeschlossene/gelöschte Aufnahmen nicht dauerhaft im Prozessspeicher halten.
+    active = set(processing)
+    for rec_id in list(_last_poll):
+        if rec_id not in active:
+            del _last_poll[rec_id]
     now = time.monotonic()
     for rec_id in processing:
         if now - _last_poll.get(rec_id, 0) >= settings.poll_interval_seconds:
@@ -406,6 +411,8 @@ async def run_forever() -> None:
     reset_interrupted()
     log.info("Worker gestartet – überwache %s", settings.recordings_dir)
     while True:
+        # Signale während des Durchlaufs müssen bis zum anschließenden wait erhalten bleiben.
+        _wakeup.clear()
         try:
             await asyncio.to_thread(scan_recordings)
             await pipeline_tick()
@@ -470,7 +477,6 @@ async def run_forever() -> None:
                 await asyncio.to_thread(updates.check)
         except Exception:  # noqa: BLE001
             log.exception("Fehler im Worker-Durchlauf")
-        _wakeup.clear()
         try:
             await asyncio.wait_for(_wakeup.wait(), timeout=settings.watch_interval_seconds)
         except asyncio.TimeoutError:
