@@ -8,6 +8,7 @@
 #   jvb     – Videobridge (UDP 10000)
 #   jibri   – Server-Aufzeichnung (liefert die Audiospur für SpeechMind)
 #   portal  – Web-GUI: Login, Benutzer, Benachrichtigungen, Meetings, SpeechMind-Anbindung, Transkripte
+#   qdrant  – interner, flüchtiger Vektorspeicher für die semantische Suche
 #
 # Alle Werte kommen aus .env (siehe .env.example bzw. scripts/setup.sh).
 
@@ -172,12 +173,10 @@ services:
     depends_on:
       - jicofo
 
-  # Optional semantische Beschleunigung: nur Portal-Zugriff im isolierten Netz.
+  # Startet mit dem Standard-Stack; nur Portal-Zugriff im isolierten Netz.
   # Kein Port am Host, kein öffentliches API, Vektoren nur flüchtig im tmpfs.
-  # docker compose --profile rag up -d qdrant
   qdrant:
     image: qdrant/qdrant:v1.20.0
-    profiles: ["rag"]
     restart: ${RESTART_POLICY:-unless-stopped}
     security_opt:
       - no-new-privileges:true
