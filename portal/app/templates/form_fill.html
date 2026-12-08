@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{% import "_form_answer_assets.html" as answer_assets %}
+{% set answer_fields = pages | map(attribute='items') | sum(start=[]) %}
 {% import "_macros.html" as m with context %}
 {% block title %}{{ form.title }}{% endblock %}
 {% block content %}
@@ -17,7 +19,7 @@
   </div></div>
 
   <form method="post" {% if action %}action="{{ action }}"{% endif %} enctype="multipart/form-data" id="fill-form" class="js-fill" data-start="{{ page_index }}" {% if not preview and not errors %}data-draft-key="form-{{ form.id }}"{% endif %} {% if review %}data-review="1"{% endif %} novalidate>
-    {% set error_items = pages | map(attribute='items') | sum(start=[]) %}{% include '_form_error_summary.html' %}
+    {% set error_items = answer_fields %}{% include '_form_error_summary.html' %}
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="d-none" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></div>
     {% if pages | length > 1 %}
@@ -53,18 +55,5 @@
   </form>
 </div>
 {% endblock %}
-{% block head %}{% if geo_bundle %}<link rel="stylesheet" href="/static/vendor/maplibre/maplibre-gl.css"><link rel="stylesheet" href="/static/map.css">{% endif %}{% endblock %}
-{% block scripts %}
-{% if geo_bundle %}
-<script type="application/json" id="geo-bundle">{{ geo_bundle | tojson }}</script>
-<script type="module" src="/static/maplibre-global.js"></script>
-<script type="module" src="/static/map-core.js"></script>
-<script type="module" src="/static/map-draw.js"></script>
-<script src="/static/map-parcels.js"></script><script type="module" src="/static/form-geo.js"></script>
-{% endif %}
-<script src="/static/geo-search.js"></script>
-<script src="/static/form-address.js"></script>
-<script src="/static/form-structured.js"></script>
-<script type="module" src="/static/form-route.js"></script>
-<script src="/static/form-fill.js"></script>
-{% endblock %}
+{% block head %}{{ answer_assets.styles(geo_bundle) }}{% endblock %}
+{% block scripts %}{{ answer_assets.scripts(answer_fields | map(attribute='type') | list, geo_bundle) }}{% endblock %}
