@@ -1,0 +1,76 @@
+{% if decision_steps %}
+<section class="knowledge-form-card mb-3" id="process-decisions" aria-labelledby="process-decisions-title">
+  <h2 class="h5" id="process-decisions-title">Entscheidungen und alternative Wege</h2>
+  <p class="small text-secondary">Wähle die belegten Ausgänge und ihre Ziele. Erst deine Bestätigung macht daraus eine Verzweigung im BPMN. Rücksprünge sind möglich.</p>
+  {% if decision_error %}<p class="alert alert-danger" role="alert">{{decision_error}}</p>{% endif %}
+  {% for idx, choice in model_decisions.items() %}
+    <div class="d-flex flex-wrap justify-content-between gap-2 mb-2 align-items-baseline">
+      <a href="?decision_after={{idx}}#process-decisions">Nach Schritt {{idx + 1}}: {{choice.question}}</a>
+      <span class="badge text-bg-success">Bestätigt</span>
+    </div>
+  {% endfor %}
+  {% for idx, target in continuations.items() %}
+    <div class="small mb-2"><a href="?decision_after={{idx}}#process-decisions">Nach Schritt {{idx + 1}} → {{'Prozessende' if target=='end' else 'Schritt ' ~ (target + 1)}}</a></div>
+  {% endfor %}
+  {% for idx, hint in state.get('decision_hints', {}).items() %}
+    <div class="small mb-2"><a href="?decision_after={{idx}}#process-decisions">Mögliche Entscheidung nach Schritt {{idx|int + 1}} prüfen</a></div>
+  {% endfor %}
+  {% if decision_hint %}
+    <p class="alert alert-info small mb-3">Hinweis aus der Interviewantwort: „{{decision_hint}}“. Es wurde kein Ablauf automatisch geändert.</p>
+  {% endif %}
+  <details {% if decision_hint or decision_error or selected_after in model_decisions or request.query_params.get('decision_after') %}open{% endif %}>
+    <summary class="mb-2">Entscheidung erfassen oder bearbeiten</summary>
+    {% set paths = decision_values.get('paths', [{}, {}]) %}
+    <form method="get" action="/wissen/interviews/{{item.id}}#process-decisions" class="row g-2 align-items-end mb-3">
+      <div class="col"><label for="decision-anchor" class="form-label">Entscheidung nach</label>
+        <select id="decision-anchor" class="form-select" name="decision_after" required>
+          {% for idx, label in decision_steps.items() %}<option value="{{idx}}" {{'selected' if selected_after==idx}}>Schritt {{idx + 1}}: {{label|truncate(85, true)}}</option>{% endfor %}
+        </select>
+      </div>
+      {% if decision_steps|length > 1 %}<div class="col-auto"><button class="btn btn-outline-secondary" type="submit">Schritt auswählen</button></div>{% endif %}
+    </form>
+    <form method="post" action="/wissen/interviews/{{item.id}}/entscheidung" class="row g-2">
+      <input type="hidden" name="csrf" value="{{csrf}}">
+      <input type="hidden" name="version" value="{{item.version}}">
+      <input type="hidden" name="anchor" value="{{selected_after}}">
+      <div class="col-12"><label for="decision-question" class="form-label">Entscheidungsfrage</label><input id="decision-question" class="form-control" name="question" value="{{decision_values.get('question', '')}}" maxlength="120" placeholder="Sind die Unterlagen vollständig?" required></div>
+      {% for suffix, path in [('a', paths[0]), ('b', paths[1])] %}
+        <div class="col-md-6"><label for="decision-label-{{suffix}}" class="form-label">Ausgang {{suffix|upper}}: Bedingung</label><input id="decision-label-{{suffix}}" class="form-control" name="label_{{suffix}}" value="{{path.get('label', '')}}" maxlength="120" required></div>
+        <div class="col-md-6"><label for="decision-target-{{suffix}}" class="form-label">Ausgang {{suffix|upper}}: Ziel</label>
+          <select id="decision-target-{{suffix}}" class="form-select" name="target_{{suffix}}" required>
+            <option value="">Ziel auswählen</option>
+            {% for idx, label in decision_steps.items() %}<option value="{{idx}}" {{'selected' if path.get('target', '')|string == idx|string}}>Schritt {{idx + 1}}: {{label|truncate(85, true)}}</option>{% endfor %}
+            <option value="end" {{'selected' if path.get('target')=='end'}}>Prozessende</option>
+          </select>
+        </div>
+      {% endfor %}
+      <div class="col-12"><button class="btn btn-primary" name="command" value="save">Entscheidung bestätigen</button></div>
+    </form>
+    {% if selected_after not in model_decisions %}
+    <form method="post" action="/wissen/interviews/{{item.id}}/entscheidung" class="row g-2 align-items-end mt-2">
+      <input type="hidden" name="csrf" value="{{csrf}}">
+      <input type="hidden" name="version" value="{{item.version}}">
+      <input type="hidden" name="anchor" value="{{selected_after}}">
+      <div class="col"><label for="decision-single-target" class="form-label">Oder ohne Entscheidung: direkt weiter zu</label>
+        <select id="decision-single-target" class="form-select" name="target_a" required>
+          <option value="">Normaler nächster Schritt</option>
+          {% for idx, label in decision_steps.items() %}<option value="{{idx}}" {{'selected' if continuations.get(selected_after)==idx}}>Schritt {{idx + 1}}: {{label|truncate(85, true)}}</option>{% endfor %}
+          <option value="end" {{'selected' if continuations.get(selected_after)=='end'}}>Prozessende</option>
+        </select>
+      </div>
+      <div class="col-auto"><button class="btn btn-outline-primary" name="command" value="set_next">Folgeschritt bestätigen</button></div>
+      {% if selected_after in continuations %}<div class="col-auto"><button class="btn btn-outline-secondary" name="command" value="remove_next" formnovalidate>Folgeschritt zurücksetzen</button></div>{% endif %}
+    </form>
+    {% endif %}
+    {% if selected_after in model_decisions or decision_hint %}
+    <form method="post" action="/wissen/interviews/{{item.id}}/entscheidung" class="mt-2">
+      <input type="hidden" name="csrf" value="{{csrf}}">
+      <input type="hidden" name="version" value="{{item.version}}">
+      <input type="hidden" name="anchor" value="{{selected_after}}">
+      {% if selected_after in model_decisions %}<button class="btn btn-outline-secondary" name="command" value="remove">Entscheidung nach Schritt {{selected_after + 1}} entfernen</button>{% endif %}
+      {% if decision_hint %}<button class="btn btn-outline-secondary" name="command" value="dismiss_hint">Hinweis verwerfen</button>{% endif %}
+    </form>
+    {% endif %}
+  </details>
+</section>
+{% endif %}

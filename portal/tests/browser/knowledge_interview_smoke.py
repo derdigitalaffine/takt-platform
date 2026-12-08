@@ -69,6 +69,8 @@ with tempfile.TemporaryDirectory(prefix="takt-interview-") as root, open(Path(ro
             page = browser.new_page(viewport={"width": 390, "height": 844}, accept_downloads=True)
             login(page, "interview@example.org")
             interview(page, "Posteingang bearbeiten")
+            expect(page.locator('[data-interview-ai-status="ai_chat_missing"]')).to_be_visible()
+            expect(page.get_by_text("Für dein Konto fehlt die Berechtigung KI-Chat.", exact=False)).to_be_visible()
 
             def answer(text):
                 page.get_by_label("Deine Antwort", exact=True).fill(text)
@@ -86,6 +88,14 @@ with tempfile.TemporaryDirectory(prefix="takt-interview-") as root, open(Path(ro
             expect(page.get_by_role("heading", name=re.compile("übergeben"))).to_be_visible()
             page.reload()
             expect(page.get_by_role("heading", name=re.compile("übergeben"))).to_be_visible()
+            page.get_by_text("Entscheidung erfassen oder bearbeiten", exact=True).click()
+            page.get_by_label("Entscheidungsfrage", exact=True).fill("Ist der Brief erfasst?")
+            page.get_by_label("Ausgang A: Bedingung", exact=True).fill("Erfasst")
+            page.get_by_label("Ausgang A: Ziel", exact=True).select_option("end")
+            page.get_by_label("Ausgang B: Bedingung", exact=True).fill("Erfassung wiederholen")
+            page.get_by_label("Ausgang B: Ziel", exact=True).select_option("0")
+            page.get_by_role("button", name="Entscheidung bestätigen", exact=True).click()
+            expect(page.get_by_text("Die bestätigte Entscheidung ist jetzt im BPMN-Modell enthalten.", exact=True)).to_be_visible()
             page.get_by_text("BPMN-Prozess anzeigen", exact=True).click()
             preview_image = page.get_by_role("img", name=re.compile("BPMN-Diagramm"))
             expect(preview_image).to_be_visible()
@@ -96,6 +106,9 @@ with tempfile.TemporaryDirectory(prefix="takt-interview-") as root, open(Path(ro
             expect(page.get_by_text("Leitung der Poststelle", exact=False)).to_be_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             preview = download_bpmn(page, "BPMN-Vorschau herunterladen")
+            model = ET.fromstring(preview)
+            assert model.find(".//bpmn:exclusiveGateway[@name='Ist der Brief erfasst?']", NS) is not None
+            assert model.find(".//bpmn:sequenceFlow[@name='Erfassung wiederholen'][@targetRef='Task_1']", NS) is not None
             page.get_by_label("Offene Punkte ausdrücklich als Lücken übernehmen").check()
             page.get_by_role("button", name="Als Prozessentwurf speichern", exact=True).click()
             expect(page).to_have_url(re.compile(r"/wissen/artikel/\d+$"))
@@ -106,6 +119,7 @@ with tempfile.TemporaryDirectory(prefix="takt-interview-") as root, open(Path(ro
             ai_page = browser.new_page(viewport={"width": 390, "height": 844})
             login(ai_page, "gemma-interview@example.org")
             interview(ai_page, "Onlineantrag annehmen")
+            expect(ai_page.locator('[data-interview-ai-status="ready"]')).to_be_visible()
             ai_page.get_by_role("button", name=re.compile("KI-Interview starten|Interviewfrage von der KI stellen lassen")).click()
             expect(ai_page.get_by_role("heading", name="Über welchen Kanal erreicht euch der Antrag?")).to_be_visible()
             ai_page.get_by_label("Deine Antwort", exact=True).fill("Der Antrag geht über das Onlineformular ein.")

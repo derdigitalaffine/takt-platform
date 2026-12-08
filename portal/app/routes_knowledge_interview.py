@@ -6,17 +6,14 @@ from fastapi import Depends, Form, HTTPException, Request
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from . import ai_provider, ai_task_routing, knowledge as km, knowledge_interview as interview
-from .ai_models import AITaskProfile
+from . import ai_provider, knowledge as km, knowledge_decisions as decisions, knowledge_interview as interview
 from .db import User, utcnow
+from .knowledge_interview_access import interview_provider_status
 from .knowledge_interview_context import role_context
 from .knowledge_models import KnowledgeInterview, KnowledgeProcessDiagram, KnowledgeSpace
-from .main import app, check_csrf, current_user, enabled_modules, flash, get_db, rate_limit, redirect, render
+from .main import app, check_csrf, current_user, flash, get_db, rate_limit, redirect, render
 from .routes_knowledge import (_article, _reader, _require_text, _space, bpmn_response,
                               bpmn_svg_response, create_draft, diagram_digest)
-
-PROFILE = "knowledge_interview"
-
 
 def _owned(db, user, interview_id):
     _reader(user, db)
@@ -26,27 +23,15 @@ def _owned(db, user, interview_id):
     return row, _space(db, user, row.space_id, "edit")
 
 
-def _provider(db, user, space):
-    # This is a separate data flow: require an explicit administrative
-    # assignment, not a fallback to whichever chat provider happens to exist.
-    if ("ai" not in enabled_modules() or not user.can("ai_chat")
-            or not km.allowed(db, user, space, "ai")
-            or not db.get(AITaskProfile, PROFILE)):
-        return None
-    try:
-        provider = ai_task_routing.select_provider(db, PROFILE)
-        return provider if provider.text_key_enc and provider.model_id else None
-    except ai_provider.AIProviderError:
-        return None
-
-
 def _url(row):
     return f"/wissen/interviews/{row.id}"
 
 
-def _page(request, db, user, row, space, *, answer="", error="", code=200):
+def _page(request, db, user, row, space, *, answer="", error="", code=200,
+          decision_after=-1, decision_values=None, decision_error=""):
     state = json.loads(row.state_json)
-    provider = _provider(db, user, space)
+    status = interview_provider_status(db, user, space) if not row.finished else None
+    provider = status.provider if status else None
     preview, question, gaps = "", None, []
     if not row.finished:
         preview = interview.markdown(state)
@@ -54,13 +39,24 @@ def _page(request, db, user, row, space, *, answer="", error="", code=200):
     step_action = ""
     if question and question["id"].startswith("step."):
         step_action = state["steps"][int(question["id"].split(".")[1])].get("action", "")
+    decision_steps = decisions.available_steps(state) if not row.finished else {}
+    selected_after = decision_after if decision_after in decision_steps else next(iter(decision_steps), -1)
+    model_decisions = decisions.effective(state) if decision_steps else {}
     response = render(request, "knowledge_interview.html", user, space=space, item=row, state=state,
                       question=question, gaps=gaps, preview=km.render_markdown(preview),
                       can_draft=interview.has_process(state), may_add_step=len(state["steps"]) < interview.MAX_STEPS,
                       provider_name=provider.name if provider else "",
                       gemma_thinking=bool(provider and interview.gemma4(provider.model_id)),
+                      ai_status_code=status.code if status else "",
+                      ai_status_message=status.message if status else "",
+                      ai_admin_href=status.admin_href if status else None,
                       role_context=role_context(db, user, space) if provider and not row.finished else {},
-                      step_action=step_action, answer=answer, error=error)
+                      step_action=step_action, answer=answer, error=error,
+                      decision_steps=decision_steps, selected_after=selected_after,
+                      decision_values=decision_values or model_decisions.get(selected_after, {}),
+                      decision_hint=state.get("decision_hints", {}).get(str(selected_after), ""),
+                      model_decisions=model_decisions, decision_error=decision_error,
+                      continuations=decisions.continuations(state) if decision_steps else {})
     response.status_code = code
     response.headers["Cache-Control"] = "no-store, private"
     return response
@@ -110,10 +106,11 @@ def start_interview(request: Request, space_id: int = Form(...), title: str = Fo
 
 
 @app.get("/wissen/interviews/{interview_id:int}")
-def show_interview(request: Request, interview_id: int, user: User = Depends(current_user),
+def show_interview(request: Request, interview_id: int, decision_after: int = -1,
+                   user: User = Depends(current_user),
                    db: Session = Depends(get_db)):
     row, space = _owned(db, user, interview_id)
-    return _page(request, db, user, row, space)
+    return _page(request, db, user, row, space, decision_after=decision_after)
 
 
 @app.post("/wissen/interviews/{interview_id:int}/antwort", dependencies=[Depends(check_csrf)])
@@ -149,9 +146,10 @@ async def answer_interview(request: Request, interview_id: int, version: int = F
             return _page(request, db, user, row, space, code=422,
                          error="Gib bitte eine Antwort mit höchstens 2.400 Zeichen ein.")
         if command in {"ai", "ai_question"}:
-            provider = _provider(db, user, space)
+            status = interview_provider_status(db, user, space)
+            provider = status.provider
             if provider is None:
-                raise HTTPException(403, "Die KI-Auswertung ist für diesen Wissensraum nicht verfügbar.")
+                return _page(request, db, user, row, space, answer=answer, code=403, error=status.message)
             rate_limit(request, "wissen-interview-ai", limit=10, window=60, key=str(user.id))
             allowed, filled = interview.model_context(state, question)
             candidates = interview.question_candidates(state, question)
@@ -177,10 +175,12 @@ async def answer_interview(request: Request, interview_id: int, version: int = F
             row, space = _owned(db, user, interview_id)
             if row.finished or row.version != version:
                 raise HTTPException(409, "Das Interview wurde inzwischen geändert.")
-            if _provider(db, user, space) is None:
+            if interview_provider_status(db, user, space).provider is None:
                 raise HTTPException(403, "Die KI-Berechtigung für diesen Wissensraum wurde geändert.")
             result = interview.parse(raw)
             applied = interview.apply_turn(state, result, answer, allowed, filled) if command == "ai" else 0
+            if command == "ai" and interview.add_decision_hint(state, result, answer, question):
+                applied += 1
             next_selected = interview.set_agent_question(state, result, candidates)
             if not applied and next_selected and command == "ai":
                 flash(request, "Aus der Antwort wurde noch keine eindeutige Angabe übernommen. Der Agent fragt nach.")
@@ -197,6 +197,50 @@ async def answer_interview(request: Request, interview_id: int, version: int = F
     _advance(db, row, version, state_json=json.dumps(state, ensure_ascii=False))
     db.commit()
     return redirect(_url(row))
+
+
+@app.post("/wissen/interviews/{interview_id:int}/entscheidung", dependencies=[Depends(check_csrf)])
+def save_decision(request: Request, interview_id: int, version: int = Form(...),
+                  anchor: int = Form(...), command: str = Form("save"), question: str = Form(""),
+                  label_a: str = Form(""), target_a: str = Form(""),
+                  label_b: str = Form(""), target_b: str = Form(""),
+                  user: User = Depends(current_user), db: Session = Depends(get_db)):
+    row, space = _owned(db, user, interview_id)
+    if row.finished or row.version != version:
+        raise HTTPException(409, "Das Interview wurde inzwischen geändert oder abgeschlossen.")
+    state = json.loads(row.state_json)
+    key = str(anchor)
+    if command == "save":
+        try:
+            choice = decisions.define(state, anchor, question, label_a, target_a, label_b, target_b)
+        except ValueError as exc:
+            values = {"question": question[:120], "paths": [{"label": label_a[:120], "target": target_a[:6]},
+                                                             {"label": label_b[:120], "target": target_b[:6]}]}
+            return _page(request, db, user, row, space, code=422, decision_after=anchor,
+                         decision_values=values, decision_error=str(exc))
+        state.setdefault("decisions", {})[key] = choice
+        state.setdefault("decision_hints", {}).pop(key, None)
+        state.setdefault("continuations", {}).pop(key, None)
+        flash(request, "Die bestätigte Entscheidung ist jetzt im BPMN-Modell enthalten.")
+    elif command == "set_next":
+        try:
+            state.setdefault("continuations", {})[key] = decisions.define_next(state, anchor, target_a)
+        except ValueError as exc:
+            return _page(request, db, user, row, space, code=422, decision_after=anchor,
+                         decision_error=str(exc))
+        flash(request, "Der Folgeschritt ist bestätigt.")
+    elif command == "remove_next" and key in state.get("continuations", {}):
+        state["continuations"].pop(key)
+    elif command == "remove" and key in state.get("decisions", {}):
+        state["decisions"].pop(key)
+    elif command == "dismiss_hint" and key in state.get("decision_hints", {}):
+        state["decision_hints"].pop(key)
+        state.setdefault("dismissed_decision_hints", []).append(key)
+    else:
+        raise HTTPException(422, "Unbekannte Aktion für diese Entscheidung.")
+    _advance(db, row, version, state_json=json.dumps(state, ensure_ascii=False))
+    db.commit()
+    return redirect(f"{_url(row)}?decision_after={anchor}#process-decisions")
 
 
 def _preview_xml(db, user, interview_id):
