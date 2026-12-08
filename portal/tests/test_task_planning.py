@@ -167,3 +167,37 @@ def test_dms_attachment_reference_rechecks_access_after_revocation(db,task_peopl
         assert 'Vertrauliche Originaldatei.pdf' not in c.get(f'/aufgaben/{task.id}').text
     finally:
         db.delete(file);db.delete(record);db.delete(area);db.commit()
+
+
+def test_inline_deadline_retains_context_and_non_deadline_fields(db, task_people):
+    row = make(db, task_people, due_date='2026-12-19', due_time='09:45', starts_at='2026-12-15T10:15')
+    original_start = row.starts_at
+    owner, token = client_for(task_people[0])
+    back = '/tasks?view=calendar&period=week&date=2026-12-21'
+    form = {'csrf': token, 'task_id': row.id, 'version': row.version, 'edit_deadline': '1', 'back': back}
+
+    # The calendar sends no time when moving an already timed task.
+    res = owner.post('/aufgaben/ansicht-aktion', data={**form, 'due_date': '2026-12-23'})
+    assert res.status_code == 303 and res.headers['location'] == back
+    db.refresh(row)
+    assert row.due_at == ts.local_date('2026-12-23T09:45') and row.due_has_time
+    assert row.starts_at == original_start and row.assignee_id == task_people[1].id
+    assert len(list(db.scalars(select(TaskActivity).where(TaskActivity.task_id == row.id, TaskActivity.kind == 'due_at')))) == 1
+
+    # A stale edit and an impossible date leave the original deadline intact.
+    assert owner.post('/aufgaben/ansicht-aktion', data={**form, 'due_date': '2026-12-24'}).status_code == 303
+    form['version'] = row.version
+    assert owner.post('/aufgaben/ansicht-aktion', data={**form, 'due_date': '2026-12-14'}).status_code == 303
+    db.refresh(row)
+    assert row.due_at == ts.local_date('2026-12-23T09:45')
+
+    # A blank Save is not a request to discard a deadline.
+    assert owner.post('/aufgaben/ansicht-aktion', data={**form, 'due_date': ''}).status_code == 303
+    db.refresh(row)
+    assert row.due_has_time
+    assert owner.post('/aufgaben/ansicht-aktion', data={**form, 'due_date': '', 'clear_deadline': '1'}).status_code == 303
+    db.refresh(row)
+    assert row.due_at is None and not row.due_has_time and row.starts_at == original_start
+
+    worker, worker_csrf = client_for(task_people[1])
+    assert worker.post('/aufgaben/ansicht-aktion', data={**form, 'version': row.version, 'csrf': worker_csrf, 'due_date': '2026-12-23'}).status_code == 403

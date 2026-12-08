@@ -598,24 +598,34 @@ async def view_action(request: Request, user: User = Depends(current_user), db: 
     row = ts.get(db, user, int(raw)) if raw.isdigit() else None
     if row is None:
         raise HTTPException(404)
+    editing_deadline = data.get('edit_deadline') == '1'
+    changed = False
+    back = back_path(data.get('back'))
     try:
-        ts.check_version(row, data)
-        if data.get('status'):
+        if data.get('status') and not editing_deadline:
+            ts.check_version(row, data)
             ts.transition(db, user, row, str(data['status']))
-        elif data.get('due_date'):
-            ts.update(db, user, row, {**ts.form_values(row), 'due_date': data['due_date']})
+        elif editing_deadline or data.get('due_date'):
+            changed = ts.reschedule_deadline(db, user, row, data)
         else:
             raise ts.Invalid('Bitte einen Status oder eine Fälligkeit auswählen.')
         db.commit()
     except (ts.Invalid, StaleDataError) as exc:
         db.rollback()
-        return detail(request, db, user, ts.get(db, user, row.id), error=str(exc) if isinstance(exc, ts.Invalid) else 'Die Aufgabe wurde inzwischen geändert.', data=data)
+        error = str(exc) if isinstance(exc, ts.Invalid) else 'Die Aufgabe wurde inzwischen geändert.'
+        if editing_deadline:
+            flash(request, error, 'error')
+            return redirect(back)
+        return detail(request, db, user, ts.get(db, user, row.id), error=error, data=data)
     from .main import _badge_cache
     _badge_cache.clear()
     if data.get('quick') == '1' and data.get('status') == 'done':
         outcome = 'zur Freigabe eingereicht' if row.status == 'review' else 'erledigt'
         flash(request, f'„{row.title}“ {outcome}.')
-    return redirect(back_path(data.get('back')))
+    if editing_deadline:
+        outcome = ('Frist geändert' if row.due_at else 'Frist entfernt') if changed else 'Frist unverändert'
+        flash(request, f'{outcome}: „{row.title}“.')
+    return redirect(back)
 
 
 def rules_page(request,db,user,*,data=None,error='',preview=None,rule=None):

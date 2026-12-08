@@ -1,4 +1,5 @@
-{% macro work_list(items, now, csrf, waiting=false, quiet=false, task_back="", priorities=none) %}
+{% from '_task_deadline.html' import deadline_editor %}
+{% macro work_list(items, now, csrf, waiting=false, quiet=false, task_back="", priorities=none, plan_back="") %}
 <ul class="list-group list-group-flush">
 {% for item in items %}
 {% set finish = item.get('status_choices', {}).get('done') if task_back and item.source=='native' and item.get('native_id') and not item.blocked else none %}
@@ -9,7 +10,7 @@
     <a class="fw-semibold text-break" href="{{item.href}}">{{item.title}}</a>
     <div class="small text-secondary text-break">{{item.detail}}</div>
   </div>
-  {% if item.due %}<time datetime="{{item.due|local('%Y-%m-%d')}}" class="task-work-due small {{'text-danger fw-semibold' if item.late else 'text-secondary'}}">{{'überfällig seit ' if item.late else 'Frist ' if waiting else 'bis '}}{{item.due|local('%d.%m.%Y')}}</time>{% else %}<span class="small text-secondary">ohne Frist</span>{% endif %}
+  {% if item.due %}<time datetime="{{item.due|local('%Y-%m-%d')}}" class="task-work-due small {{'text-danger fw-semibold' if item.late else 'text-secondary'}}">{{'überfällig seit ' if item.late else 'Frist ' if waiting else 'bis '}}{{item.due|local('%d.%m.%Y · %H:%M' if item.get('due_has_time') else '%d.%m.%Y')}}</time>{% else %}<span class="small text-secondary">ohne Frist</span>{% endif %}
   {% if quiet %}<div class="task-work-actions d-flex flex-wrap align-items-center gap-2">{% endif %}
   {% if finish %}
     {% set finish_label = 'Freigeben' if item.status=='review' else 'Erledigen' if finish=='Erledigt' else finish %}
@@ -29,6 +30,7 @@
       <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="back" value="tasks">
       <button type="submit" class="btn btn-sm btn-outline-secondary" aria-label="Urlaubshinweis als gelesen markieren">Als gelesen markieren</button>
     </form>{% endif %}{% endif %}
+  {% if plan_back %}{{deadline_editor(item, csrf, plan_back)}}{% endif %}
   {% if quiet %}</div>{% endif %}
 </li>
 {% endfor %}
