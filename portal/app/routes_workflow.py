@@ -67,7 +67,7 @@ def tasks_page(request: Request, user: User = Depends(current_user), db: Session
     view = task_overview.filtered(view, chosen.get('scope') or 'all', chosen.get('source') or 'all',
                                   perspective=chosen.get('perspective') or 'all', priority=chosen.get('priority') or 'all',
                                   status=chosen.get('status') or 'all', tag=chosen.get('tag', ''), query=chosen.get('q', ''),
-                                  sort=chosen.get('sort', 'due'), since=chosen.get('since', ''), until=chosen.get('until', ''))
+                                  sort=chosen.get('sort') or 'due', since=chosen.get('since', ''), until=chosen.get('until', ''))
     mode = chosen.get('view', 'list')
     mode = mode if mode in {'list', 'calendar', 'timeline'} else 'list'
     def task_url(**changes):
@@ -76,7 +76,7 @@ def tasks_page(request: Request, user: User = Depends(current_user), db: Session
     back = task_url()
     for key in ('ready', 'pool', 'waiting'):
         for item in view[key]:
-            if item['source'] in ('native', 'anliegen') and item.get('native_id'):
+            if item.get('native_id'):
                 item['href'] += '?' + urlencode({'back': back})
     import calendar as cal
     from datetime import date, timedelta
@@ -113,12 +113,14 @@ def tasks_page(request: Request, user: User = Depends(current_user), db: Session
         left = max(0, min(100, (start-timeline_start).days / 35 * 100)) if start else 0
         width = max(2, min(100-left, ((finish-start).days+1) / 35 * 100)) if start else 0
         timeline.append(dict(item=item, left=round(left,2), width=round(width,2)))
+    deadline_groups = (task_overview.deadline_groups(view['ready'], view['now'])
+                       if mode == 'list' and view['perspective'] == 'all' and view['sort'] == 'due' else [])
     capture = getattr(request.state, 'task_capture', {})
     response = render(request, "tasks.html", user, work=view, apps_on="applications" in mods,
                   circulations_on="circulations" in mods, resources_on="resources" in mods,
                   native_on='tasks' in mods, may_create=native.may_create(user),
                   anliegen_on=('anliegen' in mods),
-                  priorities=native.PRIORITIES,
+                  priorities=native.PRIORITIES, deadline_groups=deadline_groups,
                   statuses=native.STATUSES, mode=mode, task_url=task_url, back=back, calendar_days=calendar_days, undated=calendar.get('',[]), period=period, period_label=period_label,
                   previous=previous.isoformat(), following=following.isoformat(), planning_items=planning_items,
                   timeline=timeline, timeline_start=timeline_start, timeline_end=timeline_end, capture=capture, people=native.users(db) if capture else [])
