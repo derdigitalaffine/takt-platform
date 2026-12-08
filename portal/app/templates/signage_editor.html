@@ -29,7 +29,17 @@
             <label>Untertitel oder Hinweismeldung<textarea class="form-control" rows="2" name="subtitle" maxlength="250">{{ screen.subtitle }}</textarea></label>
             {% if screen.kind not in passive_kinds %}
             <label>Richtungsinformation (Wegweiser)<input class="form-control" name="direction" value="{{ screen.direction }}" maxlength="100" placeholder="z. B. links zum Bürgerbüro"></label>
-            <label>Verknüpfte Ressource<select class="form-select" name="resource_id"><option value="">Keine Ressource</option>{% for item in resources %}<option value="{{ item.id }}" {% if screen.resource_id == item.id %}selected{% endif %}>{{ item.name }}</option>{% endfor %}</select></label>
+            <label>Buchungsressource<select class="form-select" name="resource_id" aria-describedby="sg-resource-source">
+              <option value="">Raumverknüpfung verwenden</option>
+              {% if binding_source == 'screen' and not binding_name %}<option value="{{ screen.resource_id }}" selected>Gespeicherte Ressource (nicht in der aktiven Auswahl)</option>{% endif %}
+              {% for item in resources %}<option value="{{ item.id }}" {% if screen.resource_id == item.id %}selected{% endif %}>{{ item.name }}</option>{% endfor %}
+            </select></label>
+            <p class="sg-muted" id="sg-resource-source">
+              {% if binding_source == 'screen' %}<strong>Gespeichert: eigene Ressource der Anzeige.</strong>{% if binding_name %} {{ binding_name }}.{% endif %}
+              {% elif binding_source == 'room' %}<strong>Gespeichert: Buchungsressource aus dem Raum.</strong>{% if binding_name %} {{ binding_name }}.{% endif %}
+              {% else %}<strong>Gespeichert: keine Buchungsressource verknüpft.</strong>{% endif %}
+              Eine direkt gewählte Ressource hat Vorrang. „Raumverknüpfung verwenden“ übernimmt die Ressource des gewählten Raums, falls dort eine zugeordnet ist.
+            </p>
             <label>Raum<select class="form-select" name="room_id"><option value="">Kein Raum</option>{% for room in rooms %}<option value="{{ room.id }}" {% if screen.room_id == room.id %}selected{% endif %}>{{ room.number }} · {{ room.name }}</option>{% endfor %}</select></label>
             <label>Organisation<select class="form-select" name="org_id"><option value="">Globales TAKT-Design</option>{% for org in organizations %}<option value="{{ org.id }}" {% if screen.org_id == org.id %}selected{% endif %}>{{ org.name }}</option>{% endfor %}</select></label>
             {% endif %}

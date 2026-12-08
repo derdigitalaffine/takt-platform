@@ -556,3 +556,53 @@ def test_civic_monitor_design_and_inventory_keep_publication_separate():
     inventory = c.get("/signage/screens")
     assert inventory.status_code == 200 and "sg-thumb-civic" in inventory.text
     assert "data-sg-screen-visibility" in inventory.text and "data-sg-screen-enabled" in inventory.text
+
+
+def test_editor_explains_room_resource_vs_explicit_override():
+    c = _admin()
+    sid = _screen(c, "Belegungsquellen", "room")
+    with SessionLocal() as db:
+        inherited = Resource(name="Ressource aus Raum", slug="signage-inherited-source")
+        override = Resource(name="Ressource aus Anzeige", slug="signage-override-source")
+        building = SignageBuilding(name="Gebäude Belegungsquellen")
+        db.add_all([inherited, override, building])
+        db.flush()
+        floor = SignageFloor(building_id=building.id, name="EG")
+        db.add(floor)
+        db.flush()
+        room = SignageRoom(number="R-1", name="Sitzung", floor_id=floor.id, resource_id=inherited.id)
+        db.add(room)
+        db.flush()
+        rid, iid, oid = room.id, inherited.id, override.id
+        db.commit()
+
+    def save(resource_id=""):
+        edit = c.get(f"/signage/{sid}/edit")
+        response = c.post(f"/signage/{sid}/save", data={
+            "csrf": csrf_of(edit.text), "name": "Belegungsquellen", "kind": "room",
+            "visibility": "private", "enabled": "1", "room_id": str(rid),
+            "resource_id": str(resource_id), "layout_json": '["status"]',
+        })
+        assert response.status_code == 303, response.text
+        return c.get(f"/signage/{sid}/edit").text.split('id="sg-resource-source">')[1].split('</p>', 1)[0]
+
+    assert "keine Buchungsressource verknüpft" in c.get(f"/signage/{sid}/edit").text
+    implicit_notice = save()
+    assert "Buchungsressource aus dem Raum" in implicit_notice
+    assert "Ressource aus Raum" in implicit_notice
+    assert "eigene Ressource der Anzeige" in save(oid)
+    with SessionLocal() as db:
+        screen = db.get(SignageScreen, sid)
+        room = db.get(SignageRoom, rid)
+        assert signage.resource_binding(screen, room) == ("screen", oid)
+        assert room.resource_id == iid
+        db.get(Resource, oid).active = False
+        db.commit()
+    edit = c.get(f"/signage/{sid}/edit").text
+    assert f'<option value="{oid}" selected>Gespeicherte Ressource' in edit
+    assert "Buchungsressource aus dem Raum" in save()
+    with SessionLocal() as db:
+        screen = db.get(SignageScreen, sid)
+        room = db.get(SignageRoom, rid)
+        assert screen.resource_id is None
+        assert signage.resource_binding(screen, room) == ("room", iid)
