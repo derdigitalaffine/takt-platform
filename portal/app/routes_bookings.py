@@ -322,6 +322,10 @@ def booking_windows_clear(request: Request, page_id: int, user: User = Depends(c
 @app.post("/bookings/{page_id}/entries/{bid}", dependencies=[Depends(check_csrf)])
 def booking_entry_action(request: Request, page_id: int, bid: int, action: str = Form(...), reason: str = Form(""),
                          slot: str = Form(""), user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if action in ("confirm", "cancel"):
+        from .leave import lock
+
+        lock(db)
     page, level = _bpage(db, page_id, user, sh.EDIT)
     b = db.get(Booking, bid)
     if b is None or b.page_id != page.id:
@@ -413,6 +417,9 @@ def booking_state(request: Request, page_id: int, action: str = Form(...), user:
 @app.post("/bookings/{page_id}/delete", dependencies=[Depends(check_csrf)])
 def booking_delete(request: Request, page_id: int, notify_guests: str = Form(""), user: User = Depends(current_user),
                    db: Session = Depends(get_db)):
+    from .leave import lock
+
+    lock(db)
     page, level = _bpage(db, page_id, user, sh.EDIT)
     future = [b for b in bk.active_bookings(page) if b.starts_at >= utcnow()]
     for b in future:
@@ -585,6 +592,10 @@ def booking_manage(request: Request, token: str, db: Session = Depends(get_db)):
 def booking_manage_action(request: Request, token: str, action: str = Form(...), slot: str = Form(""),
                           reason: str = Form(""), db: Session = Depends(get_db)):
     rate_limit(request, "booking", limit=30)
+    if action == "cancel":
+        from .leave import lock
+
+        lock(db)
     b = db.scalar(select(Booking).where(Booking.token == token)) if len(token) > 10 else None
     if b is None:
         return _public(request, db, None, mode="missing")

@@ -199,3 +199,89 @@ def test_calendar_routing_org_filter_requires_both_org_and_booking_visibility(db
         db.commit()
         settings(module_bookings=old.get("module_bookings", "1"),
                  module_calendars=old.get("module_calendars", "0"))
+
+
+def test_calendar_cancellation_reuses_booking_and_obeys_live_rights(db, task_people):
+    from sqlalchemy import select
+    from app.db import BookingShare, Notification
+
+    owner, assigned, viewer, outsider = task_people
+    old = get_settings(db)
+    settings(module_bookings="1", module_calendars="1", smtp_host="smtp.example.org",
+             mail_from="portal@example.org")
+    page = BookingPage(owner_id=owner.id, title="Sprechstunde", public_token=secrets.token_urlsafe(24))
+    db.add(page)
+    db.flush()
+    grant = BookingShare(page_id=page.id, user_id=viewer.id, level=1)
+    db.add(grant)
+    start = utcnow() + timedelta(days=3)
+    booking = Booking(page_id=page.id, provider_id=assigned.id, starts_at=start,
+                      ends_at=start + timedelta(minutes=30), status="booked",
+                      name="Testgast", email=f"{secrets.token_hex(8)}@example.org",
+                      token=secrets.token_urlsafe(24))
+    second = Booking(page_id=page.id, provider_id=assigned.id, starts_at=start + timedelta(hours=1),
+                     ends_at=start + timedelta(hours=2), status="requested",
+                     name="Zweiter Testgast", email=f"{secrets.token_hex(8)}@example.org",
+                     token=secrets.token_urlsafe(24))
+    db.add_all([booking, second])
+    db.commit()
+
+    def ui(person):
+        c = login(person.email, "task-passwort-123")
+        return c, csrf_of(c.get("/kalender/buchungen").text)
+
+    try:
+        detail = f"/kalender/buchungen/{booking.id}"
+        cancel = detail + "/absagen"
+        manager, csrf = ui(owner)
+        provider, provider_token = ui(assigned)
+        reader, reader_token = ui(viewer)
+        stranger, stranger_token = ui(outsider)
+        assert "Absage senden" in manager.get(detail).text
+        assert "Absage senden" not in provider.get(detail).text
+        assert "Absage senden" not in reader.get(detail).text
+        assert stranger.post(cancel, data={"csrf": stranger_token}).status_code == 404
+        assert provider.post(cancel, data={"csrf": provider_token}).status_code == 403
+        assert reader.post(cancel, data={"csrf": reader_token}).status_code == 403
+        assert manager.post(cancel, data={"reason": "Ohne CSRF"}).status_code == 400
+
+        # A stale form cannot override module or detail visibility changes.
+        settings(module_bookings="0")
+        assert manager.post(cancel, data={"csrf": csrf}).status_code == 404
+        settings(module_bookings="1")
+        page.integration_json = json.dumps({"calendar_privacy": "busy"})
+        db.commit()
+        assert "Absage senden" not in manager.get(detail).text
+        assert manager.post(cancel, data={"csrf": csrf}).status_code == 403
+        page.integration_json = "{}"
+        db.commit()
+        assert manager.post(cancel, data={"csrf": csrf, "reason": "x" * 1001}).status_code == 422
+
+        done = manager.post(cancel, data={"csrf": csrf, "reason": "  Raum   nicht verfügbar  "})
+        assert done.status_code == 303 and done.headers["location"] == "/kalender/buchungen?scope=team"
+        db.refresh(booking)
+        assert (booking.status, booking.cancelled_by, booking.cancel_reason, booking.sequence) == (
+            "cancelled", "owner", "Raum nicht verfügbar", 1,
+        )
+        assert manager.get(detail).status_code == 404
+        assert manager.post(cancel, data={"csrf": csrf}).status_code == 409
+        message = db.scalars(select(Notification).where(Notification.to_addr == booking.email)).one()
+        assert message.kind == "booking_cancelled"
+        assert json.loads(message.attachments_json)[0]["calendar_method"] == "CANCEL"
+
+        other = f"/kalender/buchungen/{second.id}"
+        assert "Ablehnung senden" in manager.get(other).text
+        assert manager.post(other + "/absagen", data={"csrf": csrf}).status_code == 303
+        db.refresh(second)
+        assert second.status == "cancelled"
+        notice = db.scalars(select(Notification).where(Notification.to_addr == second.email)).one()
+        assert notice.kind == "booking_declined" and not notice.attachments_json
+    finally:
+        db.query(Notification).filter(
+            Notification.to_addr.in_([booking.email, second.email, owner.email, assigned.email])
+        ).delete(synchronize_session=False)
+        db.delete(page)
+        db.commit()
+        settings(module_bookings=old.get("module_bookings", "1"),
+                 module_calendars=old.get("module_calendars", "0"),
+                 smtp_host=old.get("smtp_host", ""), mail_from=old.get("mail_from", ""))
