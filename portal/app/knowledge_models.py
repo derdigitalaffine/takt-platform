@@ -4,7 +4,7 @@ Content and history stay in the authoritative portal database; vector search
 never acts as a permission boundary. No source is indexed automatically.
 """
 from sqlalchemy import (
-    Boolean, CheckConstraint, Date, DateTime, ForeignKey, Integer, String, Text,
+    Boolean, CheckConstraint, Date, DateTime, ForeignKey, Integer, LargeBinary, String, Text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -186,3 +186,14 @@ class KnowledgeInterview(Base):
     version: Mapped[int] = mapped_column(Integer, default=1)
     finished: Mapped[bool] = mapped_column(Boolean, default=False)
     updated_at: Mapped[object] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class KnowledgeProcessDiagram(Base):
+    """BPMN export bound to the exact content of a canonical knowledge article."""
+
+    __tablename__ = "knowledge_process_diagrams"
+    article_id: Mapped[int] = mapped_column(
+        ForeignKey("knowledge_articles.id", ondelete="CASCADE"), primary_key=True
+    )
+    source_digest: Mapped[str] = mapped_column(String(64))
+    bpmn_xml: Mapped[bytes] = mapped_column(LargeBinary)

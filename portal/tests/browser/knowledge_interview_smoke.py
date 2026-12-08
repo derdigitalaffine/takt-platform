@@ -6,11 +6,47 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 import httpx
 from playwright.sync_api import expect, sync_playwright
 
 BASE = "http://127.0.0.1:8782"
+NS = {"bpmn": "http://www.omg.org/spec/BPMN/20100524/MODEL",
+      "di": "http://www.omg.org/spec/BPMN/20100524/DI"}
+
+
+def download_bpmn(page, label):
+    with page.expect_download() as downloaded:
+        page.get_by_role("link", name=label, exact=True).click()
+    artifact = downloaded.value
+    assert artifact.suggested_filename.endswith(".bpmn")
+    content = Path(artifact.path()).read_bytes()
+    root = ET.fromstring(content)
+    process = root.find("bpmn:process", NS)
+    assert process.get("name") == "Posteingang bearbeiten"
+    assert process.get("isExecutable") == "false"
+    assert process.find("bpmn:task/bpmn:documentation", NS).text.startswith("Tätigkeit: Brief mit Eingangsstempel")
+    assert process.find(".//bpmn:lane[@name='Poststelle']", NS) is not None
+    assert process.find(".//bpmn:task[@name='Weitere Schritte offen']", NS) is not None
+    assert root.find(".//di:BPMNPlane/di:BPMNEdge", NS) is not None
+    return content
+
+
+def login(page, email):
+    page.goto(BASE+"/login")
+    page.get_by_label("E-Mail", exact=True).fill(email)
+    page.get_by_label("Passwort", exact=True).fill("test-browser-passwort")
+    with page.expect_navigation(url=BASE+"/", wait_until="load"):
+        page.get_by_role("button", name="Anmelden", exact=True).click()
+    page.goto(BASE+"/wissen")
+    page.get_by_role("link", name="Prozessinterviews", exact=True).click()
+
+
+def interview(page, title):
+    page.get_by_label("Welchen Prozess möchtest du dokumentieren?").fill(title)
+    page.get_by_role("button", name="Interview starten", exact=True).click()
+    expect(page.get_by_role("heading", name=re.compile("Wodurch startet"))).to_be_visible()
 with tempfile.TemporaryDirectory(prefix="takt-interview-") as root, open(Path(root) / "server.log", "w") as log:
     env = {**os.environ, "DATA_DIR": root+"/data", "RECORDINGS_DIR": root+"/recordings",
            "CADDY_CONF_DIR": root+"/caddy", "PORTAL_ROOMS_FILE": root+"/rooms.json", "PORTAL_CHAT_DIR": root+"/chat"}
@@ -30,17 +66,9 @@ with tempfile.TemporaryDirectory(prefix="takt-interview-") as root, open(Path(ro
         with sync_playwright() as pw:
             executable = os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH")
             browser = pw.chromium.launch(**({"executable_path": executable} if executable else {}))
-            page = browser.new_page(viewport={"width": 390, "height": 844})
-            page.goto(BASE+"/login")
-            page.get_by_label("E-Mail", exact=True).fill("interview@example.org")
-            page.get_by_label("Passwort", exact=True).fill("test-browser-passwort")
-            with page.expect_navigation(url=BASE+"/", wait_until="load"):
-                page.get_by_role("button", name="Anmelden", exact=True).click()
-            page.goto(BASE+"/wissen")
-            page.get_by_role("link", name="Prozessinterviews", exact=True).click()
-            page.get_by_label("Welchen Prozess möchtest du dokumentieren?").fill("Posteingang bearbeiten")
-            page.get_by_role("button", name="Interview starten", exact=True).click()
-            expect(page.get_by_role("heading", name=re.compile("Wodurch startet"))).to_be_visible()
+            page = browser.new_page(viewport={"width": 390, "height": 844}, accept_downloads=True)
+            login(page, "interview@example.org")
+            interview(page, "Posteingang bearbeiten")
 
             def answer(text):
                 page.get_by_label("Deine Antwort", exact=True).fill(text)
@@ -58,17 +86,39 @@ with tempfile.TemporaryDirectory(prefix="takt-interview-") as root, open(Path(ro
             expect(page.get_by_role("heading", name=re.compile("übergeben"))).to_be_visible()
             page.reload()
             expect(page.get_by_role("heading", name=re.compile("übergeben"))).to_be_visible()
+            page.get_by_text("BPMN-Prozess anzeigen", exact=True).click()
+            preview_image = page.get_by_role("img", name=re.compile("BPMN-Diagramm"))
+            expect(preview_image).to_be_visible()
+            assert preview_image.evaluate("(img) => img.complete && img.naturalWidth > 0")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.get_by_text("Entwurf und Lücken anzeigen", exact=True).click()
             expect(page.get_by_role("heading", name="Offene Punkte", exact=True)).to_be_visible()
             expect(page.get_by_text("Leitung der Poststelle", exact=False)).to_be_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            preview = download_bpmn(page, "BPMN-Vorschau herunterladen")
             page.get_by_label("Offene Punkte ausdrücklich als Lücken übernehmen").check()
             page.get_by_role("button", name="Als Prozessentwurf speichern", exact=True).click()
             expect(page).to_have_url(re.compile(r"/wissen/artikel/\d+$"))
             expect(page.get_by_role("heading", name="Posteingang bearbeiten", exact=True)).to_be_visible()
             expect(page.get_by_text("Offene Punkte", exact=True)).to_be_visible()
+            assert download_bpmn(page, "BPMN 2.0 herunterladen") == preview
+
+            ai_page = browser.new_page(viewport={"width": 390, "height": 844})
+            login(ai_page, "gemma-interview@example.org")
+            interview(ai_page, "Onlineantrag annehmen")
+            ai_page.get_by_role("button", name=re.compile("KI-Interview starten|Interviewfrage von der KI stellen lassen")).click()
+            expect(ai_page.get_by_role("heading", name="Über welchen Kanal erreicht euch der Antrag?")).to_be_visible()
+            ai_page.get_by_label("Deine Antwort", exact=True).fill("Der Antrag geht über das Onlineformular ein.")
+            ai_page.get_by_role("button", name="Mit KI antworten", exact=True).click()
+            expect(ai_page.get_by_role("heading", name="Wer trägt die Verantwortung für diesen Antragseingang?")).to_be_visible()
+            ai_page.get_by_label("Deine Antwort", exact=True).fill("Tatsächlich geht der Antrag per Post ein. Zuständig ist der Bürgerservice.")
+            ai_page.get_by_role("button", name="Mit KI antworten", exact=True).click()
+            expect(ai_page.get_by_role("heading", name="Welche Angabe trifft auf den beschriebenen Ablauf zu?")).to_be_visible()
+            expect(ai_page.get_by_text("per Post", exact=True)).to_be_visible()
+            ai_page.get_by_role("button", name="Neue Angabe übernehmen", exact=True).click()
+            expect(ai_page.get_by_role("heading", name="Woran erkennt ihr, dass der Eingang bearbeitet ist?")).to_be_visible()
             browser.close()
     finally:
         server.terminate()
         server.wait(timeout=10)
-print("Knowledge interview passed: entry, adaptive questions, pause, draft, mobile viewport.")
+print("Knowledge interview passed: manual and Gemma-led mobile flows, conflict resolution, draft, preview and saved BPMN.")

@@ -224,12 +224,30 @@ Provider zuweisen. Außerdem müssen das KI-Modul und der KI-Chat verfügbar
 sein und die Person die KI-Berechtigung im gewählten Wissensraum haben. Es
 gibt keinen automatischen Rückgriff auf das allgemeine Chatprofil.
 
-Bei **Mit KI auswerten** erhält der konfigurierte Provider nur den gerade
-eingegebenen Beitrag und die fest definierten Feldbeschreibungen. Der
-Interviewer öffnet keine anderen Artikel und führt keine Portalaktionen aus.
-Wörtlich belegte Ausschnitte können mehrere Felder füllen; andere Felder bleiben
-offen. **Antwort übernehmen** sendet nichts an den Provider und füllt nur
-das aktuell abgefragte Feld.
+Mit **KI-Interview starten** und **Mit KI antworten** bestimmt das Modell
+die nächste sinnvolle offene Frage und formuliert sie passend zum Prozess.
+Bei widersprüchlichen Angaben fragt TAKT nach und übernimmt keine der beiden
+als bestätigt, bis du dich entschieden hast. Ungeklärte Widersprüche bleiben
+als Lücken sichtbar. Bei einem Ausfall kannst du ohne KI weiterarbeiten.
+
+Für **Gemma 4 Thinking** weise dem Aufgabenprofil beispielsweise ein
+`gemma4:e4b`-Modell in Ollama oder ein `google/gemma-4-…-it`-Modell in vLLM
+zu. TAKT fordert für erkannte Gemma-4-Modellnamen `reasoning_effort: low` an
+und reserviert ein höheres Ausgabebudget. Bei einem selbst gewählten Alias
+ohne „gemma4“/„gemma-4“ aktiviere Thinking am Provider. Die Antwort muss als
+JSON im finalen Text vorliegen; Denktext wird nicht als Interviewantwort
+angezeigt oder gespeichert. Siehe [Gemma Thinking](https://gemma.ai/get-started/capabilities/thinking/),
+[Ollama OpenAI-Kompatibilität](https://docs.ollama.com/api/openai-compatibility)
+und [vLLM Gemma 4](https://docs.vllm.ai/projects/recipes/en/stable/Google/Gemma4.html).
+
+An den konfigurierten Provider gehen der Prozesstitel, der aktuelle Beitrag
+und bereits bestätigte Ausschnitte zum Prozessrahmen und aktuellen Schritt.
+Wenn du die Positionsangaben ausdrücklich einbeziehst, kommen die in TAKT
+hinterlegte eigene Stellenbezeichnung, Hauptzuordnung und scoped Rollen im
+Zielbereich hinzu. Das sind Hinweise für Rückfragen, keine Prozessbelege
+oder neuen Rechte. Andere Artikel, Profilfelder und vollständige
+Gesprächsprotokolle werden nicht übermittelt. Nur wörtlich belegte Ausschnitte
+können Felder füllen. **Antwort übernehmen** sendet nichts zum Provider.
 
 Das laufende Interview ist privat. Beim Speichern entsteht eine reguläre,
 unveröffentlichte Prozessbeschreibung im Zielraum; die vorläufigen
@@ -238,3 +256,14 @@ als Lücken übernommen werden. Bearbeitung, fachliche Prüfung und unabhängige
 Freigabe laufen anschließend über den bestehenden Wissensprozess. Genannte
 Rollen sind Interviewangaben, keine Änderungen am Organigramm oder an
 Berechtigungen.
+
+
+### BPMN-2.0-Modell
+
+Aus den im Interview belegten Schritten erzeugt TAKT eine nicht ausführbare
+BPMN-2.0-Datei mit Diagrammlayout und Verantwortlichkeitsbahnen anhand der
+erfassten ausführenden Rollen. Hinweise auf Ausnahmen und offene Angaben
+bleiben sichtbar; es werden keine Verzweigungen hinzuerfunden. Das Diagramm ist direkt im privaten Interview sowie am gespeicherten
+Entwurf sichtbar. An beiden Stellen ist die BPMN-Datei herunterladbar. Der Download übernimmt dessen Zugriffsrechte. Ändert sich
+der fachliche Inhalt des Artikels später, wird das alte Modell nicht mehr als
+aktuelle Fassung angeboten.
