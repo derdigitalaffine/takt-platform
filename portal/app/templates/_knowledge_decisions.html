@@ -1,11 +1,11 @@
 {% if decision_steps %}
 <section class="knowledge-form-card mb-3" id="process-decisions" aria-labelledby="process-decisions-title">
   <h2 class="h5" id="process-decisions-title">Entscheidungen und alternative Wege</h2>
-  <p class="small text-secondary">Wähle die belegten Ausgänge und ihre Ziele. Erst deine Bestätigung macht daraus eine Verzweigung im BPMN. Rücksprünge sind möglich.</p>
+  <p class="small text-secondary">Hier legst du fest, welcher Weg auf einen Schritt folgt. Änderungen sind nur in dieser privaten Vorschau sichtbar. Sie starten keinen Arbeitsablauf.</p>
   {% if decision_error %}<p class="alert alert-danger" role="alert">{{decision_error}}</p>{% endif %}
   {% for idx, choice in model_decisions.items() %}
     <div class="d-flex flex-wrap justify-content-between gap-2 mb-2 align-items-baseline">
-      <a href="?decision_after={{idx}}#process-decisions">Nach Schritt {{idx + 1}}: {{choice.question}}</a>
+      <a href="?decision_after={{idx}}#process-decisions">Nach Schritt {{idx + 1}}: {{choice.question}} bearbeiten</a>
       <span class="badge text-bg-success">Bestätigt</span>
     </div>
   {% endfor %}
@@ -19,7 +19,7 @@
     <p class="alert alert-info small mb-3">Hinweis aus der Interviewantwort: „{{decision_hint}}“. Es wurde kein Ablauf automatisch geändert.</p>
   {% endif %}
   <details {% if decision_hint or decision_error or selected_after in model_decisions or request.query_params.get('decision_after') %}open{% endif %}>
-    <summary class="mb-2">Entscheidung erfassen oder bearbeiten</summary>
+    <summary class="mb-2">Wege nach einem Schritt einstellen</summary>
     {% set paths = decision_values.get('paths', [{}, {}]) %}
     <form method="get" action="/wissen/interviews/{{item.id}}#process-decisions" class="row g-2 align-items-end mb-3">
       <div class="col"><label for="decision-anchor" class="form-label">Entscheidung nach</label>
@@ -29,6 +29,7 @@
       </div>
       {% if decision_steps|length > 1 %}<div class="col-auto"><button class="btn btn-outline-secondary" type="submit">Schritt auswählen</button></div>{% endif %}
     </form>
+    <p class="small text-secondary mb-2"><strong>Zwei Alternativen:</strong> Nutze dies für eine Entscheidung wie „vollständig“ oder „Unterlagen fehlen“. Beide Ausgänge brauchen ein eigenes Ziel.</p>
     <form method="post" action="/wissen/interviews/{{item.id}}/entscheidung" class="row g-2">
       <input type="hidden" name="csrf" value="{{csrf}}">
       <input type="hidden" name="version" value="{{item.version}}">
@@ -44,9 +45,10 @@
           </select>
         </div>
       {% endfor %}
-      <div class="col-12"><button class="btn btn-primary" name="command" value="save">Entscheidung bestätigen</button></div>
+      <div class="col-12"><button class="btn btn-outline-primary" name="command" value="save">Zwei Wege im Diagramm speichern</button></div>
     </form>
     {% if selected_after not in model_decisions %}
+    <p class="small text-secondary mt-3 mb-2"><strong>Nur ein Weg:</strong> Ändert den direkten Folgeschritt, etwa wenn dieser Zweig hier endet. Es entsteht keine Verzweigung.</p>
     <form method="post" action="/wissen/interviews/{{item.id}}/entscheidung" class="row g-2 align-items-end mt-2">
       <input type="hidden" name="csrf" value="{{csrf}}">
       <input type="hidden" name="version" value="{{item.version}}">
@@ -58,7 +60,7 @@
           <option value="end" {{'selected' if continuations.get(selected_after)=='end'}}>Prozessende</option>
         </select>
       </div>
-      <div class="col-auto"><button class="btn btn-outline-primary" name="command" value="set_next">Folgeschritt bestätigen</button></div>
+      <div class="col-auto"><button class="btn btn-outline-primary" name="command" value="set_next">Direkten Folgeschritt speichern</button></div>
       {% if selected_after in continuations %}<div class="col-auto"><button class="btn btn-outline-secondary" name="command" value="remove_next" formnovalidate>Folgeschritt zurücksetzen</button></div>{% endif %}
     </form>
     {% endif %}

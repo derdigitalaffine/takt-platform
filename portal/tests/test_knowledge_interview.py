@@ -61,8 +61,9 @@ def test_private_resumable_interview_creates_one_unpublished_canonical_draft(sam
     assert "Posteingang bearbeiten" not in reviewer.get("/wissen/interviews").text
     assert c.post(path + "/antwort", data={"version": 1, "command": "manual", "answer": "Ohne CSRF"}).status_code >= 400
     assert c.get(path).headers["cache-control"] == "no-store, private"
-    assert "Antwort übernehmen" in c.get(path).text
-    assert "Mit KI antworten" not in c.get(path).text
+    assert "Antwort speichern und weiter" in c.get(path).text
+    assert "Antwort mit KI auswerten" not in c.get(path).text
+    assert "Unveröffentlichten Entwurf anlegen</button>" not in c.get(path).text
 
     def turn(version, command, answer=""):
         return c.post(path + "/antwort", data={"csrf": token, "version": version, "command": command, "answer": answer})
@@ -140,7 +141,9 @@ def test_explicit_ai_profile_can_extract_multiple_fields_and_denies_unauthorized
     row_id = None
     try:
         c, token, path = start(space_id)
-        assert "Mit KI antworten" in c.get(path).text
+        assert "Wie möchtest du das Interview führen?" in c.get(path).text
+        assert "KI-Interview starten" in c.get(path).text
+        assert 'value="ai">Antwort mit KI auswerten</button>' not in c.get(path).text
         row_id = int(path.rsplit("/", 1)[1])
 
         async def mock_complete(provider, messages, **kwargs):
