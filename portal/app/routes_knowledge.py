@@ -1,12 +1,12 @@
 """Manual, organization-scoped TAKT Wissen UI; no implicit AI/RAG ingestion."""
-from fastapi import Depends, Form, HTTPException, Request
+from fastapi import Depends, Form, HTTPException, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import knowledge as km
 from .db import Organization, User
 from .knowledge_models import (KnowledgeAmendment, KnowledgeArticle, KnowledgeGrant,
-                               KnowledgeSpace, KnowledgeRevision)
+                               KnowledgeSpace, KnowledgeRevision, KnowledgeProcessDiagram)
 from .main import app, check_csrf, current_user, flash, get_db, redirect, render
 
 
@@ -141,6 +141,51 @@ def create_draft(db, user, space_id, title, kind, body_md, *, audit_action="arti
     return item
 
 
+def diagram_digest(item):
+    import hashlib
+    return hashlib.sha256(f"{item.kind}\0{item.title}\0{item.body_md}".encode("utf-8")).hexdigest()
+
+
+def bpmn_response(content, filename):
+    # The filename is formed solely from a server-generated integer.
+    return Response(content, media_type="application/xml",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"',
+                             "Cache-Control": "no-store, private", "X-Content-Type-Options": "nosniff"})
+
+
+def bpmn_svg_response(xml):
+    from .knowledge_bpmn_preview import render_bpmn_svg
+    try:
+        svg = render_bpmn_svg(xml)
+    except ValueError as exc:
+        raise HTTPException(422, "Das BPMN-Modell kann nicht als Vorschau angezeigt werden.") from exc
+    return Response(svg, media_type="image/svg+xml",
+                    headers={"Cache-Control": "no-store, private", "X-Content-Type-Options": "nosniff",
+                             "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox"})
+
+
+def _article_diagram(db, user, article_id):
+    _reader(user, db)
+    _, item = _article(db, user, article_id)
+    diagram = db.get(KnowledgeProcessDiagram, article_id)
+    if diagram is None or diagram.source_digest != diagram_digest(item):
+        raise HTTPException(404, "Für diese Artikelfassung liegt kein BPMN-Modell vor.")
+    return diagram
+
+
+@app.get("/wissen/artikel/{article_id:int}/prozess.bpmn")
+def knowledge_process_bpmn(article_id: int, user: User = Depends(current_user),
+                           db: Session = Depends(get_db)):
+    diagram = _article_diagram(db, user, article_id)
+    return bpmn_response(diagram.bpmn_xml, f"prozess-{article_id}.bpmn")
+
+
+@app.get("/wissen/artikel/{article_id:int}/prozess.svg")
+def knowledge_process_svg(article_id: int, user: User = Depends(current_user),
+                          db: Session = Depends(get_db)):
+    return bpmn_svg_response(_article_diagram(db, user, article_id).bpmn_xml)
+
+
 @app.get("/wissen/artikel/{article_id:int}")
 def knowledge_article(request: Request, article_id: int,
                       user: User = Depends(current_user),
@@ -161,7 +206,10 @@ def knowledge_article(request: Request, article_id: int,
     )) if (item.status == "published" and (can_edit or can_publish)) else None
     if proposal and proposal.status == "applied":
         proposal = None
+    diagram = db.get(KnowledgeProcessDiagram, item.id) if item.kind == "process" else None
     return render(request, "knowledge_article.html", user, space=space,
+                  bpmn_available=bool(diagram and diagram.source_digest == diagram_digest(item)),
+                  bpmn_outdated=bool(diagram and diagram.source_digest != diagram_digest(item)),
                   item=item, history=history, grants=grants, proposal=proposal,
                   kinds=km.KINDS, statuses=km.STATUSES, authorities=km.AUTHORITIES,
                   can_edit=can_edit,

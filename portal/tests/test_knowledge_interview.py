@@ -1,12 +1,16 @@
 """Interview evidence, resumability, access and the existing draft workflow."""
+import asyncio
+import json
 from urllib.parse import urlsplit
+from xml.etree import ElementTree as ET
 
 from sqlalchemy import select
 
-from app import knowledge_interview as flow
+from app import ai_provider, knowledge_interview as flow, profiles
 from app.ai_models import AIProvider, AITaskProfile
 from app.db import SessionLocal, User
-from app.knowledge_models import KnowledgeArticle, KnowledgeGrant, KnowledgeInterview, KnowledgeRevision
+from app.org_models import OrgRoleGrant
+from app.knowledge_models import KnowledgeArticle, KnowledgeGrant, KnowledgeInterview, KnowledgeProcessDiagram, KnowledgeRevision
 from conftest import csrf_of, login, settings
 from test_knowledge import sample  # noqa: F401
 
@@ -58,7 +62,7 @@ def test_private_resumable_interview_creates_one_unpublished_canonical_draft(sam
     assert c.post(path + "/antwort", data={"version": 1, "command": "manual", "answer": "Ohne CSRF"}).status_code >= 400
     assert c.get(path).headers["cache-control"] == "no-store, private"
     assert "Antwort übernehmen" in c.get(path).text
-    assert "Mit KI auswerten" not in c.get(path).text
+    assert "Mit KI antworten" not in c.get(path).text
 
     def turn(version, command, answer=""):
         return c.post(path + "/antwort", data={"csrf": token, "version": version, "command": command, "answer": answer})
@@ -77,6 +81,14 @@ def test_private_resumable_interview_creates_one_unpublished_canonical_draft(sam
     assert "Schritt 2: Tätigkeit" in c.get(path).text
     assert turn(9, "manual", "Unterlagen prüfen.").status_code == 303
     assert turn(10, "manual", "Sachbearbeitung").status_code == 303
+    preview = c.get(path + "/vorschau.bpmn")
+    assert preview.status_code == 200 and "attachment" in preview.headers["content-disposition"]
+    assert ET.fromstring(preview.content).tag.endswith("definitions")
+    image = c.get(path + "/vorschau.svg")
+    assert image.status_code == 200 and image.headers["content-type"] == "image/svg+xml"
+    assert ET.fromstring(image.content).tag.endswith("svg")
+    assert "sandbox" in image.headers["content-security-policy"]
+    assert reviewer.get(path + "/vorschau.bpmn").status_code == 404
     params = {"csrf": token, "version": 11}
     assert c.post(path + "/entwurf", data=params).status_code == 422
     saved = c.post(path + "/entwurf", data={**params, "acknowledge_gaps": "1"})
@@ -85,6 +97,10 @@ def test_private_resumable_interview_creates_one_unpublished_canonical_draft(sam
     assert again.headers["location"] == saved.headers["location"]
     article_id = int(urlsplit(saved.headers["location"]).path.rsplit("/", 1)[1])
     try:
+        download_url = f"/wissen/artikel/{article_id}/prozess.bpmn"
+        exported = c.get(download_url)
+        assert exported.status_code == 200 and exported.content == preview.content
+        assert login("wissen-outsider@example.org", "knowledge-test-123").get(download_url).status_code == 403
         with SessionLocal() as db:
             article = db.get(KnowledgeArticle, article_id)
             assert (article.kind, article.status, article.space_id) == ("process", "draft", space_id)
@@ -93,50 +109,82 @@ def test_private_resumable_interview_creates_one_unpublished_canonical_draft(sam
             assert len(list(db.scalars(select(KnowledgeRevision).where(KnowledgeRevision.article_id == article_id)))) == 1
             row = db.get(KnowledgeInterview, row_id)
             assert row.finished and "Antrag" not in row.state_json
+            article.body_md += " Geänderte Fassung."
+            db.commit()
+        assert c.get(download_url).status_code == 404  # Never expose stale/redacted content.
+        assert c.get(download_url.replace(".bpmn", ".svg")).status_code == 404
     finally:
         with SessionLocal() as db:
+            db.delete(db.get(KnowledgeProcessDiagram, article_id))
             db.delete(db.get(KnowledgeInterview, row_id))
             db.commit()
 
 
 def test_explicit_ai_profile_can_extract_multiple_fields_and_denies_unauthorized_users(sample, monkeypatch):
-    _, space_id, _, user_id, _, _ = sample
+    org_id, space_id, _, user_id, _, _ = sample
     settings(module_ai="1")
     with SessionLocal() as db:
         user = db.get(User, user_id)
         user.permissions += ",knowledge_ai,ai_chat"
+        user.profile_data_enc = profiles.store({"job_title": "Sachbearbeitung Poststelle", "employee_number": "VERTRAULICH"})
+        db.add(OrgRoleGrant(org_id=org_id, user_id=user_id, role="planner"))
         grant = KnowledgeGrant(resource_kind="space", resource_id=space_id, principal_kind="user",
                                principal_id=user_id, capability="ai", effect="allow")
-        provider = AIProvider(name="Testprofil", model_id="test", base_url="https://example.org/v1",
+        provider = AIProvider(name="Testprofil", model_id="gemma4:e4b", base_url="https://example.org/v1",
                               text_key_enc="fixture-mocked", active=True)
         db.add_all([grant, provider])
         db.flush()
-        db.add(AITaskProfile(task="knowledge_interview", provider_id=provider.id, model_id="test"))
+        db.add(AITaskProfile(task="knowledge_interview", provider_id=provider.id, model_id="gemma4:e4b"))
         db.commit()
         provider_id = provider.id
     row_id = None
     try:
         c, token, path = start(space_id)
-        assert "Mit KI auswerten" in c.get(path).text
+        assert "Mit KI antworten" in c.get(path).text
         row_id = int(path.rsplit("/", 1)[1])
 
         async def mock_complete(provider, messages, **kwargs):
             assert provider.name == "Testprofil"
-            assert messages[1]["content"] == "Der Brief geht ein. Die Poststelle verantwortet den Prozess."
-            assert "Posteingang bearbeiten" not in messages[0]["content"]
-            return '{"general.trigger":"Der Brief geht ein.", "general.owner":"Die Poststelle", "step.0.executor":"Erfunden"}'
+            assert kwargs["reasoning_effort"] == "low" and kwargs["max_tokens"] >= 2048
+            context = json.loads(messages[1]["content"])
+            assert context["titel"] == "Posteingang bearbeiten"
+            assert "VERTRAULICH" not in messages[1]["content"] and "wissen-reader@" not in messages[1]["content"]
+            if not context["antwort"]:
+                assert context["rollenhinweise"]["stellenbezeichnung"] == "Sachbearbeitung Poststelle"
+                assert context["rollenhinweise"]["bereichsrollen"] == ["Bereichsplanung"]
+                return json.dumps({"next": {"field":"general.trigger", "question":"Wie landet ein Brief bei der Poststelle?"}})
+            if context["frage"] == "general.trigger":
+                assert not context["bisher"] and "rollenhinweise" not in context
+                return ('<|channel>thought\n{"evidence":{"general.owner":"Erfunden"}}<channel|>'
+                        '{"evidence":{"general.trigger":"Der Brief geht ein.", "general.owner":"Die Poststelle"},'
+                        '"conflicts":{},"next":{"field":"step.0.action","question":"Was macht die Poststelle zuerst mit dem Brief?"}}')
+            assert context["frage"] == "step.0.action"
+            assert context["bisher"]["general.owner"] == "Die Poststelle"
+            return json.dumps({"evidence":{"step.0.action":"Brief registrieren"},
+                               "conflicts":{"general.owner":"Bürgerservice"},
+                               "next":{"field":"step.0.executor","question":"Wer registriert den Brief im Posteingang?"}})
 
         monkeypatch.setattr("app.ai_provider.complete", mock_complete)
-        payload = {"csrf": token, "version": 1, "command": "ai",
-                   "answer": "Der Brief geht ein. Die Poststelle verantwortet den Prozess."}
-        assert c.post(path + "/antwort", data=payload).status_code == 303
-        assert "Schritt 1: Tätigkeit" in c.get(path).text
+        def submit(version, command, answer="", **options):
+            return c.post(path + "/antwort", data={"csrf": token, "version":version, "command":command, "answer":answer, **options})
+
+        assert submit(1, "ai_question", include_role_context="1").status_code == 303
+        assert "Wie landet ein Brief bei der Poststelle?" in c.get(path).text
+        assert submit(2, "ai", "Der Brief geht ein. Die Poststelle verantwortet den Prozess.").status_code == 303
+        assert "Was macht die Poststelle zuerst mit dem Brief?" in c.get(path).text
         assert "Erfunden" not in c.get(path).text
+        assert submit(3, "ai", "Brief registrieren. Die Gesamtverantwortung liegt beim Bürgerservice.").status_code == 303
+        html = c.get(path).text
+        assert "Welche Angabe trifft auf den beschriebenen Ablauf zu?" in html
+        assert "Widersprüchlich – offen" in html and "Bürgerservice" in html
+        assert submit(4, "use_proposed").status_code == 303
+        assert "Wer registriert den Brief im Posteingang?" in c.get(path).text
         with SessionLocal() as db:
+            row = db.get(KnowledgeInterview, row_id)
+            assert json.loads(row.state_json)["facts"]["owner"] == "Bürgerservice"
             db.delete(db.get(AITaskProfile, "knowledge_interview"))
             db.commit()
-        payload["version"] = 2
-        assert c.post(path + "/antwort", data=payload).status_code == 403
+        assert submit(5, "ai", "Wird nicht gesendet.").status_code == 403
     finally:
         settings(module_ai="0")
         with SessionLocal() as db:
@@ -148,4 +196,33 @@ def test_explicit_ai_profile_can_extract_multiple_fields_and_denies_unauthorized
                 db.delete(profile)
                 db.flush()
             db.delete(db.get(AIProvider, provider_id))
+            for grant in db.scalars(select(OrgRoleGrant).where(OrgRoleGrant.user_id == user_id)):
+                db.delete(grant)
             db.commit()
+
+
+def test_gemma_parser_rejects_thought_without_final_and_locked_or_unrelated_questions():
+    assert flow.gemma4("google/gemma-4-26B-A4B-it")
+    assert flow.gemma4("gemma4:e2b") and not flow.gemma4("gemma-3-4b")
+    assert flow.parse('<|channel>thought\n{"general.owner":"Nur Gedanke"}') == {}
+    assert flow.parse('<think>{"general.owner":"Nur Gedanke"}</think>') == {}
+    assert flow.parse('<|channel>thought\nGedanke<channel|><|channel>final\n{"evidence":{}}<channel|>') == {"evidence": {}}
+    state = flow.initial()
+    allowed = flow.question_candidates(state, flow.next_question(state))
+    assert not flow.set_agent_question(state, {"next":{"field":"step.1.executor","question":"Wer führt den Schritt durch?"}}, allowed)
+    assert not flow.set_agent_question(state, {"next":{"field":"general.owner","question":"Wie lautet dein Passwort?"}}, allowed)
+    assert flow.set_agent_question(state, {"next":{"field":"general.owner","question":"Wer verantwortet diesen Prozess?"}}, allowed)
+    assert flow.next_question(state)["id"] == "general.owner"
+
+
+def test_only_interview_callers_request_reasoning_and_only_final_text_is_returned(monkeypatch):
+    from types import SimpleNamespace
+    sent = []
+    async def request(provider, operation, key, *, payload, timeout_seconds=None):
+        sent.append(payload)
+        return {"choices":[{"finish_reason":"stop","message":{"reasoning":"privates Denken","content":"{}"}}]}
+    monkeypatch.setattr(ai_provider, "_request", request)
+    provider = SimpleNamespace(model_id="gemma4:e4b", text_key_enc="fixture")
+    assert asyncio.run(ai_provider.complete(provider, [], **flow.request_options(provider.model_id))) == "{}"
+    assert asyncio.run(ai_provider.complete(provider, [])) == "{}"
+    assert sent[0]["reasoning_effort"] == "low" and "reasoning_effort" not in sent[1]

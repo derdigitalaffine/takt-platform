@@ -213,13 +213,18 @@ async def list_model_details(provider) -> list[dict]:
 
 
 async def complete(provider, messages: list[dict], *, image: bool = False,
-                   max_tokens: int = 1024, timeout_seconds: int | None = None) -> str:
+                   max_tokens: int = 1024, timeout_seconds: int | None = None,
+                   reasoning_effort: str | None = None) -> str:
     payload = {
         "model": provider.model_id,
         "stream": False,  # OpenWebUI/Gemma profiles may require this.
         "max_tokens": max(64, min(int(max_tokens), 4096)),
         "messages": messages,
     }
+    if reasoning_effort is not None:
+        if reasoning_effort not in {"low", "medium", "high"}:
+            raise ValueError("Unsupported reasoning effort")
+        payload["reasoning_effort"] = reasoning_effort
     # Preserve the previous request contract when no per-call timeout is
     # supplied. Existing callers and adapters must not receive an extra kwarg.
     request_kw = {"payload": payload}

@@ -18,12 +18,23 @@
       <section class="knowledge-form-card mb-3" aria-labelledby="next-question">
         {% if error %}<p class="alert alert-danger" role="alert">{{error}}</p>{% endif %}
         {% if question %}
-        <p class="small text-secondary mb-1">{{question.label}}</p>
+        <p class="small text-secondary mb-1">{{question.label}}{% if question.agent %} · Rückfrage des Interviewagenten{% endif %}</p>
         <h2 class="h5" id="next-question">{{question.question}}</h2>
+        {% if step_action and not question.id.endswith('.action') %}<p class="small text-secondary mb-0">Bisher erfasster Schritt: {{step_action}}</p>{% endif %}
         <form method="post" action="/wissen/interviews/{{item.id}}/antwort" class="mt-3">
           <input type="hidden" name="csrf" value="{{csrf}}">
           <input type="hidden" name="version" value="{{item.version}}">
-          {% if question.id=="steps_closed" %}
+          {% if question.previous %}
+            <dl class="small mb-3">
+              <dt>Bisher erfasst</dt><dd class="text-break">{{question.previous}}</dd>
+              <dt>Abweichende Angabe</dt><dd class="text-break">{{question.proposed}}</dd>
+            </dl>
+            <div class="d-flex flex-wrap gap-2">
+              <button class="btn btn-outline-primary" name="command" value="keep_previous">Bisherige Angabe behalten</button>
+              <button class="btn btn-outline-primary" name="command" value="use_proposed">Neue Angabe übernehmen</button>
+              <button class="btn btn-outline-secondary" name="command" value="skip">Widerspruch offenlassen</button>
+            </div>
+          {% elif question.id=="steps_closed" %}
             <p class="small text-secondary">Bisher erfasste Schritte: {{state.steps|length}}. Nicht beantwortete Fragen bleiben offen.</p>
             <div class="d-flex flex-wrap gap-2">
               {% if may_add_step %}<button class="btn btn-outline-primary" name="command" value="add_step">Weiteren Schritt erfassen</button>{% endif %}
@@ -34,12 +45,26 @@
             <label class="visually-hidden" for="interview-answer">Deine Antwort</label>
             <textarea class="form-control" id="interview-answer" name="answer" rows="5" maxlength="{{2400 if provider_name else 500}}" aria-describedby="interview-answer-hint" required>{{answer}}</textarea>
             <p class="small text-secondary mt-2" id="interview-answer-hint">
-              {% if provider_name %}Für die KI-Auswertung wird nur diese Antwort an {{provider_name}} gesendet. Die manuelle Übernahme akzeptiert bis zu 500 Zeichen und sendet nichts an den KI-Provider.
+              {% if provider_name %}Für das KI-Interview erhält {{provider_name}} den Prozesstitel, diese Antwort und bereits erfasste Angaben zum Prozessrahmen und aktuellen Schritt. Daraus wählt und formuliert der Agent die nächste Rückfrage. {% if gemma_thinking %}Gemma 4 Thinking ist für diese Auswertung angefordert. {% endif %}Die manuelle Übernahme akzeptiert bis zu 500 Zeichen und sendet nichts an den KI-Provider.
               {% else %}Geführtes Interview ohne KI-Anbindung. Beantworte nur die aktuelle Frage in höchstens 500 Zeichen. Die nächste ergibt sich aus den offenen Punkten.{% endif %}</p>
+            {% if role_context %}
+            <div class="form-check mb-3">
+              <input class="form-check-input" type="checkbox" id="include-role-context" name="include_role_context" value="1" {{'checked' if state.get('include_role_context') else ''}} aria-describedby="interview-role-preview">
+              <label class="form-check-label" for="include-role-context">Eigene Position und Bereichsrollen in KI-Rückfragen berücksichtigen</label>
+              <p class="form-text mb-0" id="interview-role-preview">
+                {% if role_context.stellenbezeichnung %}Stelle: {{role_context.stellenbezeichnung}}. {% endif %}
+                {% if role_context.hauptzuordnung %}Hauptzuordnung: {{role_context.hauptzuordnung}}. {% endif %}
+                {% if role_context.bereich_des_interviews %}Zielbereich: {{role_context.bereich_des_interviews}}. {% endif %}
+                {% if role_context.bereichsrollen %}Rollen dort: {{role_context.bereichsrollen|join(', ')}}. {% endif %}
+                Nur Interviewkontext, keine festgelegte Prozesszuständigkeit.
+              </p>
+            </div>{% endif %}
             <div class="d-flex flex-wrap gap-2">
-              {% if provider_name %}<button class="btn btn-primary" name="command" value="ai">Mit KI auswerten</button>{% endif %}
+              {% if provider_name and item.version == 1 %}<button class="btn btn-primary" name="command" value="ai_question" formnovalidate>KI-Interview starten</button>{% endif %}
+              {% if provider_name %}<button class="btn {{'btn-outline-primary' if item.version == 1 else 'btn-primary'}}" name="command" value="ai">Mit KI antworten</button>{% endif %}
               <button class="btn {{'btn-outline-primary' if provider_name else 'btn-primary'}}" name="command" value="manual">Antwort übernehmen</button>
               <button class="btn btn-outline-secondary" name="command" value="skip" formnovalidate>Punkt offenlassen</button>
+              {% if provider_name and item.version != 1 and not question.agent %}<button class="btn btn-outline-secondary" name="command" value="ai_question" formnovalidate>Interviewfrage von der KI stellen lassen</button>{% endif %}
             </div>
           {% endif %}
         </form>
@@ -70,6 +95,13 @@
       <section class="knowledge-form-card text-break">
         <h2 class="h5" id="preview-title">Prozessvorschau</h2>
         <p class="small text-secondary">{{gaps|length}} offene Punkte. Nur Angaben aus deinen Antworten werden übernommen.</p>
+        {% if can_draft %}
+        <details class="mb-2"><summary class="mb-2">BPMN-Prozess anzeigen</summary>
+          <div class="knowledge-bpmn-canvas" tabindex="0" role="region" aria-label="Scrollbares BPMN-Diagramm">
+            <img src="/wissen/interviews/{{item.id}}/vorschau.svg" loading="lazy" alt="BPMN-Diagramm des beschriebenen Hauptablaufs. Die Textfassung und offene Punkte folgen darunter.">
+          </div>
+        </details>
+        <a class="btn btn-outline-secondary btn-sm mb-2" href="/wissen/interviews/{{item.id}}/vorschau.bpmn"><i class="fa-solid fa-diagram-project me-1" aria-hidden="true"></i>BPMN-Vorschau herunterladen</a>{% endif %}
         <details {% if not question %}open{% endif %}><summary class="mb-2">Entwurf und Lücken anzeigen</summary><div class="knowledge-markdown">{{preview}}</div></details>
       </section>
     </aside>

@@ -1,4 +1,5 @@
 """Private, resumable in-app interviews that feed the existing draft workflow."""
+import asyncio
 import json
 
 from fastapi import Depends, Form, HTTPException, Request
@@ -8,9 +9,11 @@ from sqlalchemy.orm import Session
 from . import ai_provider, ai_task_routing, knowledge as km, knowledge_interview as interview
 from .ai_models import AITaskProfile
 from .db import User, utcnow
-from .knowledge_models import KnowledgeInterview, KnowledgeSpace
+from .knowledge_interview_context import role_context
+from .knowledge_models import KnowledgeInterview, KnowledgeProcessDiagram, KnowledgeSpace
 from .main import app, check_csrf, current_user, enabled_modules, flash, get_db, rate_limit, redirect, render
-from .routes_knowledge import _article, _reader, _require_text, _space, create_draft
+from .routes_knowledge import (_article, _reader, _require_text, _space, bpmn_response,
+                              bpmn_svg_response, create_draft, diagram_digest)
 
 PROFILE = "knowledge_interview"
 
@@ -48,10 +51,16 @@ def _page(request, db, user, row, space, *, answer="", error="", code=200):
     if not row.finished:
         preview = interview.markdown(state)
         question, gaps = interview.next_question(state), interview.gaps(state)
+    step_action = ""
+    if question and question["id"].startswith("step."):
+        step_action = state["steps"][int(question["id"].split(".")[1])].get("action", "")
     response = render(request, "knowledge_interview.html", user, space=space, item=row, state=state,
                       question=question, gaps=gaps, preview=km.render_markdown(preview),
                       can_draft=interview.has_process(state), may_add_step=len(state["steps"]) < interview.MAX_STEPS,
-                      provider_name=provider.name if provider else "", answer=answer, error=error)
+                      provider_name=provider.name if provider else "",
+                      gemma_thinking=bool(provider and interview.gemma4(provider.model_id)),
+                      role_context=role_context(db, user, space) if provider and not row.finished else {},
+                      step_action=step_action, answer=answer, error=error)
     response.status_code = code
     response.headers["Cache-Control"] = "no-store, private"
     return response
@@ -110,7 +119,7 @@ def show_interview(request: Request, interview_id: int, user: User = Depends(cur
 @app.post("/wissen/interviews/{interview_id:int}/antwort", dependencies=[Depends(check_csrf)])
 async def answer_interview(request: Request, interview_id: int, version: int = Form(...),
                            command: str = Form(...), answer: str = Form(""),
-                           user: User = Depends(current_user), db: Session = Depends(get_db)):
+                           include_role_context: bool = Form(False), user: User = Depends(current_user), db: Session = Depends(get_db)):
     row, space = _owned(db, user, interview_id)
     if row.version != version or row.finished:
         raise HTTPException(409, "Das Interview wurde inzwischen geändert oder abgeschlossen.")
@@ -125,30 +134,42 @@ async def answer_interview(request: Request, interview_id: int, version: int = F
             state["steps_closed"] = True
         else:
             raise HTTPException(422, "Die maximale Anzahl an Schritten ist erreicht.")
+    elif command in {"keep_previous", "use_proposed"}:
+        if not question or not interview.resolve(state, question["id"], command == "use_proposed"):
+            raise HTTPException(409, "Es gibt an dieser Stelle keinen offenen Widerspruch.")
     elif command == "revisit":
         state["deferred"].clear()
     elif command == "skip" and question:
         state["deferred"].append(question["id"])
-    elif command in {"manual", "ai"} and question and question["id"] != "steps_closed":
+        state.pop("agent_next", None)
+    elif (command in {"manual", "ai", "ai_question"} and question and question["id"] != "steps_closed"
+          and "previous" not in question):
         answer = answer.strip()
-        if not 1 <= len(answer) <= interview.MAX_ANSWER:
+        if command != "ai_question" and not 1 <= len(answer) <= interview.MAX_ANSWER:
             return _page(request, db, user, row, space, code=422,
                          error="Gib bitte eine Antwort mit höchstens 2.400 Zeichen ein.")
-        if command == "ai":
+        if command in {"ai", "ai_question"}:
             provider = _provider(db, user, space)
             if provider is None:
                 raise HTTPException(403, "Die KI-Auswertung ist für diesen Wissensraum nicht verfügbar.")
             rate_limit(request, "wissen-interview-ai", limit=10, window=60, key=str(user.id))
-            allowed = interview.eligible_fields(state, question)
-            # Never give this narrowly scoped agent other articles, user
-            # records, earlier answers, tools, or the document title.
+            allowed, filled = interview.model_context(state, question)
+            candidates = interview.question_candidates(state, question)
+            options = interview.request_options(provider.model_id)
+            # Only this interview, bounded stage context, and no tools.
+            model_data = {"titel": row.title, "frage": question["id"], "bisher": filled,
+                          "antwort": answer if command == "ai" else "", "fragefelder": candidates}
+            if include_role_context:
+                model_data["rollenhinweise"] = role_context(db, user, space)
+            state["include_role_context"] = include_role_context
+            model_input = json.dumps(model_data, ensure_ascii=False)
             db.rollback()
             try:
-                raw = await ai_provider.complete(provider, [
+                raw = await asyncio.wait_for(ai_provider.complete(provider, [
                     {"role": "system", "content": interview.prompt(allowed)},
-                    {"role": "user", "content": answer},
-                ], max_tokens=900, timeout_seconds=18)
-            except ai_provider.AIProviderError:
+                    {"role": "user", "content": model_input},
+                ], **options), timeout=options["timeout_seconds"] + 2)
+            except (ai_provider.AIProviderError, TimeoutError):
                 row, space = _owned(db, user, interview_id)
                 return _page(request, db, user, row, space, answer=answer, code=503,
                              error="Die KI konnte die Antwort nicht auswerten. Du kannst sie manuell übernehmen.")
@@ -158,11 +179,17 @@ async def answer_interview(request: Request, interview_id: int, version: int = F
                 raise HTTPException(409, "Das Interview wurde inzwischen geändert.")
             if _provider(db, user, space) is None:
                 raise HTTPException(403, "Die KI-Berechtigung für diesen Wissensraum wurde geändert.")
-            evidence = interview.parse(raw)
+            result = interview.parse(raw)
+            applied = interview.apply_turn(state, result, answer, allowed, filled) if command == "ai" else 0
+            next_selected = interview.set_agent_question(state, result, candidates)
+            if not applied and next_selected and command == "ai":
+                flash(request, "Aus der Antwort wurde noch keine eindeutige Angabe übernommen. Der Agent fragt nach.")
         else:
+            state.pop("agent_next", None)
             allowed = {question["id"]: question["label"]}
-            evidence = {question["id"]: answer}
-        if not interview.apply(state, evidence, answer, allowed):
+            applied = interview.apply(state, {question["id"]: answer}, answer, allowed)
+            next_selected = False
+        if not applied and not next_selected:
             return _page(request, db, user, row, space, answer=answer, code=422,
                          error="Keine eindeutige Angabe übernommen. Formuliere konkreter oder markiere den Punkt als offen.")
     else:
@@ -170,6 +197,25 @@ async def answer_interview(request: Request, interview_id: int, version: int = F
     _advance(db, row, version, state_json=json.dumps(state, ensure_ascii=False))
     db.commit()
     return redirect(_url(row))
+
+
+def _preview_xml(db, user, interview_id):
+    row, _ = _owned(db, user, interview_id)
+    state = json.loads(row.state_json)
+    if row.finished or not interview.has_process(state):
+        raise HTTPException(404, "Keine BPMN-Vorschau verfügbar.")
+    from .knowledge_bpmn import render_bpmn
+    return render_bpmn(row.title, state)
+
+
+@app.get("/wissen/interviews/{interview_id:int}/vorschau.bpmn")
+def preview_bpmn(interview_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return bpmn_response(_preview_xml(db, user, interview_id), f"interview-{interview_id}-vorschau.bpmn")
+
+
+@app.get("/wissen/interviews/{interview_id:int}/vorschau.svg")
+def preview_svg(interview_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return bpmn_svg_response(_preview_xml(db, user, interview_id))
 
 
 @app.post("/wissen/interviews/{interview_id:int}/entwurf", dependencies=[Depends(check_csrf)])
@@ -189,6 +235,9 @@ def draft_interview(request: Request, interview_id: int, version: int = Form(...
     title, body = _require_text(row.title, interview.markdown(state))
     _advance(db, row, version, finished=True, state_json=json.dumps(interview.initial()))
     draft = create_draft(db, user, space.id, title, "process", body, audit_action="interview_draft")
+    from .knowledge_bpmn import render_bpmn
+    db.add(KnowledgeProcessDiagram(article_id=draft.id, source_digest=diagram_digest(draft),
+                                   bpmn_xml=render_bpmn(title, state)))
     row.article_id = draft.id
     db.commit()
     flash(request, "Prozessentwurf erstellt. Er bleibt bis zur fachlichen Freigabe unveröffentlicht.")
