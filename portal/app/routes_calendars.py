@@ -396,6 +396,11 @@ async def create_closure(
     return dict(id=closed.id)
 
 
+def _require_booking_calendar_source(db: Session) -> None:
+    if not calendar_sources.enabled(db, "bookings"):
+        raise HTTPException(404)
+
+
 @app.get("/kalender/buchungen")
 def calendar_booking_overview(
     request: Request, scope: str = "mine", status: str = "open",
@@ -413,8 +418,7 @@ def calendar_booking_overview(
     from . import bookings as bk, booking_integration as integration, shares
     from .db import Booking, BookingPage, utcnow
 
-    if not calendar_sources.enabled(db, "bookings"):
-        raise HTTPException(404)
+    _require_booking_calendar_source(db)
     scope = scope if scope in ("mine", "team") else "mine"
     status = status if status in ("open", "requested", "booked", "past") else "open"
     query_text = " ".join((q or "").strip().split())[:80]
@@ -507,6 +511,7 @@ def calendar_booking_detail(
     """
     from .db import Booking
     from . import shares, booking_integration
+    _require_booking_calendar_source(db)
     booking = db.get(Booking, bid)
     if not booking or booking.status not in ("booked", "requested"):
         raise HTTPException(404)
@@ -536,15 +541,16 @@ def calendar_booking_confirm(
     from .db import Booking
     from . import shares, bookings as bk, worker
     from .leave import lock
+    _require_booking_calendar_source(db)
     lock(db)
     booking = db.get(Booking, bid)
     if not booking:
         raise HTTPException(404)
-    if booking.status != "requested":
-        raise HTTPException(409, "Diese Anfrage ist bereits bearbeitet.")
     if (shares.access_level(db, "booking", booking.page, user) < shares.EDIT
             and booking.provider_id != user.id):
         raise HTTPException(403)
+    if booking.status != "requested":
+        raise HTTPException(409, "Diese Anfrage ist bereits bearbeitet.")
     bk.confirm(db, booking)
     db.commit()
     worker.wake()

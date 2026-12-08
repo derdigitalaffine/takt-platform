@@ -4,7 +4,7 @@ import secrets
 from datetime import datetime, timedelta
 
 from app.db import Booking, BookingPage, get_settings, utcnow
-from conftest import login, settings
+from conftest import csrf_of, login, settings
 from test_native_tasks import task_people
 
 
@@ -62,6 +62,30 @@ def test_booking_calendar_overview_redacts_and_scopes_private_guests(db, task_pe
             f"/kalender/buchungen?scope=team&page={page.id}&q=Erika")
         assert rejected.status_code == 200
         assert "Erika Geheim" not in rejected.text
+        detail_path = f"/kalender/buchungen/{booking.id}"
+        confirmation_path = f"{detail_path}/bestaetigen"
+        detail = own.get(detail_path)
+        assert detail.status_code == 200 and "Erika Geheim" in detail.text
+        csrf = csrf_of(detail.text)
+        outsider_csrf = csrf_of(invisible.text)
+        assert without_role.post(confirmation_path, data={"csrf": outsider_csrf}).status_code == 403
+        booking.status = "booked"
+        db.commit()
+        assert without_role.post(confirmation_path, data={"csrf": outsider_csrf}).status_code == 403
+        assert own.post(confirmation_path, data={"csrf": csrf}).status_code == 409
+        booking.status = "requested"
+        db.commit()
+
+        # Previously opened links and valid forms must obey the same live
+        # module setting as the overview, not just rely on menu visibility.
+        settings(module_bookings="0")
+        assert own.get("/kalender/buchungen").status_code == 404
+        assert own.get(detail_path).status_code == 404
+        assert own.post(confirmation_path, data={"csrf": csrf}).status_code == 404
+        db.refresh(booking)
+        assert booking.status == "requested"
+        settings(module_bookings="1")
+        assert own.get(detail_path).status_code == 200
     finally:
         db.delete(booking)
         db.delete(page)
