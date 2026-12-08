@@ -43,6 +43,8 @@
 
 Du möchtest auf einem Bildschirm zeigen, wer wo sitzt oder wohin Besucher gehen sollen?
 
+An interaktiven Anzeigen kannst du nach Namen, Raumnummer oder Standort suchen. Umlaute sind optional: „Müller“, „Mueller“ und „Muller“ führen zum selben Eintrag. „Löschen“ oder Escape leert die Suche. Nach rund 90 Sekunden ohne Eingabe leert sie sich von selbst und schließt offene Routen. Passive Schilder bleiben ohne Bedienelemente.
+
 1. **Digital Signage** öffnen.
 2. Passende Anzeige beziehungsweise Standort auswählen.
 3. Räume, Personen oder Wegweiserangaben nach den vorhandenen Funktionen zuordnen.

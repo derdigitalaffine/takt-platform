@@ -1,4 +1,4 @@
-"""Create and publish a passive sign through the portal, then check the kiosk in Chromium."""
+"""Check published passive signs, administration and touch kiosks in Chromium."""
 import os
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -81,7 +81,7 @@ def exercise():
         expect(page.locator(".sg-occupant").get_by_text("Lars Berg")).to_be_visible()
         expect(page.locator(".sg-occupant").get_by_text("Tina Bereich")).to_be_visible()
 
-                # Building publication lives in the dedicated hierarchy browser.
+        # Building publication lives in the dedicated hierarchy browser.
         page.goto(BASE + "/signage/buildings")
         page.locator(".sg-tree-room").filter(has_text="Bürgerbüro").click()
         page.get_by_label("Raum für öffentliche Anzeigen freigeben").check()
@@ -176,17 +176,57 @@ def exercise():
         expect(device.get_by_text("Empfangsmonitor Probelauf")).to_be_visible()
         expect(device.locator("[data-fleet-health]")).to_contain_text("Online")
         assert device_token not in page.content()
+        # Exercise the actual public display route in every available design.
+        for screen_id, design in enumerate(("modern", "vg_classic", "civic"), 101):
+            touch = browser.new_page(viewport={"width": 540, "height": 960}, has_touch=True)
+            touch.goto(f"{BASE}/signage/view/{screen_id}")
+            expect(touch.locator("body")).to_have_attribute("data-sg-design", design)
+            field = touch.get_by_role("searchbox", name="Person oder Raum suchen")
+            clear = touch.get_by_role("button", name="Suche löschen")
+            status = touch.locator("[data-sg-search-status]")
+            expect(clear).to_be_hidden()
+            for query in ("marlene müller", "eg04 mueller", "Muller EG-04", "wohngeldstelle"):
+                field.fill(query)
+                expect(touch.get_by_text("Marlène Müller", exact=True)).to_be_visible()
+                expect(touch.get_by_text("Anja Zander", exact=True)).to_be_hidden()
+                expect(status).to_have_text("1 Treffer")
+            assert touch.locator("body").evaluate(
+                "(body) => body.scrollWidth <= innerWidth")
+            field.fill("Lars Berg")
+            expect(status).to_contain_text("Keine Treffer.")
+            expect(touch.get_by_text("Lars Berg", exact=True)).to_have_count(0)
+            clear.tap()
+            expect(field).to_have_value("")
+            expect(field).to_be_focused()
+            expect(clear).to_be_hidden()
+            expect(touch.get_by_text("Anja Zander", exact=True)).to_be_visible()
+            touch.close()
+
+        wayfinder = browser.new_page()
+        wayfinder.goto(f"{BASE}/signage/view/104")
+        field = wayfinder.get_by_role("searchbox", name="Raum oder Ziel suchen")
+        field.fill("Raum EG04")
+        expect(wayfinder.get_by_text("Wohngeldstelle · EG-04", exact=True)).to_be_visible()
+        expect(wayfinder.get_by_text("Bürgerbüro · 01", exact=True)).to_be_hidden()
+        field.fill("Zimmer 01")
+        expect(wayfinder.get_by_text("Bürgerbüro · 01", exact=True)).to_be_visible()
+        wayfinder.close()
+
         # A stable projection must not reload the kiosk and interrupt a search.
         search_page = browser.new_page()
+        search_page.clock.install()
         state = {"name": "Müller Bürgerbüro", "requests": 0}
         def serve_projection(route):
             state["requests"] += 1
             route.fulfill(status=200, headers={"X-TAKT-Signage": "display", "Content-Type": "text/html; charset=utf-8"},
                 body='<html lang="de"><head><title>Test</title></head>'
                      '<body data-sg-auto-refresh="60"><main class="sd-stage"><section>'
-                     '<label>Suche<input type="search" data-sg-search></label>'
-                     f'<article data-sg-entry>{state["name"]}</article>'
-                     '<article data-sg-entry>Finanzen</article></section></main>'
+                     '<div class="sd-search-box"><label>Suche<input type="search" data-sg-search></label>'
+                     '<button data-sg-clear hidden>Löschen</button>'
+                     '<p class="sd-search-status" data-sg-search-status role="status"></p></div>'
+                     f'<article data-sg-entry><strong data-sg-index>{state["name"]}</strong>'
+                     '<details class="sd-route-details"><summary>Weg</summary>Hintertreppe</details></article>'
+                     '<article data-sg-entry><strong data-sg-index>Finanzen</strong></article></section></main>'
                      '<section data-sg-stale hidden>Offline</section>'
                      '<script src="/static/signage-display.js" defer></script></body></html>')
         search_page.route("**/signage-client-test", serve_projection)
@@ -203,6 +243,14 @@ def exercise():
         expect(field).to_have_value("buergerbuero mueller")
         field.press("Escape")
         expect(field).to_have_value("")
+        field.fill("Hintertreppe")
+        expect(search_page.locator("[data-sg-entry]:visible")).to_have_count(0)
+        field.fill("buergerbuero")
+        search_page.get_by_text("Weg", exact=True).click()
+        expect(search_page.locator(".sd-route-details")).to_have_attribute("open", "")
+        search_page.clock.fast_forward(95_000)
+        expect(field).to_have_value("")
+        expect(search_page.locator(".sd-route-details[open]")).to_have_count(0)
         state["name"] = "Neues Bürgerbüro"
         search_page.evaluate("window.dispatchEvent(new Event('online'))")
         expect(search_page.get_by_text("Neues Bürgerbüro", exact=True)).to_be_visible()

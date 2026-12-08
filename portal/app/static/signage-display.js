@@ -7,10 +7,13 @@
     document.querySelectorAll('[data-sg-time]').forEach(el => { el.textContent = label; });
     document.querySelectorAll('[data-sg-date]').forEach(el => { el.textContent = date; });
   }
-  // Match German spelling variants and independent terms, regardless of order.
-  function normalize(value) {
-    return value.toLocaleLowerCase('de-DE').replace(/ä/g, 'ae').replace(/ö/g, 'oe')
-      .replace(/ü/g, 'ue').replace(/ß/g, 'ss').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  // Index labels, not route instructions. Support both German spellings
+  // (Müller / Mueller) as well as keyboards without umlauts (Muller).
+  function normalize(value, transliterate = false) {
+    value = value.normalize('NFC').toLocaleLowerCase('de-DE').replace(/ß/g, 'ss');
+    if (transliterate) value = value.replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue');
+    return value.normalize('NFD').replace(/\p{M}/gu, '')
+      .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   }
   const filters = [];
   let lastInteraction = Date.now();
@@ -21,33 +24,59 @@
   // Visitors should not inherit the previous visitor's search and open routes.
   setInterval(() => {
     if (Date.now() - lastInteraction < 90000) return;
-    filters.forEach(reset => reset());
-    document.querySelectorAll('.sd-route-details[open]').forEach(el => { el.open = false; });
+    let changed = false;
+    filters.forEach(reset => { if (reset()) changed = true; });
+    document.querySelectorAll('.sd-route-details[open]').forEach(el => { el.open = false; changed = true; });
+    if (changed) window.scrollTo(0, 0);
   }, 5000);
 
   document.querySelectorAll('[data-sg-search]').forEach(input => {
     const section = input.closest('section');
-    if (!section) return;
+    const box = input.closest('.sd-search-box');
+    if (!section || !box) return;
     const entries = [...section.querySelectorAll('[data-sg-entry]')];
-    const index = entries.map(entry => normalize(entry.textContent));
-    const status = document.createElement('p');
-    status.className = 'sd-search-status';
-    status.setAttribute('role', 'status');
-    status.setAttribute('aria-live', 'polite');
-    input.parentElement.insertAdjacentElement('afterend', status);
+    const index = entries.map(entry => {
+      const labels = [...entry.querySelectorAll('[data-sg-index]')].map(el => el.textContent);
+      const room = entry.dataset.sgRoom || '';
+      const value = labels.join(' ') + (room ? ' Raum Zimmer ' + room : '');
+      return [normalize(value), normalize(value, true), normalize(room).replaceAll(' ', ''),
+        normalize(room, true).replaceAll(' ', '')];
+    });
+    const status = box.querySelector('[data-sg-search-status]');
+    const clear = box.querySelector('[data-sg-clear]');
     function filter() {
-      const query = normalize(input.value).trim().split(/\s+/).filter(Boolean);
+      const plain = normalize(input.value).split(' ').filter(Boolean);
+      const alternate = normalize(input.value, true).split(' ');
       let count = 0;
       entries.forEach((entry, i) => {
-        const match = query.every(term => index[i].includes(term));
+        const match = plain.every((term, j) => index[i].some(
+          value => value.includes(term) || value.includes(alternate[j])
+        ));
         entry.hidden = !match;
         if (match) count++;
       });
-      status.textContent = query.length ? (count ? count + ' Treffer' : 'Keine Treffer – bitte Suchbegriff ändern') : '';
+      clear.hidden = !input.value;
+      status.textContent = plain.length
+        ? (count === 0 ? 'Keine Treffer. Versuche es mit einem Namen oder einer Raumnummer.'
+          : count === 1 ? '1 Treffer' : count + ' Treffer')
+        : '';
+    }
+    function clearSearch() {
+      input.value = '';
+      filter();
     }
     input.addEventListener('input', filter);
-    input.addEventListener('keydown', event => { if (event.key === 'Escape') { input.value = ''; filter(); } });
-    filters.push(() => { if (input.value) { input.value = ''; filter(); } });
+    input.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && input.value) { event.preventDefault(); clearSearch(); }
+    });
+    clear.addEventListener('click', () => { input.focus(); clearSearch(); });
+    filters.push(() => {
+      const active = document.activeElement;
+      const used = Boolean(input.value) || active === input || active === clear;
+      if (active === input || active === clear) active.blur();
+      if (input.value) clearSearch();
+      return used;
+    });
   });
   // Compare only the server-rendered projection; exclude continuously ticking fields.
   function projection(doc) {
