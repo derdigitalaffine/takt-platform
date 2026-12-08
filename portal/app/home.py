@@ -299,12 +299,13 @@ def tiles(db, user: User, modules: set, ctx=None, cache: dict | None = None) -> 
 
 # --- Heute & Handlungsbedarf --------------------------------------------------------------------
 
-def overview(db, user: User, modules: set) -> tuple[dict, dict]:
+def overview(db, user: User, modules: set, *, work=None) -> tuple[dict, dict]:
     """Oberer Bereich der Übersicht: was heute ansteht (Termine, Buchungen, Übergaben) und was erledigt werden muss
     (überfällige Aufgaben, neue Anträge, Anfragen, Abstimmungen …). Gibt (Daten, Zwischenspeicher für tiles()) zurück."""
     cache: dict = {}
     from . import task_overview
-    work = task_overview.collect(db, user, modules)
+    if work is None:
+        work = task_overview.collect(db, user, modules)
     actions: list[dict] = []
     agenda: list[dict] = []
 

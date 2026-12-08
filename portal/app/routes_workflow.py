@@ -14,7 +14,8 @@ from .db import (
     LOCAL_TZ, ApplicationDocument, ApplicationRequest, ApplicationTask, FormResponse, Group, Process,
     RequestTemplate, User, utcnow, to_local,
 )
-from .main import app, check_csrf, current_user, enabled_modules, flash, get_db, session_user, rate_limit, redirect, render, require
+from .main import (app, check_csrf, current_user, enabled_modules, flash, get_db, preload_task_badge,
+                   session_user, rate_limit, redirect, render, require)
 from .routes_forms import SAFE_MIME
 
 process_user = require("processes")
@@ -64,6 +65,7 @@ def tasks_page(request: Request, user: User = Depends(current_user), db: Session
     if chosen.get('perspective') == 'managed' and not native.manager(user):
         chosen['perspective'] = 'all'
     view = task_overview.collect(db, user, mods, now=utcnow())
+    preload_task_badge(request, user, mods, view['count'])
     view = task_overview.filtered(view, chosen.get('scope') or 'all', chosen.get('source') or 'all',
                                   perspective=chosen.get('perspective') or 'all', priority=chosen.get('priority') or 'all',
                                   status=chosen.get('status') or 'all', tag=chosen.get('tag', ''), query=chosen.get('q', ''),
