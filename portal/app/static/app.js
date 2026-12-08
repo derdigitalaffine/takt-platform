@@ -68,7 +68,7 @@
     zeroRecords: 'Keine passenden Einträge gefunden', emptyTable: 'Noch keine Einträge',
     paginate: { first: '«', previous: '‹', next: '›', last: '»' }
   };
-  $('table.js-table').forEach(function (table) {
+  if (typeof window.DataTable === 'function') $('table.js-table').forEach(function (table) {
     var heads = $('thead th', table);
     var plain = [];
     heads.forEach(function (th, i) { if (th.classList.contains('no-sort')) { plain.push(i); } });

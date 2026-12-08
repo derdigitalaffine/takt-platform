@@ -17,7 +17,8 @@ with tempfile.TemporaryDirectory(prefix='takt-navigation-') as root:
                 time.sleep(.25)
             else:raise AssertionError((OUTPUT/'server.log').read_text())
             with sync_playwright() as pw:
-                browser=pw.chromium.launch()
+                executable=os.getenv('PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH')
+                browser=pw.chromium.launch(**({'executable_path': executable} if executable else {}))
                 ctx=browser.new_context(viewport={'width':1440,'height':1000})
                 p=ctx.new_page();errors=[];p.on('pageerror',lambda e:errors.append(str(e)))
                 p.goto(BASE+'/login');p.get_by_label('E-Mail',exact=True).fill('planner@example.org');p.get_by_label('Passwort',exact=True).fill('browser-test-password');p.get_by_role('button',name='Anmelden',exact=True).click()
@@ -56,6 +57,19 @@ with tempfile.TemporaryDirectory(prefix='takt-navigation-') as root:
                 expect(p.get_by_label('Seminarbereiche').locator('[aria-current="page"]')).to_have_text('Teilnehmer & Durchführung')
                 p.goto(BASE+'/seminare/1/organisation')
                 expect(p.get_by_label('Seminarbereiche').locator('[aria-current="page"]')).to_have_text('Organisation & Vorlagen')
+                # Normal pages should never request table or color-picker dependencies.
+                for route in ['/', '/tasks', '/resources?ansicht=karten']:
+                    p.goto(BASE+route)
+                    assert not p.evaluate(r"performance.getEntriesByType('resource').some(e => /vendor\/(datatables|coloris)\//.test(e.name))"), route
+                p.goto(BASE+'/resources?ansicht=tabelle')
+                table=p.locator('.dt-container')
+                expect(table.get_by_role('row',name=__import__('re').compile('Navigationsraum'))).to_be_visible()
+                table.get_by_placeholder('Suchen …').fill('nicht vorhanden')
+                expect(table.get_by_text('Keine passenden Einträge gefunden')).to_be_visible()
+                p.goto(BASE+'/admin/design')
+                expect(p.locator('#pc').locator('..')).to_have_class(__import__('re').compile(r'\bclr-field\b'))
+                p.locator('#pc').click()
+                expect(p.locator('#clr-picker')).to_be_visible()
                 assert not errors,errors
                 ctx.close();browser.close()
         finally:
