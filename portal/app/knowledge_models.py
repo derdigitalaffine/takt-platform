@@ -165,3 +165,24 @@ class KnowledgeAudit(Base):
     action: Mapped[str] = mapped_column(String(50))
     detail: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[object] = mapped_column(DateTime, default=utcnow)
+
+
+class KnowledgeInterview(Base):
+    """Private working notes until an editor explicitly creates a process draft."""
+
+    __tablename__ = "knowledge_interviews"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    space_id: Mapped[int] = mapped_column(
+        ForeignKey("knowledge_spaces.id", ondelete="CASCADE"), index=True
+    )
+    owner_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    article_id: Mapped[int | None] = mapped_column(
+        ForeignKey("knowledge_articles.id", ondelete="SET NULL"), nullable=True
+    )
+    title: Mapped[str] = mapped_column(String(200))
+    state_json: Mapped[str] = mapped_column(Text)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    finished: Mapped[bool] = mapped_column(Boolean, default=False)
+    updated_at: Mapped[object] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)

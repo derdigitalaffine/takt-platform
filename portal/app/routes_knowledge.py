@@ -76,6 +76,7 @@ def knowledge_home(request: Request, q: str = "",
     return render(request, "knowledge_home.html", user,
                   spaces=spaces, articles=articles, q=q, orgs=orgs,
                   can_create=bool(orgs or user.is_admin),
+                  can_interview=any(km.allowed(db, user, space, 'edit') for space in spaces),
                   kinds=km.KINDS, statuses=km.STATUSES)
 
 
@@ -123,15 +124,21 @@ def knowledge_create_article(request: Request, space_id: int,
     if kind not in km.KINDS:
         raise HTTPException(422, "Unbekannte Wissensart.")
     title, body_md = _require_text(title, body_md)
+    item = create_draft(db, user, space_id, title, kind, body_md)
+    db.commit()
+    return redirect(f"/wissen/artikel/{item.id}")
+
+
+def create_draft(db, user, space_id, title, kind, body_md, *, audit_action="article_create"):
+    """Caller checks edit rights; always use the same article and revision model."""
     item = KnowledgeArticle(space_id=space_id, title=title, kind=kind,
                             body_md=body_md, owner_id=user.id, status="draft",
                             scope="inherit", version=1)
     db.add(item)
     db.flush()
     km.record_revision(db, item, user.id)
-    km.audit(db, user, space_id, item.id, "article_create")
-    db.commit()
-    return redirect(f"/wissen/artikel/{item.id}")
+    km.audit(db, user, space_id, item.id, audit_action)
+    return item
 
 
 @app.get("/wissen/artikel/{article_id:int}")
