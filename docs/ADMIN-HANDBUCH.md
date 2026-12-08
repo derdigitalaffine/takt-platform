@@ -2,13 +2,15 @@
 
 Dieses Handbuch richtet sich an IT-Administration, Digitalisierungsverantwortliche und delegierte Fachadministrationen, die TAKT als modulare kommunale Verwaltungsplattform betreiben. Im Mittelpunkt stehen Organisation, Benutzerrechte, Fachmodule, digitale Vorgänge, Dokumente, Bürgerservice und integrationsfähige Dienste. Videokonferenzen, Aufzeichnung und SpeechMind sind ein eigener Anwendungsbereich.
 
+Die Bildschirmabbildungen zeigen eine separate TAKT-Demo mit erfundenen Konten und Einstellungen. Rechte, installierte Dienste und Modulschalter können bei Ihnen anders aussehen.
+
 Die [README](../README.md) beschreibt Erstinstallation und Architektur; das [Benutzerhandbuch](BENUTZERHANDBUCH.md) führt durch die Fachmodule. Serverbefehle werden im Projektordner mit `docker-compose.yml` ausgeführt.
 
 ## Einführung in einer Verwaltung
 
 1. **Betrieb vorbereiten:** Domains, HTTPS, SMTP, Datensicherung, Geheimnisse und benötigte externe Dienste prüfen.
 2. **Organisation abbilden:** Körperschaften, Einrichtungen, Organisationseinheiten, Gruppen, Leitungen und Zuständigkeiten erfassen.
-3. **Module und Rechte festlegen:** Fachmodule bedarfsgerecht aktivieren, Berechtigungen nach Aufgaben vergeben, Zwei-Faktor-Anmeldung für administrative Konten erzwingen.
+3. **Module und Rechte festlegen:** Unter **Administration → Modulverwaltung** Fachmodule bedarfsgerecht aktivieren. Dann unter **Benutzer & Gruppen** Rechte nach Aufgaben vergeben und den Anmeldeschutz für administrative Konten festlegen.
 4. **Fachverfahren konfigurieren:** Formulare, Prozesse, Aktenplan, Kalender, Ressourcen, öffentliche Ansichten und Freigabewege gemeinsam mit den Fachbereichen prüfen.
 5. **Testen und freigeben:** Mit getrennten Testrollen interne und öffentliche Arbeitsabläufe, Mailversand, Datenschutz, Lösch- und Aufbewahrungsvorgaben sowie Wiederherstellung erproben.
 6. **Optionale Integrationen:** KI-Anbieter und RAG, OCR, Websuche, GIS, Zahlungsdienste, OIDC und Videokonferenzen nur entsprechend dem konkreten Bedarf einrichten. Die Standardinstallation startet Portal, Caddy und den internen Vektorcache Qdrant; Konferenzen (`conference`) und Aufzeichnung (`recording`) werden separat installiert. Fachliche Modulschalter steuern nicht automatisch die Container.
@@ -37,7 +39,7 @@ Ohne `--apply` ändert Setup nur die .env. Die Compose-Profile anderer Dienste b
 2c. [Kalender & Urlaubsplanung konfigurieren](#kalender--urlaubsplanung-konfigurieren)
 2b. [Freiwillige Benutzerprofile](#freiwillige-benutzerprofile)
 3. [Anmeldung und Zwei-Faktor](#anmeldung-und-zwei-faktor)
-4. [Module ein- und ausschalten](#module-ein--und-ausschalten)
+4. [Module ein- und ausschalten](#module-ein--und-ausschalten), [KI-Prozessinterviews einrichten](#ki-prozessinterviews-einrichten)
 5. [Aufnahmen und Transkription](#aufnahmen-und-transkription) (mit Chatprotokoll und Umfragen)
 6. [Besprechungen planen](#besprechungen-planen)
 7. [Kurzlinks und QR-Codes](#kurzlinks-und-qr-codes)
@@ -69,25 +71,27 @@ Ohne `--apply` ändert Setup nur die .env. Die Compose-Profile anderer Dienste b
 
 ## Die Oberfläche im Überblick
 
-Das Menü links ist nach Bereichen gegliedert. Jede Person sieht nur, wofür sie freigeschaltet ist; Admins sehen alles. Nach der Anmeldung landen alle – auch Admins – auf der **Übersicht** (Startseite mit Kacheln, siehe [Benutzerhandbuch](BENUTZERHANDBUCH.md#2-die-oberfläche)); Meetings stehen jetzt unter `/meetings`.
+Links öffnet **Mein Überblick** die persönliche Startseite. **Administration** führt mit passenden Rechten zu den Verwaltungsbereichen. Dieser Einstieg ist vom Modulkatalog und von den Fachmodulen getrennt; delegierte Administrationsrollen sehen dort nur die für sie freigegebenen Bereiche. Ein globales Administratorkonto ersetzt keine fachlich geschützte Rolle.
+
+![Administrationsübersicht mit gruppierten Einstiegen zu Konten, Organisation und Systemeinstellungen](handbuch/bilder/admin-einstieg/administration.webp)
 
 | Bereich | Menüpunkt | Wozu |
 |---|---|---|
 | – | **Übersicht** | Startseite: Aufgaben und Fristen, Antragseingang, Termine, Umfragen, Buchungen, Zum Ausfüllen, neue Antworten, Ablage, Schnellzugriff – je Person sortier- und ausblendbar |
 | Mein Arbeitsplatz | **Meine Aufgaben** | Gemeinsame Aufgabenübersicht; eigene Aufgaben über Schnellfeld oder **Mit Formular anlegen** erfassen, sofern das Modul und das Erstellrecht freigeschaltet sind. [Einrichtung und Rechte](AUFGABEN.md) |
-| Videokonferenzen | **Meetings** | Eigene Räume anlegen und betreten, anstehende Besprechungen |
+| Termine & Veranstaltungen | **Meetings** | Eigene Räume anlegen und betreten, anstehende Besprechungen |
 | | **Besprechung planen** | Termin anlegen und Teilnehmende per Kalendereinladung einladen |
-| Termine & Veranstaltungen | **Kalender & Urlaub** / **Urlaubsplanung** | Gemeinsame Kalender, Personenzeitachse und Urlaubsverfahren (Modul standardmäßig aus) |
+| Termine & Veranstaltungen | **Kalender** / **Urlaub** | Gemeinsame Kalender, Personenzeitachse und Urlaubsverfahren (Modul standardmäßig aus) |
 | Administration | **Organisation** | Hierarchie, Körperschaften, Zuordnungen, Bereichsrollen und Stammdaten |
-| Kurzlinks | **Kurzlinks** | Kurze Adressen mit Statistik, QR-Generator; für Admins die Einstellungen (Kurz-Domain) |
-| Formulare | **Formulare** | Eigene und geteilte Formulare bauen, verteilen, auswerten |
+| Zusammenarbeit | **Kurzlinks & QR-Codes** | Kurze Adressen mit Statistik, QR-Generator; für Admins die Einstellungen (Kurz-Domain) |
+| Formulare & Vorgänge | **Formulare** | Eigene und geteilte Formulare bauen, verteilen, auswerten |
 | | **Zum Ausfüllen** | Formulare, zu denen man eingeladen ist |
 | | **Datenblöcke** | Zentrale Bibliothek wiederkehrender Feldgruppen (Recht „Formularbausteine“ zum Ändern) |
-| Ablage | **Recherche** / **Aktenplan** | Ablage (DMS) durchsuchen, Vorgänge ablegen; Aktenplan, Rechte und Löschfristen (Recht „Aktenplan verwalten“) |
-| Verwaltung | **Aufnahmen** | Alle Aufnahmen: MP3, Chat, Umfragen, Übergabe an SpeechMind |
+| Wissen & Dokumente | **Dokumentenablage** | Ablage (DMS) durchsuchen, Vorgänge ablegen; Aktenplan, Rechte und Löschfristen (Recht „Aktenplan verwalten“) |
+| Administration | **Aufnahmen** | Alle Aufnahmen: MP3, Chat, Umfragen, Übergabe an SpeechMind |
 | | **Benutzer & Gruppen** | Konten, Rechte, Gruppen, Anmelde-Einstellungen (Zwei-Faktor), Konferenzen ohne Anmeldung. *Auch für Personen mit dem Recht „Benutzerverwaltung“* |
 | | **Kartenlayer** | Kartenlayer, Startausschnitt, Adresssuche (Nominatim). *Auch für Personen mit dem Recht „Kartenlayer & Geocoding“* |
-| | **Module** | Kurzlinks, Formulare, Online-Anträge, Ablage, Karten usw. komplett ein- oder ausschalten |
+| | **Modulverwaltung** (Seite „Module“) | Kurzlinks, Formulare, Online-Anträge, Ablage, Karten usw. komplett ein- oder ausschalten |
 | | **Benachrichtigungen** | E-Mail-Versand (SMTP/IMAP), Zu-/Absagen, Postfach-Diagnose, Versandprotokoll |
 | | **E-Mail-Vorlagen** | Texte aller Mails anpassen |
 | | **SpeechMind** | API-Key, Projekt, Sprache, Protokollart |
@@ -102,7 +106,9 @@ Auf dem Handy öffnet das Symbol mit den drei Strichen oben links das Menü. Die
 
 ## Benutzer, Rechte und Gruppen
 
-Menü **Benutzer & Gruppen**. Erreichbar für Admins und für Personen mit dem Recht **Benutzerverwaltung**.
+Öffnen Sie **Administration → Benutzer & Gruppen**. Die Ansicht ist für Admins und für Personen mit dem Recht **Benutzerverwaltung** erreichbar. Suchen Sie zuerst das Konto und öffnen Sie seinen Eintrag. Neue Einladungen und die Organisation erreichen Sie über die Aktionen im Seitenkopf. Eine delegierte Benutzerverwaltung kann keine Administrationsrechte vergeben.
+
+![Benutzer und Gruppen mit Suche, Kontoliste und Einstiegen zur Organisation und zu Einladungen](handbuch/bilder/admin-einstieg/benutzer-gruppen.webp)
 
 ### Rechte
 
@@ -222,6 +228,10 @@ Die Bestandsmigration ergänzt `users.profile_data_enc`. Datenbank und `PORTAL_S
 
 ## Körperschaften und Einrichtungen
 
+Öffnen Sie **Administration → Organisation**. Wählen Sie links die Einheit aus, bevor Sie Zuordnungen oder Bereichsrollen ändern. Prüfen Sie nach dem Speichern die wirksamen Rechte zusätzlich mit einem passenden Testkonto.
+
+![Organisationsverwaltung mit Baum und ausgewähltem Bereich](handbuch/bilder/admin-einstieg/organisation.webp)
+
 Die bisherige Verwaltungsseite für Körperschaften und Einrichtungen ist jetzt in **Administration → Organisation** integriert. Die gemeinsame Organisationsverwaltung aus [PR #182](https://github.com/derdigitalaffine/takt-platform/pull/182) und [PR #184](https://github.com/derdigitalaffine/takt-platform/pull/184) verwaltet einen frei gliederbaren Baum (Körperschaften, Verwaltungen, Einrichtungen, Abteilungen, Teams usw.), Anschriften, Kontakt, Wappen und Bereichsrollen. Frühere Verwaltungsadressen führen zur gemeinsamen Oberfläche; vorhandene IDs und Fachbezüge in Ressourcen, Krankmelder, Rechtstexten und Anträgen bleiben erhalten.
 
 - **Zuordnungen:** Personen haben eine Haupt- und gegebenenfalls zusätzliche Organisationszuordnungen. Die Hauptzuordnung zählt standardmäßig für die Besetzung, Zusatzzuordnungen nur nach ausdrücklicher Festlegung. Ein Austausch der Hauptzuordnung benötigt die entsprechenden Rechte.
@@ -262,9 +272,11 @@ Weitere Schutzmechanismen, die immer aktiv sind:
 
 ## Module ein- und ausschalten
 
-**Gemeinsamer Einstieg für Befragungen:** Unter **Kommunikation → Umfragen & Abstimmungen** erscheinen Live-Umfragen, Abstimmungen und Terminumfragen in einer Übersicht. Die Rechte **Abstimmungen** (einschließlich Live) und **Terminumfragen** sowie die bisherigen Freigabestufen gelten weiter. Administration sieht fremde Einträge erst mit **Anzeigen → Alle im Portal**. Formulare und Online-Anträge bleiben eigenständig. **Neu erstellen** bietet sichtbare Auswahlkarten; Live öffnet unmittelbar die Fragenvorbereitung ohne vorgeschaltete Titelabfrage. [Bedienung und Erhalt der Funktionen](UMFRAGEN.md).
+**Gemeinsamer Einstieg für Befragungen:** Unter **Zusammenarbeit → Umfragen & Abstimmungen** erscheinen Live-Umfragen, Abstimmungen und Terminumfragen in einer Übersicht. Die Rechte **Abstimmungen** (einschließlich Live) und **Terminumfragen** sowie die bisherigen Freigabestufen gelten weiter. Administration sieht fremde Einträge erst mit **Anzeigen → Alle im Portal**. Formulare und Online-Anträge bleiben eigenständig. **Neu erstellen** bietet sichtbare Auswahlkarten; Live öffnet unmittelbar die Fragenvorbereitung ohne vorgeschaltete Titelabfrage. [Bedienung und Erhalt der Funktionen](UMFRAGEN.md).
 
-Menü **Module** (nur Admins). **Kurzlinks & QR-Codes**, **Formulare**, **Online-Anträge** (nur zusammen mit Formularen), **Ablage (DMS)**, **Umfragen & Abstimmungen**, **Kalender & Urlaub**, **Terminbuchung**, **Ressourcenbuchung**, **Kartenbrowser** und **Rechtstexte** lassen sich komplett abschalten. Videokonferenzen sind die Kernfunktion und immer aktiv.
+Öffnen Sie **Administration → Modulverwaltung** (nur Admins). Die Kacheln beschreiben den Funktionsumfang und zeigen den Schalter je Fachmodul. Stellen Sie den Schalter um und wählen Sie am Seitenende **Speichern**. **Online-Anträge** setzen **Formulare** voraus. Videokonferenzen sind ein optionaler Serverdienst, kein zwingender Bestandteil des Portalbetriebs; die Kachel zeigt dessen Installationsstatus.
+
+![Modulverwaltung mit Aktivierungsschaltern für Fachmodule und Installationsstatus für Videokonferenzen](handbuch/bilder/admin-einstieg/modulschalter.webp)
 
 Ein abgeschaltetes Modul
 
@@ -273,6 +285,17 @@ Ein abgeschaltetes Modul
 - behält alle Daten. Nach dem Wiedereinschalten ist alles wieder da.
 
 Die Umschaltung wirkt nach wenigen Sekunden, ohne Neustart.
+
+### KI-Prozessinterviews einrichten
+
+1. Aktivieren Sie die Module **Wissensmanagement** und **TAKT Agent** und prüfen Sie die erforderlichen KI- und Wissensraumrechte des Testkontos.
+2. Öffnen Sie **Administration → KI & Sprachmodelle**. Richten Sie einen aktiven Provider mit geeignetem Modell ein.
+3. Unter **Agenten und Modellzuweisungen** öffnen Sie **Wissen · Prozessinterviews**, wählen Provider und Modell ausdrücklich aus und speichern das Profil. Das allgemeine Chatmodell alleine aktiviert das KI-Interview nicht.
+4. Öffnen Sie im berechtigten Wissensraum ein neues Interview und prüfen Sie, ob **KI-Interview starten** angeboten wird. Der Interviewentwurf bleibt vor Veröffentlichung fachlich zu prüfen. Läuft Qdrant im Standard-Stack, ersetzt das weder Provider noch Profil oder Rechte.
+
+![Aufgabenprofil für Prozessinterviews mit Auswahlfeldern für Provider und Modell](handbuch/bilder/admin-einstieg/ki-aufgabenprofile.webp)
+
+*Beispielkonfiguration mit Demo-Provider. Die angezeigten Modellmerkmale stammen aus dem Modellkatalog des jeweiligen Providers und sind keine allgemeine Freigabe.*
 
 ## Kalender & Urlaubsplanung konfigurieren
 
@@ -292,7 +315,7 @@ Der bislang gemeinsame Menüpunkt wird in **Kalender** und **Urlaub** getrennt. 
 
 Das mit [PR #184](https://github.com/derdigitalaffine/takt-platform/pull/184) integrierte Modul **Kalender & Urlaub** ist bei bestehenden wie neuen Installationen zunächst **deaktiviert**. Die Datenbankinitialisierung ergänzt die benötigten Tabellen, ohne bestehende Fachobjekt-IDs und Kalenderlinks zu ersetzen.
 
-1. Unter **Administration → Module** das Modul **Kalender & Urlaub** aktivieren. Danach stehen unter **Termine & Veranstaltungen** die Einträge **Kalender & Urlaub** (`/kalender`) und **Urlaubsplanung** (`/urlaub`) zur Verfügung.
+1. Unter **Administration → Modulverwaltung** das Modul **Kalender & Urlaub** aktivieren. Danach stehen unter **Termine & Veranstaltungen** die Einträge **Kalender & Urlaub** (`/kalender`) und **Urlaubsplanung** (`/urlaub`) zur Verfügung.
 2. Unter **Administration → Organisation** die Einheiten, Haupt-/Zusatzzuordnungen und Bereichsrollen prüfen. Planen, Genehmigen, Organisations- und Urlaubsregeln verwalten sowie fremde Abwesenheiten bearbeiten sind **verschiedene Rechte**. Organisationszuordnung allein erzeugt keine globale Administratorberechtigung.
 3. In der **Urlaubsplanung** die betreffende Organisationseinheit wählen und die **Urlaubsregeln dieses Bereichs** mit einem entsprechend berechtigten Konto öffnen: *gemeinsam planen*, *intern genehmigen* (auch mehrstufig) oder *externes System* mit eigener Selbstauskunft. Bei externen Konten (beispielsweise externe ZE-Software) **keine automatische Schnittstelle oder verifizierte Freigabe** annehmen; ein internes Resturlaubskonto nur aktivieren, wenn es tatsächlich hier geführt werden soll.
 4. **Besetzung und Feiertage** je Einheit konfigurieren: einfache Personenzahl oder Arbeitskapazität, Arbeitsmodelle und Ausnahmen, Warnungen/Sperren, optionaler Urlaubspflichtzeitraum und Notbesetzung. Der arbeitsfreie **gesetzliche Feiertagskalender** ist von den Feiertags- und Preisregeln der Ressourcenbuchung getrennt. Verbindlichmachen prüft Besetzung und gegebenenfalls Urlaubskonto atomar; eine offene Planung ist keine Reservierung.
@@ -921,6 +944,10 @@ Menü **Verwaltung › Öffentliches Menü** (nur Admins). Wer nicht angemeldet 
 
 ## Design & Branding
 
+Öffnen Sie **Administration → Design & Branding**. Prüfen Sie nach Änderungen am Logo oder Farbschema auch die Anmeldeseite, die Kopfzeile und den Dunkelmodus. Das persönliche Farbschema der Nutzerinnen und Nutzer ist davon zu unterscheiden.
+
+![Designverwaltung mit Portalname, Logo und Schalter für eigenes Design](handbuch/bilder/admin-einstieg/design-branding.webp)
+
 Menü **Design & Branding**. Links stellen Sie ein, rechts sehen Sie sofort eine **Vorschau**. Erst **Design speichern** übernimmt die Änderungen.
 
 **E-Mails** – gilt immer: Mails gehen als HTML im Erscheinungsbild der Organisation raus (Kopfzeile in der Hauptfarbe mit Logo und Name, Fußzeile mit Fußzeilentext, Impressum und Datenschutz); die reine Textfassung bleibt unverändert. Das Logo wird eingebettet (PNG/JPG; bei einem SVG-Logo das daraus erzeugte Symbol), Farbe und Logo nur mit „Eigenes Design“. Abschaltbar; „Vorschau“ zeigt eine Beispielmail.
@@ -1218,7 +1245,7 @@ Unter **Administration → Nextcloud / OIDC-Anmeldung** einen externen Anbieter 
 
 ## Seminare und Lehrgänge
 
-Das Modul unter **Administration → Module** einschalten und die Rechte **Seminare** beziehungsweise **Seminare verwalten** gezielt vergeben. SMTP, Portaladresse und Worker werden gemeinsam mit den anderen Modulen verwendet. Die kompakte Planung und der optionale Assistent erfassen Termine und Dozenten bereits beim Anlegen. Reihen können wechselnde Orte, hybride Teilnahme und einen festen Teilnehmerkreis verwenden. Dozentenrechte, terminspezifische Unterlagen, Abonnements, Benachrichtigungen und Bescheinigungen sind gezielt einstellbar. Externe Dozenten ohne Portalzugang erhalten keine Verwaltungsrechte. [Einrichtung, Rechte, Grenzen und Betrieb](SEMINARE-UND-LEHRGAENGE.md).
+Das Modul unter **Administration → Modulverwaltung** einschalten und die Rechte **Seminare** beziehungsweise **Seminare verwalten** gezielt vergeben. SMTP, Portaladresse und Worker werden gemeinsam mit den anderen Modulen verwendet. Die kompakte Planung und der optionale Assistent erfassen Termine und Dozenten bereits beim Anlegen. Reihen können wechselnde Orte, hybride Teilnahme und einen festen Teilnehmerkreis verwenden. Dozentenrechte, terminspezifische Unterlagen, Abonnements, Benachrichtigungen und Bescheinigungen sind gezielt einstellbar. Externe Dozenten ohne Portalzugang erhalten keine Verwaltungsrechte. [Einrichtung, Rechte, Grenzen und Betrieb](SEMINARE-UND-LEHRGAENGE.md).
 
 ## Gemeinsame Datums- und Eingabeprüfung
 

@@ -1,6 +1,6 @@
 # Aufgaben & Zusammenarbeit
 
-**TAKT-Benutzeranleitung · aktualisiert: November 2026**
+**TAKT-Benutzeranleitung · aktualisiert: Dezember 2026**
 
 [← Alle Anleitungen](../../BENUTZERHANDBUCH.md) · [Grundlagen & Anmeldung](../grundlagen.md) · [Admin-Handbuch](../../ADMIN-HANDBUCH.md)
 
@@ -12,13 +12,21 @@
 
 ## Schnellstart: So gehst du vor
 
-1. Öffne **Meine Aufgaben** und verwende Filter für bearbeitbar, zugewiesen und erledigt.
-2. Lege bei Berechtigung neue Aufgaben über den Schnelltext oder **Mit Formular anlegen** an.
+1. Öffne **Meine Aufgaben**. Die Ansicht zeigt zuerst, was du bearbeiten kannst. Oben wechselst du etwa zu **Überfällig**, **Heute fällig** oder **Demnächst**. Unter **Weitere Ansichten und Filter** kannst du zusätzlich nach Perspektive, Priorität oder Herkunft filtern.
+2. Öffne **Schnell erfassen** für einen kurzen Aufgabentext oder **Mit Formular anlegen** für die vollständige Eingabe.
 3. Kontrolliere Zuständigkeit, Fälligkeit und Checkliste, bevor du speicherst.
-4. Öffne **Aufgabenboards**, um gemeinsame Aufgaben in Spalten zu organisieren.
+4. Wechsle zwischen **Liste**, **Kalender** und **Zeitachse**. Für ein gemeinsames Kanbanboard wähle **Aufgabenboards öffnen**.
 5. Fachaufgaben aus Anträgen, Umläufen oder Ressourcen bearbeiten sich weiterhin im jeweiligen Fachmodul.
 
 **Wichtig:** Eine fachliche Aufgabe ist kein Freibrief, fremde Antragsteller- oder Personaldaten zu sehen.
+
+![Meine Aufgaben mit Ansichten und Filtern, dem Einstieg zur Erfassung und einer überfälligen Beispielaufgabe](../bilder/arbeitsablaeufe/aufgaben-ueberblick.webp)
+
+*Arbeitsvorrat, Suche und Ansichten unter „Meine Aufgaben“ (Beispieldaten).*
+
+## Fortschritt und Freigaben
+
+In der Liste siehst du bei Aufgaben mit Checkliste, wie viele Punkte erledigt sind. Blockiert ein Vorgänger die Aufgabe, kannst du aus der Aufgabenansicht zu ihm wechseln, wenn du Zugriff darauf hast. Liegen Entscheidungen bei dir, führt **Freigaben prüfen** zu deiner persönlichen Freigabeliste.
 
 ## Häufige Fragen
 

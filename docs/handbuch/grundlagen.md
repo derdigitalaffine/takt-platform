@@ -2,6 +2,8 @@
 
 **Allgemeine Benutzeranleitung · Stand Dezember 2026**
 
+Die Abbildungen zeigen eine TAKT-Demo mit erfundenen Daten. Welche Menüpunkte und Anmeldearten du siehst, hängt von eurer Einrichtung und deinen Rechten ab.
+
 [← Zur Handbuchübersicht](../BENUTZERHANDBUCH.md) · [Module entdecken](../BENUTZERHANDBUCH.md#modulanleitungen)
 
 > TAKT ist die gemeinsame modulare Arbeits- und Verwaltungsplattform. Ob du Anträge bearbeitest, Aufgaben organisierst, Rechtstexte pflegst oder Besprechungen planst: Anmeldung, Navigation und Berechtigungen funktionieren über denselben Arbeitsplatz.
@@ -11,9 +13,9 @@
 ## In fünf Schritten starten
 
 1. **Anmelden:** Öffne die Portaladresse, melde dich mit deinem Konto an und folge bei Bedarf der Zwei-Faktor-Prüfung.
-2. **Arbeit finden:** Die **Übersicht** zeigt persönliche Aufgaben und Termine. Über **Module entdecken** oder die Menüsuche findest du verfügbare Anwendungen.
+2. **Arbeit finden:** **Mein Überblick** im Hauptmenü öffnet **Meine Übersicht** mit Aufgaben und Terminen. Über **Module entdecken** oder die Menüsuche findest du freigeschaltete Anwendungen.
 3. **Modul öffnen:** Du siehst nur Module und Funktionen, die für dein Konto freigeschaltet sind. Die Rechte zu einem einzelnen Vorgang können zusätzlich eingeschränkt sein.
-4. **Profil prüfen:** Über deinen Namen rechts oben erreichst du **Profil**, **Menü anpassen**, **Sicherheit**, Darstellung und **Abmelden**.
+4. **Profil prüfen:** Über deinen Namen rechts oben erreichst du **Profil**, **Menü anpassen**, **Sicherheit** und **Abmelden**. Das Farbschema stellst du über die eigene Schaltfläche daneben ein.
 5. **Hilfe nutzen:** Bei einer Fehlermeldung zuerst die Eingaben und Freigaben kontrollieren, anschließend die zuständige Administration kontaktieren.
 
 ## So findest du die passende Anleitung
@@ -51,6 +53,14 @@ Die genaue Wirkung eines Status steht immer in der jeweiligen Modulanleitung. Ei
 - Bei Kalender- und Datumseingaben die angebotenen Datumsformate beachten; Pflichtfelder werden geprüft.
 - **Speichern** und **Veröffentlichen** sind unterschiedliche Schritte: Eine Vorschau oder ein Entwurf macht Daten noch nicht öffentlich.
 
+**Am Rechner:** In die **Menüsuche** tippen und einen Treffer anklicken. Mit Pfeil nach unten und Enter lässt sich der erste Treffer auch ohne Maus öffnen. Esc schließt die Suche.
+
+![Menüsuche mit Ergebnissen für Kalender und zugehörigen Bereichen](bilder/admin-einstieg/menuesuche.webp)
+
+**Am Smartphone:** Oben links **Menü öffnen** antippen. Die Menüsuche und **Meine Aufgaben** findest du direkt im geöffneten Menü; das X schließt es.
+
+![Geöffnetes Hauptmenü in der mobilen Ansicht, mit Suchfeld und Menügruppen](bilder/admin-einstieg/menue-mobil.webp)
+
 ### Personen in TAKT auswählen
 
 Der gemeinsame **Personenpicker** wird in geeigneten Formularen verwendet. Er verbindet Namenssuche, eine aufklappbare **Organisationshierarchie innerhalb desselben Auswahlmenüs** und eine Einfach- oder Mehrfachauswahl.
@@ -80,21 +90,23 @@ Die bisherigen Abschnitte zur Anmeldung, Oberfläche, zum Profil, Datenschutz un
 
 ### Das erste Mal
 
-1. Sie bekommen eine **E-Mail mit Einladung**. Klicken Sie auf den Link darin.
-2. Denken Sie sich ein Passwort aus (mindestens 10 Zeichen) und geben Sie es zweimal ein.
-3. Fertig. Ihr Benutzername ist Ihre E-Mail-Adresse.
+1. Öffne den Link in deiner **Einladungs-E-Mail**.
+2. Lege ein Passwort fest (mindestens 10 Zeichen) und bestätige es.
+3. Melde dich anschließend mit deiner E-Mail-Adresse an.
 
-Der Einladungslink gilt 72 Stunden und nur einmal. Ist er abgelaufen, bitten Sie die Verwaltung um eine neue Einladung.
+Der Link gilt nur einmal und läuft nach der in der Einladung genannten Frist ab. Ist er abgelaufen, bitte die Verwaltung um eine neue Einladung.
 
 ### Danach
 
-Portal-Adresse öffnen, E-Mail und Passwort eingeben, **Anmelden**. Ist für Ihr Konto die **Zwei-Faktor-Anmeldung** aktiv, fragt das Portal danach einen sechsstelligen Code ab:
+Öffne die Portaladresse. Wenn du bereits einen Passkey eingerichtet hast, nutze **Mit Passkey anmelden**. Für die Passwortanmeldung trägst du E-Mail und Passwort ein und wählst **Anmelden**. Je nach Schutz deines Kontos folgt anschließend ein zweiter Faktor:
 
-- **App:** den aktuellen Code aus Ihrer Authenticator-App eintippen.
-- **E-Mail:** Das Portal schickt Ihnen einen Code (10 Minuten gültig). Kommt er nicht: Spam-Ordner prüfen oder „Neuen Code senden“.
-- **Notfallcode:** Wenn Telefon und Postfach nicht greifbar sind, einen Ihrer Wiederherstellungscodes verwenden (jeder gilt einmal).
+![Anmeldeseite mit Passkey- und Passwortanmeldung](bilder/admin-einstieg/anmeldung.webp)
 
-Wie Sie das einrichten, steht in [Kapitel 13](../BENUTZERHANDBUCH.md#13-profil-und-sicherheit-zwei-faktor).
+- **App:** den aktuellen Code aus deiner Authenticator-App eintippen.
+- **E-Mail:** Das Portal schickt dir einen Code (10 Minuten gültig). Kommt er nicht: Spam-Ordner prüfen oder „Neuen Code senden“.
+- **Notfallcode:** Wenn Telefon und Postfach nicht greifbar sind, einen deiner Wiederherstellungscodes verwenden (jeder gilt einmal).
+
+Mehr dazu steht unter [Profil und Sicherheit](#profil-und-sicherheit-zwei-faktor).
 
 ### Passwort vergessen
 
@@ -104,30 +116,34 @@ Nach mehreren falschen Versuchen sperrt das Portal kurz („Zu viele Versuche“
 
 ---
 
----
-
 ## Die Oberfläche
 
-**Die Übersicht** (Startseite nach der Anmeldung) beginnt mit **Handlungsbedarf – Jetzt bearbeiten**. Hier stehen bis zu fünf aktuell bearbeitbare persönliche Aufgaben aus Prozessen, Umläufen und Ressourcen, nach Dringlichkeit und Frist sortiert. Dieser Bereich bleibt sichtbar und kann nicht ausgeblendet werden. **Alle Aufgaben** öffnet die vollständige Liste. Noch nicht übernommene Gruppenaufgaben und Schritte, die auf andere warten, zählen nicht als aktuell zu bearbeitende persönliche Aufgaben.
+**Meine Übersicht** ist die Startseite nach der Anmeldung. Oben stehen der direkte Einstieg **Meine Aufgaben**, der Modulkatalog und **Anpassen**. Darunter folgen **Auf einen Blick**, **Handlungsbedarf** und **Heute**.
 
-Daneben beziehungsweise darunter stehen Schnellaktionen, **Heute** mit Meetings, Buchungen und Raumübergaben sowie die optionalen Kacheln für weitere Bereiche und **Meine Favoriten**. Sichtbar sind ausschließlich berechtigte Inhalte. Unter **Anpassen** Kacheln am Griff verschieben oder mit Auf-/Ab-Schaltflächen per Tastatur und auf dem Handy ordnen; optionale Kacheln lassen sich ausblenden. Änderungen werden gespeichert, Speicherfehler sichtbar angezeigt und können erneut versucht werden. Ihre Meetings finden Sie auch unter **Meetings** im Menü.
+![TAKT-Arbeitsplatz mit Hauptmenü, Übersicht, Aufgaben und Handlungsbedarf](bilder/admin-einstieg/arbeitsplatz.webp)
 
-- **Links das Menü** (auf dem Handy über die drei Striche oben links): gegliedert nach Videokonferenzen, Kurzlinks, Termine, Formulare, Rechtstexte und – falls Sie die Rechte haben – Verwaltung. Sie sehen nur die Bereiche, für die Sie freigeschaltet sind oder in denen etwas mit Ihnen geteilt wurde.
-- **Oben rechts Ihr Name:** Profil, Sicherheit (Zwei-Faktor), „Über dieses Portal“ und Abmelden.
-- **Halbkreis-Symbol** daneben: hell, dunkel oder automatisch nach Geräteeinstellung (gilt nur für Sie).
+Unter **Handlungsbedarf** siehst du, was jetzt ansteht. Hier stehen bis zu fünf aktuell bearbeitbare persönliche Aufgaben aus Prozessen, Umläufen und Ressourcen, nach Dringlichkeit und Frist sortiert. Dieser Bereich bleibt sichtbar und kann nicht ausgeblendet werden. **Alle Aufgaben** öffnet die vollständige Liste. Noch nicht übernommene Gruppenaufgaben und Schritte, die auf andere warten, zählen nicht als aktuell zu bearbeitende persönliche Aufgaben.
+
+Daneben beziehungsweise darunter stehen Schnellaktionen, **Heute** mit Meetings, Buchungen und Raumübergaben sowie die optionalen Kacheln für weitere Bereiche und **Meine Favoriten**. Sichtbar sind ausschließlich berechtigte Inhalte. Unter **Anpassen** Kacheln am Griff verschieben oder mit Auf-/Ab-Schaltflächen per Tastatur und auf dem Handy ordnen; optionale Kacheln lassen sich ausblenden. Änderungen werden gespeichert, Speicherfehler sichtbar angezeigt und können erneut versucht werden. Deine Meetings findest du auch unter **Meetings** im Menü.
+
+- **Links das Hauptmenü** (mobil über **Menü öffnen**): zuerst die festen Einstiege, dann aufgeklappte oder eingeklappte Fachbereiche. **Module entdecken** zeigt die freigeschalteten Bereiche. Mit passenden Rechten erscheint außerdem **Administration**.
+- **Oben rechts dein Name:** Profil, Sicherheit (Zwei-Faktor), „Über dieses Portal“ und Abmelden.
+- **Halbkreis-Symbol** daneben: hell, dunkel oder automatisch nach Geräteeinstellung (gilt nur für dich).
 - **Grüne und rote Meldungen** oben auf der Seite bestätigen eine Aktion bzw. erklären, was nicht geklappt hat.
 
-**Tabellen:** Ins Feld „Suchen …“ tippen filtert sofort alle Spalten. Ein Klick auf eine Spaltenüberschrift sortiert, ein zweiter dreht die Reihenfolge um. Unten blättern Sie, oben rechts stellen Sie ein, wie viele Zeilen erscheinen. Auf schmalen Bildschirmen öffnet das Plus-Symbol am Zeilenanfang die ausgeblendeten Spalten.
+**Tabellen:** Ins Feld „Suchen …“ tippen filtert sofort alle Spalten. Ein Klick auf eine Spaltenüberschrift sortiert, ein zweiter dreht die Reihenfolge um. Unten kannst du blättern und oben einstellen, wie viele Zeilen erscheinen. Je nach Modul kannst du auf schmalen Bildschirmen weitere Spalten aufklappen oder siehst eine Karte mit beschrifteten Feldern.
 
-**Datum und Uhrzeit:** In Datumsfelder können Sie direkt **TT.MM.JJJJ** eingeben, bei Datum mit Uhrzeit **TT.MM.JJJJ, HH:MM**, bei reiner Uhrzeit **HH:MM**. Der Kalender-/Uhrknopf öffnet die Auswahl; Monat und Jahr lassen sich direkt wechseln. **Heute** wählt den heutigen Tag, **Leeren** steht bei optionalen Feldern bereit. Der Kalender ist auch mit Pfeiltasten, Pos1/Ende und Bild auf/ab bedienbar; Escape schließt ihn. Pflichtangaben, gültige Grenzen und Beginn-/Ende-Zeiträume werden geprüft. Fehler erscheinen beim Verlassen des Feldes oder Absenden, statt während des Tippens. Eine ungültige Eingabe bleibt zur Korrektur sichtbar.
+**Datum und Uhrzeit:** In Datumsfelder kannst du direkt **TT.MM.JJJJ** eingeben, bei Datum mit Uhrzeit **TT.MM.JJJJ, HH:MM**, bei reiner Uhrzeit **HH:MM**. Der Kalender-/Uhrknopf öffnet die Auswahl; Monat und Jahr lassen sich direkt wechseln. **Heute** wählt den heutigen Tag, **Leeren** steht bei optionalen Feldern bereit. Der Kalender ist auch mit Pfeiltasten, Pos1/Ende und Bild auf/ab bedienbar; Escape schließt ihn. Pflichtangaben, gültige Grenzen und Beginn-/Ende-Zeiträume werden geprüft. Fehler erscheinen beim Verlassen des Feldes oder Absenden, statt während des Tippens. Eine ungültige Eingabe bleibt zur Korrektur sichtbar.
 
-**Bestätigungsdialoge:** Alles, was sich nicht rückgängig machen lässt (Löschen, Absagen), fragt vorher nach.
-
----
+**Bestätigungsdialoge:** Bei Aktionen wie Löschen oder Absagen zeigt TAKT je nach Modul einen Dialog. Lies dort nach, was nach der Bestätigung passiert.
 
 ---
 
 ## Profil und Sicherheit (Zwei-Faktor)
+
+Öffne deinen Namen rechts oben und wähle **Sicherheit**. Dort siehst du Passkeys, vorhandene Zwei-Faktor-Methoden und weitere Anmeldeoptionen. Die angezeigten Möglichkeiten richten sich nach den Vorgaben der Administration.
+
+![Sicherheitsseite mit Passkeys und Zwei-Faktor-Anmeldung](bilder/admin-einstieg/profil-sicherheit.webp)
 
 ### Anmeldung mit Nextcloud / OIDC
 
@@ -135,7 +151,7 @@ Ist die Funktion eingerichtet, erscheint auf der Anmeldeseite zusätzlich der An
 
 ### Profil
 
-Oben rechts auf Ihren Namen › **Profil**: Anzeigenamen ändern (so erscheinen Sie in Konferenzen) und Passwort ändern (aktuelles Passwort und neues mit mindestens 10 Zeichen).
+Unter deinem Namen rechts oben findest du **Profil**. Dort änderst du deinen Anzeigenamen und dein Passwort. Für das neue Passwort sind mindestens 10 Zeichen nötig.
 
 Unter **Freiwillige Angaben** können Sie Person, Kontakt, Privat-/Dienstanschrift, Beschäftigung, Bankverbindung sowie Sprache und Zeitzone ergänzen. Alle Felder sind optional und werden verschlüsselt gespeichert. **Freiwillige Angaben speichern** ist getrennt vom Speichern der Kontodaten. **Eigene Angaben als JSON herunterladen** und **Alle freiwilligen Angaben löschen** stehen direkt dort bereit.
 
@@ -169,8 +185,6 @@ Unter **Sicherheit › Angemeldete Geräte** sehen Sie, wo Sie gerade angemeldet
 
 ---
 
----
-
 ## Datenschutz in der Praxis
 
 - **Aufnahmen:** vorher ankündigen und Einverständnis einholen; Chat und Umfragen werden mitgespeichert. Nicht mehr benötigte Aufnahmen löschen.
@@ -178,8 +192,6 @@ Unter **Sicherheit › Angemeldete Geräte** sehen Sie, wo Sie gerade angemeldet
 - **Formulare:** Nur abfragen, was Sie wirklich brauchen. Bei personenbezogenen Daten einen **Hinweistext** zum Datenschutz einbauen (Zweck, Ansprechpartner, Löschfrist). Antworten löschen, wenn sie nicht mehr gebraucht werden. Anhänge in Benachrichtigungen (CSV/JSON) enthalten personenbezogene Daten – nur an Postfächer schicken, die sie bekommen dürfen.
 - **Kurzlinks:** Es werden keine IP-Adressen gespeichert, nur Browser, Betriebssystem, Gerätetyp und der Hostname der verweisenden Seite.
 - **Links weitergeben:** Gastlinks und persönliche Links sind wie Schlüssel. Bei Verdacht auf Missbrauch neu erzeugen.
-
----
 
 ---
 
