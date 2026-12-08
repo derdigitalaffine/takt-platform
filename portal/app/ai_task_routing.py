@@ -15,6 +15,7 @@ TASKS = {
     "chat": "TAKT-Chat · Standard für neue Unterhaltungen",
     "portal_plan": "Portalaufträge · /takt-Planung",
     "form_draft": "Formulare · KI-Formularassistent",
+    "knowledge_interview": "Wissen · Prozessinterviews",
     "anliegen_draft": "Interne Anliegen · KI-Entwürfe",
     "law_ocr_vision": "Ortsrecht · Vision-/OCR-Korrektur",
     "law_structure": "Ortsrecht · Gliederung und Formatierung",

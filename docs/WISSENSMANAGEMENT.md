@@ -207,3 +207,34 @@ Für die Freigabe verwenden Prüfungsübersicht, Artikelseite und Statuswechsel
 dieselben Regeln zu Zugriffsrechten und Mitwirkung an der Fassung.
 Parallele Änderungen an derselben Version führen zu einem Konflikt mit
 Aufforderung zum Neuladen. Die Übersicht arbeitet ohne Versand oder KI.
+
+## Prozessinterviews
+
+Unter **Wissen → Prozessinterviews** oder direkt im Wissensraum kannst du einen
+Ablauf im Gespräch dokumentieren. Du brauchst Bearbeitungsrechte im Zielraum.
+Das Interview fragt nach Auslöser, Prozessverantwortung, Ergebnis und Ausnahmen.
+Für jeden Schritt werden Tätigkeit, Ausführung, fachliche Zuständigkeit,
+Freigabe und Übergabe getrennt erfasst. Unbekannte Antworten lassen sich
+offenlassen und später erneut aufrufen. Die Vorschau nennt diese Lücken gezielt.
+
+Das geführte Interview funktioniert ohne KI. Für die zusätzliche Auswertung
+freier Antworten muss ein Admin unter **Administration → KI & Sprachmodelle →
+Aufgabenprofile** das Profil **Wissen · Prozessinterviews** ausdrücklich einem
+Provider zuweisen. Außerdem müssen das KI-Modul und der KI-Chat verfügbar
+sein und die Person die KI-Berechtigung im gewählten Wissensraum haben. Es
+gibt keinen automatischen Rückgriff auf das allgemeine Chatprofil.
+
+Bei **Mit KI auswerten** erhält der konfigurierte Provider nur den gerade
+eingegebenen Beitrag und die fest definierten Feldbeschreibungen. Der
+Interviewer öffnet keine anderen Artikel und führt keine Portalaktionen aus.
+Wörtlich belegte Ausschnitte können mehrere Felder füllen; andere Felder bleiben
+offen. **Antwort übernehmen** sendet nichts an den Provider und füllt nur
+das aktuell abgefragte Feld.
+
+Das laufende Interview ist privat. Beim Speichern entsteht eine reguläre,
+unveröffentlichte Prozessbeschreibung im Zielraum; die vorläufigen
+Interviewnotizen werden dabei geleert. Fehlende Angaben müssen ausdrücklich
+als Lücken übernommen werden. Bearbeitung, fachliche Prüfung und unabhängige
+Freigabe laufen anschließend über den bestehenden Wissensprozess. Genannte
+Rollen sind Interviewangaben, keine Änderungen am Organigramm oder an
+Berechtigungen.

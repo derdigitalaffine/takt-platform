@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}Prozessinterviews · Wissen{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/knowledge.css"><link rel="stylesheet" href="/static/workspace-heading.css">{% endblock %}
+{% block content %}
+<div class="knowledge-ui">
+  {% call m.workspace_header("Prozessinterviews", "Erfasse Abläufe im Gespräch. Ungeklärte Zuständigkeiten und Übergaben bleiben im Entwurf sichtbar.", "fa-comments", title_id="interviews-title") %}
+    <a class="btn btn-outline-secondary" href="/wissen">Zum Wissensmanagement</a>
+  {% endcall %}
+  {% if spaces %}
+  <section class="knowledge-form-card" aria-labelledby="interview-new-title">
+    <h2 class="h5" id="interview-new-title">Neues Interview</h2>
+    <p class="text-secondary">Das laufende Interview ist nur für dich sichtbar. Erst der von dir gespeicherte Entwurf übernimmt die Rechte des gewählten Wissensraums.</p>
+    <form method="post" action="/wissen/interviews" class="row g-3">
+      <input type="hidden" name="csrf" value="{{csrf}}">
+      <div class="col-md-7"><label class="form-label" for="process-title">Welchen Prozess möchtest du dokumentieren?</label><input id="process-title" name="title" class="form-control" maxlength="200" required></div>
+      <div class="col-md-5"><label class="form-label" for="process-space">Wissensraum</label><select class="form-select" id="process-space" name="space_id" required>{% for s in spaces %}<option value="{{s.id}}" {{'selected' if s.id==selected}}>{{s.title}}</option>{% endfor %}</select></div>
+      <div><button class="btn btn-primary" type="submit">Interview starten</button></div>
+    </form>
+  </section>
+  {% endif %}
+  <section class="mt-4" aria-labelledby="my-interviews">
+    <div class="knowledge-section-title"><h2 id="my-interviews">Meine Interviews</h2></div>
+    <div class="knowledge-list">
+    {% for row in rows %}
+      <a class="knowledge-list-row" href="/wissen/interviews/{{row.id}}"><span class="knowledge-small-icon"><i class="fa-solid fa-comments" aria-hidden="true"></i></span><span class="knowledge-list-copy"><strong>{{row.title}}</strong><small>{{by_id[row.space_id].title}} · {{'Entwurf erstellt' if row.finished else 'Fortsetzen'}}</small></span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>
+    {% else %}
+      <p class="knowledge-empty">{{'Hier erscheinen deine begonnenen Interviews.' if spaces else 'Du brauchst Bearbeitungsrechte in einem Wissensraum, um ein Interview zu führen.'}}</p>
+    {% endfor %}
+    </div>
+  </section>
+</div>
+{% endblock %}

@@ -3222,6 +3222,7 @@ from . import routes_law_ai  # noqa: E402,F401  (Ortsrecht imports, never direct
 from . import routes_law_ai_agents  # noqa: E402,F401  (read-only, human-initiated LLM suggestions)
 from . import routes_ai  # noqa: E402,F401
 from . import routes_knowledge  # noqa: E402,F401
+from . import routes_knowledge_interview  # noqa: E402,F401
 from . import routes_knowledge_review  # noqa: E402,F401
 from . import routes_knowledge_admin  # noqa: E402,F401
 from . import routes_anliegen  # noqa: E402,F401
