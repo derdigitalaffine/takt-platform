@@ -128,15 +128,23 @@
   let activePage = 0;
   let pageTimer;
   let resizeTimer;
+  const rowsIn = page => page.querySelector('.sd-target-rows, .sd-targets');
   directory?.querySelectorAll('[data-sg-target-page]').forEach(page => {
     const key = page.dataset.sgTargetGroup ?? page;
-    const list = page.querySelector('.sd-targets');
+    const list = rowsIn(page);
     if (!list) return;
     if (!groups.has(key)) {
       const frame = page.cloneNode(false);
       const heading = page.querySelector('.sd-floor-bar, .sd-scope-line');
       if (heading) frame.append(heading.cloneNode(true));
-      frame.append(list.cloneNode(false));
+      const table = page.querySelector('.sd-target-table');
+      if (table) {
+        const tableFrame = table.cloneNode(true);
+        rowsIn(tableFrame).replaceChildren();
+        frame.append(tableFrame);
+      } else {
+        frame.append(list.cloneNode(false));
+      }
       groups.set(key, { frame, cards: [] });
     }
     groups.get(key).cards.push(...list.children);
@@ -172,7 +180,7 @@
     if (counterOnlyFooter) counterOnlyFooter.hidden = true;
     const onlyGroup = groups.size === 1 ? groups.values().next().value : null;
     if (onlyGroup && onlyGroup.cards.length <= 6) {
-      addPage(onlyGroup.frame).querySelector('.sd-targets').append(...onlyGroup.cards);
+      rowsIn(addPage(onlyGroup.frame)).append(...onlyGroup.cards);
       if (fits()) {
         showDirectoryPage(0);
         return;
@@ -186,14 +194,14 @@
     pageCount.textContent = 'Seite 1 / 1';
     for (const { frame, cards } of groups.values()) {
       let page = addPage(frame);
-      let list = page.querySelector('.sd-targets');
+      let list = rowsIn(page);
       for (const card of cards) {
         list.append(card);
         if (list.children.length > 1 && (!fits() || list.children.length > 6)) {
           card.remove();
           page.hidden = true;
           page = addPage(frame);
-          list = page.querySelector('.sd-targets');
+          list = rowsIn(page);
           list.append(card);
         }
       }

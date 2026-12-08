@@ -194,7 +194,7 @@ def test_room_rename_updates_live_projection_without_republishing(place):
                    {"name": "P1A", "label": "Bürgerservice aktualisiert", "accessible": "1"})
     assert result.status_code == 303
     page = client().get(f"/signage/view/{sid}").text
-    assert "Bürgerservice aktualisiert" in page and "Raum P1A" in page
+    assert "Bürgerservice aktualisiert" in page and '>P1A</span>' in page
     assert "Bürgerbüro Passiv" not in page
 
 
@@ -225,7 +225,7 @@ def test_passive_building_floor_and_corridor_render_only_opted_in_people(place):
         screen_id, _ = _setup(c, place, kind)
         html = client().get(f"/signage/view/{screen_id}").text
         assert "Bürgerbüro Passiv" in html
-        assert "Raum P1" in html
+        assert '<th scope="col">Raum</th>' in html and ">P1</span>" in html
         assert "Berta Acker" in html and "Anton Zander" in html
         assert html.index("Berta Acker") < html.index("Anton Zander")
         assert "Clara Privat" not in html and "Emil Inaktiv" not in html
@@ -282,11 +282,15 @@ def test_room_first_display_omits_placeholder_direction(place, design):
     page = client().get(f"/signage/view/{sid}")
     assert page.status_code == 200
     assert "sd-target-directory sd-target-has-room" in page.text
-    assert "sd-target-room-block" in page.text
-    assert "Raum P1" in page.text and "Bürgerbüro Passiv" in page.text
+    assert '<table class="sd-target-table"' in page.text
+    assert '<th scope="col">Raum</th>' in page.text
+    assert '<th scope="row"><span class="sd-target-room">P1</span></th>' in page.text
+    assert "Raum P1" not in page.text and "Bürgerbüro Passiv" in page.text
+    assert 'class="sd-target-direction-cell"' not in page.text
     assert "sd-target-route-label" not in page.text
     assert 'class="sd-target-arrow"' not in page.text
     assert _post(c, f"/signage/{sid}/destination", {"room_id": room, "arrow": "right"}, edit).status_code == 303
     directed = client().get(f"/signage/view/{sid}").text
     assert "sd-target-has-direction sd-target-has-room" in directed
     assert 'class="sd-target-arrow"' in directed and "Rechts" in directed
+    assert '<th scope="col" class="sd-target-direction-cell">Richtung</th>' in directed
