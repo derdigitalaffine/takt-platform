@@ -21,7 +21,7 @@
 
 <div class="d-flex flex-wrap gap-2 align-items-center mb-4 small">
   {% if record.kind == 'kita_be' %}{{ m.status_chip('Kita-Fachnachweis','info','fa-school') }}{% elif record.kind == 'manuell' %}<span class="badge text-bg-light border"><i class="fa-solid fa-box-archive me-1"></i>manuell abgelegt von {{ record.created_by }}</span>
-  {% else %}{% set st = statuses.get(record.status, (record.status, 'secondary', 'fa-circle')) %}<span class="badge text-bg-{{ st[1] }}"><i class="fa-solid {{ st[2] }} me-1"></i>{{ st[0] }}</span>{% endif %}
+  {% else %}{{ m.workflow_status(statuses, record.status) }}{% endif %}
   <span class="text-secondary">Eingang {{ record.received_at | local('%d.%m.%Y') }}{% if record.closed_at and record.kind == 'antrag' %} · abgeschlossen {{ record.closed_at | local('%d.%m.%Y') }}{% endif %}</span>
   {% if record.retention_until %}<span class="text-secondary">· aufbewahren bis {{ record.retention_until | local('%d.%m.%Y') }}</span>{% endif %}
   {% if level < 2 %}<span class="badge text-bg-light border">nur Lesezugriff</span>{% endif %}

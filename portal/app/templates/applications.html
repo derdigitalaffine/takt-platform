@@ -2,7 +2,6 @@
 {% import "_macros.html" as m with context %}
 {% import "_icon_picker.html" as ip %}
 {% block title %}Antragseingang{% endblock %}
-{% macro status_badge(key) -%}{% set st = statuses.get(key, (key, 'secondary', 'fa-circle')) %}<span class="badge text-bg-{{ st[1] }}"><i class="fa-solid {{ st[2] }} me-1"></i>{{ st[0] }}</span>{%- endmacro %}
 {% block content %}
 {% call m.page_head('Antragseingang', 'Online-Anträge, für die Sie zuständig sind – direkt, über eine Gruppe oder als Besitzer:in bzw. über eine Freigabe des Antragsformulars. Überfällige Vorgänge stehen oben.') %}
 <a class="btn btn-outline-secondary" href="/antraege" target="_blank"><i class="fa-solid fa-list me-1"></i>Öffentlicher Katalog</a>{{ m.qr_button(public_url('applications', '/antraege'), 'Online-Anträge') }}
@@ -40,7 +39,7 @@
       <td class="small">{{ r.form.title }}</td>
       <td class="small">{{ r.name or '–' }}{% if r.email %}<div class="text-secondary">{{ r.email }}</div>{% endif %}</td>
       <td class="small" data-order="{{ r.created_at.isoformat() }}">{{ r.created_at | local('%d.%m.%Y %H:%M') }}</td>
-      <td data-order="{{ r.status }}">{{ status_badge(r.status) }}</td>
+      <td data-order="{{ r.status }}">{{ m.workflow_status(statuses, r.status) }}</td>
       <td class="small">{{ r.assignee.name if r.assignee else '' }}{% if r.group %}<div class="text-secondary">Gruppe {{ r.group.name }}</div>{% endif %}{% if not r.assignee and not r.group %}<span class="text-secondary">{{ r.route_email or 'nicht zugeordnet' }}</span>{% endif %}</td>
       <td class="small" data-order="{{ r.due_at.isoformat() if r.due_at else '9999' }}">{% if r.due_at %}{% if overdue %}<i class="fa-solid fa-triangle-exclamation text-danger me-1"></i>{% endif %}{{ r.due_at | local('%d.%m.%Y') }}{% else %}–{% endif %}</td>
     </tr>

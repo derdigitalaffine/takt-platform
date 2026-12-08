@@ -46,3 +46,6 @@ Umfragen zeigen einen gemeinsamen Arbeitsablauf mit Fragen, Teilnahme, Durchfüh
 ### Gemeinsamer Arbeitsbereichskopf
 
 Übersicht, Administration, Benutzerverwaltung, Organisation und die Signage-Verwaltung verwenden `m.workspace_header(...)` aus `_macros.html` mit `workspace-heading.css`. Der Baustein rendert einmalig Titel, optionale Beschreibung, Modulkennzeichnung, dekoratives Symbol und einen Bereich für vorhandene Aktionen. Aktionen und fachliche Berechtigungen bleiben in der aufrufenden Vorlage. Für neue Arbeitsbereiche diesen Baustein verwenden, statt ein eigenes Seitenbanner nachzubauen. Öffentliche Kioskdisplays verwenden weiterhin ihren eigenen Anzeige-Renderer.
+
+
+Vorgangsstatus, die Antragseingang, öffentlicher Antragsstand und Dokumentenablage gemeinsam aus dem Fachkatalog beziehen, rendert `m.workflow_status(statuses, key)`. Die Farben kommen vom vorhandenen Status-Chip; Zustand, Text und Symbol bleiben im Fachkatalog. Eigene Statuslogik gehört nicht in einzelne Vorlagen.
