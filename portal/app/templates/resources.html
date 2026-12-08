@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set uses_data_tables = items and view == 'tabelle' %}
 {% import "_macros.html" as m with context %}
 {% import "_res_macros.html" as rm with context %}
 {% block title %}Ressourcen{% endblock %}
