@@ -91,10 +91,12 @@ def feed(events, name, *, prodid=PRODID, refresh=None, method=None):
     Business adapters supply stable UIDs and their already-authorized public fields.
     """
     from datetime import timezone
-    from icalendar import Calendar, Event
+    from icalendar import Calendar, Event, vDuration
     cal=Calendar()
     cal.add('prodid',prodid);cal.add('version','2.0');cal.add('calscale','GREGORIAN');cal.add('x-wr-calname',name)
-    if refresh:cal.add('refresh-interval;value=duration',refresh)
+    if refresh:
+        duration = vDuration.from_ical(refresh) if isinstance(refresh, str) else refresh
+        cal.add("refresh-interval", duration, parameters={"VALUE": "DURATION"})
     if method:cal.add('method',method)
     for item in events:
         event=Event()

@@ -307,8 +307,6 @@ def export(db, actor, calendar, events=None, channel="ics"):
                 "DTEND;VALUE=DATE:" + row.ends_at.replace("-", ""),
             ]
         else:
-            from datetime import timezone
-
             lines += [
                 "DTSTART:"
                 + datetime.fromisoformat(row.starts_at)

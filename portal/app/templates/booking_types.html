@@ -29,7 +29,7 @@
       <option value="inherit" {% if not t or t.privacy_mode == 'inherit' %}selected{% endif %}>Standard: Berechtigte sehen Details</option>
       <option value="restricted" {% if t and t.privacy_mode == 'restricted' %}selected{% endif %}>Vertraulich: nur direkt Zuständige sehen Details</option>
       <option value="busy" {% if t and t.privacy_mode == 'busy' %}selected{% endif %}>Nur als Belegt anzeigen (keine Bürgerdaten)</option>
-    </select><div class="form-text">Externe Kalender-Abos erhalten unabhängig davon nur einen belegten Zeitraum.</div></div>
+    </select><div class="form-text">Externe Kalender-Abos zeigen Belegtzeiten. Nur bei Standardsichtbarkeit kann die Terminart zusätzlich erscheinen, wenn es in der Buchungsseite aktiviert ist.</div></div>
   {% set policy = routing(t) %}
   <div class="col-md-5"><label class="form-label" for="{{ fid }}-mode">Wie werden Zuständige ermittelt?</label>
     <select class="form-select" name="routing_mode" id="{{ fid }}-mode">

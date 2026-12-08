@@ -102,6 +102,15 @@ def calendar_visibility(booking, *, channel="web", can_edit=False, responsible=F
     return "detail" if can_edit or responsible else "busy"
 
 
+EXTERNAL_BUSY_TITLE = "Bürgertermin (belegt)"
+
+
+def external_calendar_title(booking, *, channel):
+    if booking.type is not None and calendar_visibility(booking, channel=channel) == "type":
+        return "Bürgertermin: " + booking.type.name
+    return EXTERNAL_BUSY_TITLE
+
+
 def _utc(value):
     if isinstance(value, date) and not isinstance(value, datetime):
         value = datetime.combine(value, time(), tzinfo=LOCAL_TZ)

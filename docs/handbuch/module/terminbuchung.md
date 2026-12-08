@@ -115,7 +115,7 @@ Unter dem Kalender steht die **Terminliste**:
 - **Filter:** Status (anstehend, vergangen, abgesagt, alle), Zeitraum von/bis, Suche nach Name, E-Mail, Telefon oder Nachricht, Sortierung. Zusätzlich lassen sich die Spalten anklicken und das Suchfeld der Tabelle nutzen.
 - **Aktionen je Termin:** Videokonferenz betreten (bei Online-Terminen), Verwaltungslink des Gastes kopieren, **verschieben** (der Gast bekommt einen neuen Kalendereintrag), **absagen** mit Begründung (das Zeitfenster wird wieder frei).
 - **Export (gefiltert):** **iCal** (in Outlook & Co. importieren), **CSV** (Excel), **JSON** (Fachverfahren), **Markdown** (Tabelle für Wiki, Protokoll oder Ticket). Exportiert wird genau die gefilterte Liste.
-- **Im eigenen Kalender abonnieren:** „Abo-Link erzeugen“ – in Outlook unter *Kalender hinzufügen › Aus dem Internet* einfügen. Neue Buchungen erscheinen dann automatisch. Der Link ist geheim (enthält Namen und Kontaktdaten) und lässt sich erneuern oder abschalten.
+- **Im eigenen Kalender abonnieren:** „Abo-Link erzeugen“ – in Outlook unter *Kalender hinzufügen › Aus dem Internet* einfügen. Bestätigte Termine erscheinen als Belegtzeiten, optional mit nicht vertraulicher Terminart. Namen, Kontaktdaten und Notizen erscheinen nur bei berechtigtem Zugriff in TAKT bzw. im angemeldeten Export, nicht über den Abo-Link. Den geheimen Link nicht weitergeben. Er lässt sich erneuern oder abschalten; das Kalenderprogramm kann bereits heruntergeladene Einträge behalten.
 
 Über „…“ oben: Buchungen **pausieren**, **neuen Link** erzeugen, **Kopie** anlegen (z. B. für die nächste Ausschreibung) oder **löschen** (anstehenden Gästen wird auf Wunsch abgesagt).
 

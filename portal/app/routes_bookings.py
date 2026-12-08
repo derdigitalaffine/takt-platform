@@ -490,8 +490,8 @@ def booking_feed_ics(token: str, db: Session = Depends(get_db)):
         raise HTTPException(404)
     since = utcnow() - timedelta(days=30)
     items = [b for b in page.bookings if b.status == "booked" and b.starts_at >= since]
-    return Response(bk.to_ics(page, items), media_type="text/calendar; charset=utf-8",
-                    headers={"Cache-Control": "private, max-age=300"})
+    return Response(bk.subscription_ics(items), media_type="text/calendar",
+                    headers={"Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer"})
 
 
 @app.get("/bookings/{page_id}/qr.{fmt}")

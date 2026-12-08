@@ -72,6 +72,9 @@ def project(db, user, kind, start, end, *, channel="web"):
         )
 
     if kind == "meetings":
+        from . import booking_integration, seminar_hybrid, shares
+
+        bookings_enabled = enabled(db, "bookings")
         for row in db.scalars(
             select(Meeting).where(
                 or_(
@@ -87,8 +90,6 @@ def project(db, user, kind, start, end, *, channel="web"):
                 Meeting.cancelled_at.is_(None),
             )
         ):
-            from . import seminar_hybrid
-
             if seminar_hybrid.is_seminar_room(db, row):
                 continue
             # Avoid duplicate booking and meeting entries only when this
@@ -97,9 +98,19 @@ def project(db, user, kind, start, end, *, channel="web"):
             # their meeting entry rather than losing it altogether.
             related = db.scalar(select(Booking).where(Booking.meeting_id == row.id).limit(1))
             if related is not None:
-                from . import shares
-                if (shares.access_level(db, "booking", related.page, user) >= shares.VIEW
-                        or related.provider_id == user.id):
+                if bookings_enabled and related.status in ("booked", "requested") and (
+                    shares.access_level(db, "booking", related.page, user) >= shares.VIEW
+                    or related.provider_id == user.id
+                ):
+                    continue
+                if channel in ("ics", "caldav"):
+                    # Booking-generated meetings carry the guest name in their
+                    # title. A person invited to the meeting alone must not get
+                    # those details (or a link) in their external calendar.
+                    add(
+                        row.id, booking_integration.EXTERNAL_BUSY_TITLE,
+                        row.starts_at, row.ends_at, "", status=related.status,
+                    )
                     continue
             add(
                 row.id,
@@ -222,25 +233,21 @@ def project(db, user, kind, start, end, *, channel="web"):
             for row in rows:
                 responsible = row.provider_id == user.id or (
                     row.provider_id is None and page.owner_id == user.id)
-                visibility = booking_integration.calendar_visibility(
+                if channel in ("ics", "caldav"):
+                    title = booking_integration.external_calendar_title(row, channel=channel)
+                elif booking_integration.calendar_visibility(
                     row, channel=channel, can_edit=level >= shares.EDIT,
-                    responsible=responsible)
-                description = ""
-                if visibility == "detail":
-                    title = page.title + ": " + row.name
-                    if row.type is not None:
-                        title = row.type.name + ": " + row.name
-                elif visibility == "type" and row.type is not None:
-                    title = "Bürgertermin: " + row.type.name
+                    responsible=responsible,
+                ) == "detail":
+                    title = (row.type.name if row.type is not None else page.title) + ": " + row.name
                 else:
-                    title = "Bürgertermin (belegt)"
+                    title = booking_integration.EXTERNAL_BUSY_TITLE
                 add(
                     row.id,
                     ("Anfrage: " if row.status == "requested" and channel == "web" else "") + title,
                     row.starts_at,
                     row.ends_at,
                     "/kalender/buchungen/" + str(row.id) if channel == "web" else "",
-                    description=description,
                     status="requested" if row.status == "requested" else "booked",
                 )
                 if channel == "web" and out:
@@ -377,7 +384,7 @@ def to_ics(events, name):
             event[prop] = (
                 date.fromisoformat(item[key][:10])
                 if item.get("allDay")
-                else datetime.fromisoformat(item[key])
+                else datetime.fromisoformat(item[key]).astimezone(timezone.utc)
             )
         url = props.get("url", "")
         if url.startswith("/"):
