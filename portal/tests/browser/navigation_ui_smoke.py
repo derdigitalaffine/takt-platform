@@ -22,6 +22,17 @@ with tempfile.TemporaryDirectory(prefix='takt-navigation-') as root:
                 ctx=browser.new_context(viewport={'width':1440,'height':1000})
                 p=ctx.new_page();errors=[];p.on('pageerror',lambda error:errors.append(str(error)))
                 p.goto(BASE+'/login');p.get_by_label('E-Mail',exact=True).fill('planner@example.org');p.get_by_label('Passwort',exact=True).fill('browser-test-password');p.get_by_role('button',name='Anmelden',exact=True).click()
+                ctx.add_init_script("""(() => {
+                    let visits = 0;
+                    const original = DocumentFragment.prototype.querySelectorAll;
+                    DocumentFragment.prototype.querySelectorAll = function (selector) {
+                        if (selector === '[data-search-label]') visits++;
+                        return original.call(this, selector);
+                    };
+                    window.testSearchIndexVisits = () => visits;
+                })();""")
+                p.goto(BASE+'/')
+                assert p.evaluate('window.testSearchIndexVisits()') == 0
                 sidebar = p.get_by_role('navigation', name='Hauptnavigation')
                 schedule = sidebar.get_by_role('button', name='Termine & Veranstaltungen', exact=True)
                 rail = p.locator('#nav-rail')
@@ -41,9 +52,14 @@ with tempfile.TemporaryDirectory(prefix='takt-navigation-') as root:
                 assert p.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 p.screenshot(path=str(OUTPUT / 'menu-compact.png'), animations='disabled')
                 p.locator('#nav-rail-search').click()
+                assert p.evaluate('window.testSearchIndexVisits()') == 0
                 expect(p.locator('#nav-search')).to_be_focused()
                 p.locator('#nav-search').fill('Besprechung planen')
                 expect(p.locator('#nav-results').get_by_role('link', name='Besprechung planen Meetings')).to_be_visible()
+                assert p.evaluate('window.testSearchIndexVisits()') == 1
+                p.locator('#nav-search').fill('Planen Besprechung')
+                expect(p.locator('#nav-results').get_by_role('link', name='Besprechung planen Meetings')).to_be_visible()
+                assert p.evaluate('window.testSearchIndexVisits()') == 1
                 p.screenshot(path=str(OUTPUT / 'menu-search.png'), animations='disabled')
                 p.locator('#nav-search').press('Escape')
                 expect(p.locator('#nav-results')).to_be_hidden()
