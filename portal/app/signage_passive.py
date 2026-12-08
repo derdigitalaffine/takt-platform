@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from . import calendars, calendar_recurrence
 from .person_picker import surname_key
+from .signage_offices import public_assignments
 from .calendar_models import Calendar, CalendarEvent
 from .db import LOCAL_TZ, User
 from .signage_models import (
@@ -142,12 +143,9 @@ def project(db, screen, now):
     occupants = {room_id: [] for room_id in points}
     if points:
         approved = db.execute(
-            select(SignageOffice.room_id, User.name, User.id)
-            .join(User, User.id == SignageOffice.user_id)
-            .where(SignageOffice.room_id.in_(list(points)),
-                   SignageOffice.public.is_(True),
-                   User.active.is_(True))
-        ).all()
+            public_assignments(SignageOffice.room_id, User.name, User.id)
+            .where(SignageOffice.room_id.in_(points))
+        )
         for rid, name, uid in approved:
             if rid in occupants:
                 occupants[rid].append((name, uid))
