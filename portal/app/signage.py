@@ -12,6 +12,7 @@ from .signage_models import (SignageBuilding, SignageFloor, SignageOffice, Signa
                              SignageWayNode, SignageWayEdge, SignageDisplayAnchor)
 from .calendar_models import Calendar, CalendarEvent
 from . import signage_passive, signage_designs
+from .signage_offices import public_assignments
 
 KINDS = {"agenda": "Terminübersicht", "room": "Digitales Türschild",
          "directory": "Personen und Büros", "wayfinder": "Wegweiser",
@@ -166,19 +167,14 @@ def events(db, screen: SignageScreen, *, public=True, now=None, viewer=None, dia
 
 def staff_directory(db, screen: SignageScreen) -> list[dict]:
     """Only explicit public staff opt-ins, independent from private profile_data_enc."""
-    query = (select(SignageOffice, User, SignageRoom, SignageFloor, SignageBuilding)
-        .join(User, User.id == SignageOffice.user_id)
-        .join(SignageRoom, SignageRoom.id == SignageOffice.room_id)
-        .join(SignageFloor, SignageFloor.id == SignageRoom.floor_id)
-        .join(SignageBuilding, SignageBuilding.id == SignageFloor.building_id)
-        .where(SignageOffice.public.is_(True), User.active.is_(True), SignageBuilding.active.is_(True)))
+    query = public_assignments(User.name, SignageBuilding.name, SignageFloor.name,
+                               SignageRoom.number, SignageRoom.name)
     if screen.org_id is not None:
         query = query.where(SignageBuilding.org_id == screen.org_id)
-    rows = db.execute(query.order_by(User.name, User.id, SignageOffice.id).limit(200)).all()
+    rows = db.execute(query.order_by(User.name, User.id, SignageOffice.id).limit(200))
     return [
-        dict(name=user.name, building=building.name, floor=floor.name,
-             room=room.number, room_name=room.name)
-        for _, user, room, floor, building in rows
+        dict(name=name, building=building, floor=floor, room=room, room_name=room_name)
+        for name, building, floor, room, room_name in rows
     ]
 
 

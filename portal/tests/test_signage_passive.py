@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import select
 
 from conftest import client, csrf_of
-from test_signage import _admin
+from test_signage import _admin, _screen
 from app.db import SessionLocal, utcnow
 from app.signage_models import (
     SignageBuilding, SignageFloor, SignageRoom, SignageScreen, SignageWayNode, SignageWayEdge,
@@ -221,6 +221,17 @@ def test_passive_building_floor_and_corridor_render_only_opted_in_people(place):
         db.get(User, inactive).active = False
         db.commit()
 
+    directory = _screen(c, "Personenverzeichnis", kind="directory")
+    # Default widget layout for this fixture is set on creation; publishing it
+    # directly leaves that layout intact, unlike the generic _screen helper.
+    with SessionLocal() as db:
+        db.get(SignageScreen, directory).visibility = "public"
+        db.commit()
+    directory_url = f"/signage/view/{directory}"
+    directory_html = client().get(directory_url).text
+    assert "Berta Acker" in directory_html and "Anton Zander" in directory_html
+    assert "Clara Privat" not in directory_html and "Emil Inaktiv" not in directory_html
+
     for kind in ("sign_building", "sign_floor", "sign_corridor"):
         screen_id, _ = _setup(c, place, kind)
         html = client().get(f"/signage/view/{screen_id}").text
@@ -237,6 +248,16 @@ def test_passive_building_floor_and_corridor_render_only_opted_in_people(place):
         db.commit()
     html = client().get(f"/signage/view/{screen_id}").text
     assert "Berta Acker" not in html and "Anton Zander" in html
+    directory_html = client().get(directory_url).text
+    assert "Berta Acker" not in directory_html and "Anton Zander" in directory_html
+
+    # An archived building must no longer expose the still-consented person.
+    with SessionLocal() as db:
+        db.get(SignageBuilding, place[0]).active = False
+        db.commit()
+    assert "Anton Zander" not in client().get(directory_url).text
+    assert "Anton Zander" not in client().get(f"/signage/view/{screen_id}").text
+
 
 
 def test_public_person_requires_separate_public_room_release(place):
