@@ -132,7 +132,7 @@ def retry_failed(db, *, doc_id: int | None = None) -> int:
 
 
 async def sync_qdrant_if_needed() -> int:
-    """Bounded, explicitly opted-in cache repair after indexing has settled."""
+    """Bounded cache repair for the enabled local cache after indexing has settled."""
     from . import ai_qdrant
     with SessionLocal() as db:
         cfg = get_settings(db)

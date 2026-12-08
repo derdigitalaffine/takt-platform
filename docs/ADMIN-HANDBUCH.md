@@ -11,7 +11,7 @@ Die [README](../README.md) beschreibt Erstinstallation und Architektur; das [Ben
 3. **Module und Rechte festlegen:** Fachmodule bedarfsgerecht aktivieren, Berechtigungen nach Aufgaben vergeben, Zwei-Faktor-Anmeldung für administrative Konten erzwingen.
 4. **Fachverfahren konfigurieren:** Formulare, Prozesse, Aktenplan, Kalender, Ressourcen, öffentliche Ansichten und Freigabewege gemeinsam mit den Fachbereichen prüfen.
 5. **Testen und freigeben:** Mit getrennten Testrollen interne und öffentliche Arbeitsabläufe, Mailversand, Datenschutz, Lösch- und Aufbewahrungsvorgaben sowie Wiederherstellung erproben.
-6. **Optionale Integrationen:** KI-Anbieter und RAG, OCR, Websuche, GIS, Zahlungsdienste, OIDC und Videokonferenzen nur entsprechend dem konkreten Bedarf einrichten. Die Standardinstallation startet Portal und Caddy; Konferenzen (`conference`) und Aufzeichnung (`recording`) werden separat installiert. Fachliche Modulschalter steuern nicht automatisch die Container.
+6. **Optionale Integrationen:** KI-Anbieter und RAG, OCR, Websuche, GIS, Zahlungsdienste, OIDC und Videokonferenzen nur entsprechend dem konkreten Bedarf einrichten. Die Standardinstallation startet Portal, Caddy und den internen Vektorcache Qdrant; Konferenzen (`conference`) und Aufzeichnung (`recording`) werden separat installiert. Fachliche Modulschalter steuern nicht automatisch die Container.
 
 **Weiterführend:** [Organisationsverwaltung](organisationsverwaltung.md), [Ortsrecht-Agenten](../portal/docs/law-ai-agents.md), [TAKT-Agenten-Workflows](../portal/docs/agent-workflows.md), [Passkeys](PASSKEYS-WEBAUTHN.md), [DMS](handbuch/module/ablage-dms.md).
 
@@ -19,7 +19,7 @@ Die [README](../README.md) beschreibt Erstinstallation und Architektur; das [Ben
 
 | Variante | Serverdienste | Einrichtung |
 |---|---|---|
-| TAKT Core | Portal, Caddy | Standard des Einrichtungsassistenten |
+| TAKT Core | Portal, Caddy, Qdrant | Standard des Einrichtungsassistenten |
 | Konferenzen | zusätzlich Web, Prosody, Jicofo, Videobridge | `./scripts/setup.sh --enable-conferences --apply` |
 | Aufzeichnung | zusätzlich Jibri | `./scripts/setup.sh --enable-recording --apply` |
 
@@ -27,7 +27,7 @@ Bei Altinstallationen **vor dem ersten Compose-Neustart nach einem Update** `bas
 
 Beim Abschalten mit `--disable-recording --apply` bzw. `--disable-conferences --apply` werden die betreffenden Dienste gezielt gestoppt; Daten werden nicht gelöscht. Die Portalrechte für Konferenzen werden bei deaktiviertem Dienst nicht wirksam. Bestehende Besprechungen, Aufnahmen, Online-Buchungen und Seminarzugänge müssen vor einer Abschaltung fachlich geklärt werden. Externe manuelle Seminarlinks benötigen kein lokales Jitsi.
 
-Ohne `--apply` ändert Setup nur die .env. Die Compose-Profile anderer Dienste bleiben erhalten. Für Jitsi sind eine gesonderte Domain, passende DNS-Einträge und UDP-Freigabe der Videobridge erforderlich. Im Core-Betrieb genügt die Portal-Domain mit HTTPS.
+Ohne `--apply` ändert Setup nur die .env. Die Compose-Profile anderer Dienste bleiben erhalten. Für Jitsi sind eine gesonderte Domain, passende DNS-Einträge und UDP-Freigabe der Videobridge erforderlich. Im Core-Betrieb genügt die Portal-Domain mit HTTPS. Qdrant braucht kein zusätzliches Compose-Profil und keinen Host-Port; sein Cache liegt im flüchtigen tmpfs. Unter `docker compose ps qdrant` ist der Dienststatus sichtbar. Der Containerstart allein aktiviert keinen KI-Anbieter und erteilt keine fachlichen Freigaben zur Indexierung.
 
 ## Inhalt
 

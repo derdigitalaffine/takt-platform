@@ -2869,8 +2869,10 @@ DEFAULT_SETTINGS = {
     "ai_web_key_enc": "",
     "ai_vector_enabled": "0",
     "ai_vector_auto_index": "0",
-    "ai_qdrant_enabled": "0",
-    "ai_qdrant_auto_sync": "0",
+    # Local cache only. The AI / knowledge / vector opt-ins and source ACLs
+    # still apply. The automatic sync only copies existing approved vectors.
+    "ai_qdrant_enabled": "1",
+    "ai_qdrant_auto_sync": "1",
     "ai_qdrant_revision": "0",
     "ai_qdrant_synced_revision": "-1",
     "ai_vector_provider_id": "0",

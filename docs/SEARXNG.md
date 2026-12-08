@@ -4,7 +4,7 @@ TAKT kann öffentliche Internetquellen über eine **selbst gehostete SearXNG-Met
 
 ## Erstinstallation
 
-Bei `./scripts/setup.sh` die Frage **„Kostenlose lokale SearXNG-Websuche installieren?“** mit `j` beantworten. Standard ist **nein**. Das Skript erzeugt nur bei Aktivierung ein zufälliges `SEARXNG_SECRET`, fügt das Compose-Profil `searxng` hinzu und behält andere Profile wie `rag` bei.
+Bei `./scripts/setup.sh` die Frage **„Kostenlose lokale SearXNG-Websuche installieren?“** mit `j` beantworten. Standard ist **nein**. Das Skript erzeugt nur bei Aktivierung ein zufälliges `SEARXNG_SECRET`, fügt das Compose-Profil `searxng` hinzu und behält andere Profile wie `conference` bei.
 
 ```bash
 ./scripts/setup.sh

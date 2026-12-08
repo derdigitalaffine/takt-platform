@@ -89,13 +89,14 @@ def test_off_and_qdrant_failure_fall_back_without_external_source(monkeypatch):
         assert asyncio.run(ai_qdrant.query(db, "cache-test-model", [0.5, 0.5])) == []
 
 
-def test_qdrant_container_is_private_and_requires_explicit_profile():
+def test_qdrant_container_is_private_and_starts_without_profile():
     compose = (Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8")
-    assert 'profiles: ["rag"]' in compose
-    assert "rag_private:" in compose
-    assert "internal: true" in compose
-    assert "/qdrant/storage:size=" in compose
-    assert "docker compose --profile rag up -d qdrant" in compose
+    qdrant = compose.split("\n  qdrant:", 1)[1].split("\n  #", 1)[0]
+    assert "profiles:" not in qdrant and "ports:" not in qdrant
+    assert "rag_private:" in qdrant
+    import re
+    assert re.search(r"^  rag_private:\s*\n    internal: true\s*$", compose, re.M)
+    assert "/qdrant/storage:size=" in qdrant
 
 
 def test_missing_volatile_collection_invalidates_synced_revision(monkeypatch):
@@ -110,3 +111,18 @@ def test_missing_volatile_collection_invalidates_synced_revision(monkeypatch):
         assert ai_qdrant.active(db)
         assert asyncio.run(ai_qdrant.query(db, "cache-test-model", [1.0, 0.0])) == []
         assert not ai_qdrant.active(db)
+
+
+def test_qdrant_default_cache_never_enables_ai_or_source_indexing(monkeypatch):
+    from app.db import DEFAULT_SETTINGS
+
+    cfg = dict(DEFAULT_SETTINGS)
+    monkeypatch.setattr(ai_qdrant, "get_settings", lambda db: cfg)
+    assert cfg["ai_qdrant_enabled"] == cfg["ai_qdrant_auto_sync"] == "1"
+    assert cfg["module_ai"] == cfg["ai_knowledge_enabled"] == cfg["ai_vector_enabled"] == "0"
+    assert cfg["ai_vector_auto_index"] == "0"
+    assert not ai_qdrant.configured(None) and not ai_qdrant.active(None)
+    cfg.update(module_ai="1", ai_knowledge_enabled="1", ai_vector_enabled="1")
+    assert ai_qdrant.configured(None) and not ai_qdrant.active(None)  # Unsynced caches are never read.
+    cfg.update(ai_qdrant_enabled="0", ai_qdrant_synced_revision=cfg["ai_qdrant_revision"])
+    assert not ai_qdrant.configured(None) and not ai_qdrant.active(None)

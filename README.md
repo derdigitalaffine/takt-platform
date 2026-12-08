@@ -40,13 +40,13 @@ TAKT ist keine pauschal zertifizierte E-Akte, kein Ersatz für sämtliche Fachve
                 ├── SQLite + persistente Dokumente / Uploads
                 ├── Fachmodule, Rollen, Organisation, öffentliche Dienste
                 ├── Hintergrundverarbeitung / SMTP / IMAP
-                ├── optionale KI-Anbieter und RAG (Qdrant)
+                ├── optionale KI-Anbieter und interner Vektorcache (Qdrant)
                 ├── optionale lokale OCR und SearXNG
                 └── Besprechungsintegration: Jitsi / Prosody / Jibri
                                       └── optionale SpeechMind-Transkription
 ```
 
-Die Standardinstallation startet nur **Portal und Caddy**. Videokonferenzen (Profil `conference`) und serverseitige Aufzeichnung (Profil `recording`) sind getrennt zuschaltbar. Qdrant, SearXNG und der OCR-Worker verwenden ebenfalls gesonderte Compose-Profile. Fachliche Modulfreischaltung im Portal und technische Containerkonfiguration sind getrennt.
+Die Standardinstallation startet **Portal, Caddy und Qdrant**. Qdrant ist nur für das Portal im internen Compose-Netz erreichbar und hat keinen Host-Port. Der Start aktiviert weder KI-Anbieter noch die Indexierung nicht freigegebener Inhalte. Videokonferenzen (Profil `conference`), serverseitige Aufzeichnung (Profil `recording`), SearXNG und der OCR-Worker bleiben getrennt zuschaltbar. Das frühere Profil `rag` ist für Qdrant nicht mehr nötig.
 
 > **Wichtig bei Updates aus älteren Versionen:** Vor dem ersten Compose-Neustart nach diesem Update `bash scripts/setup.sh </dev/null` ausführen. Der Assistent übernimmt vorhandene Konferenzdienste in die neuen Profile und erhält Secrets und Daten. Ein bloßes `docker compose up` ohne Profilmigration reicht bei Altinstallationen nicht aus.
 
@@ -440,7 +440,7 @@ Alles Persistente liegt unter `data/` (konfigurierbar über `CONFIG`):
 - `data/caddy/` – Zertifikate und die vom Portal verwaltete Proxy-Konfiguration (`conf/Caddyfile`)
 - übrige Ordner – Jitsi-Konfiguration (wird beim Start neu erzeugt)
 
-Sicherung: `data/portal/` und `.env` regelmäßig geschützt sichern. Für eine vollständige Wiederherstellung müssen zusätzlich alle tatsächlich verwendeten persistenten Speicher (insbesondere Originale, Anlagen, Aufnahmen, DMS, Proxy-Konfiguration und gegebenenfalls RAG-Speicher) sowie der konkrete Compose-/Profilstand berücksichtigt werden. Sicherungen verschlüsselt aufbewahren und die Wiederherstellung testen. Für eine konsistente Kopie der Datenbank:
+Sicherung: `data/portal/` und `.env` regelmäßig geschützt sichern. Für eine vollständige Wiederherstellung müssen zusätzlich alle tatsächlich verwendeten persistenten Speicher (insbesondere Originale, Anlagen, Aufnahmen, DMS, Proxy-Konfiguration und selbst eingebundene persistente RAG-Speicher) sowie der konkrete Compose-/Profilstand berücksichtigt werden. Der mitgelieferte Qdrant-Cache liegt im flüchtigen tmpfs und wird nicht gesichert. Sicherungen verschlüsselt aufbewahren und die Wiederherstellung testen. Für eine konsistente Kopie der Datenbank:
 
 ```bash
 docker compose exec portal python -c "import sqlite3; s=sqlite3.connect('/data/portal.db'); d=sqlite3.connect('/data/backup.db'); s.backup(d)"

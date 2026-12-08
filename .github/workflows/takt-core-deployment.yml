@@ -28,15 +28,33 @@ jobs:
       - name: Validate core, conference and recording service graphs
         run: |
           docker compose config --quiet
-          test "$(docker compose config --services | sort | tr '\n' ' ')" = "caddy portal "
+          test "$(docker compose config --services | sort | tr '\n' ' ')" = "caddy portal qdrant "
           bash scripts/setup.sh --enable-conferences </dev/null
           docker compose config --quiet
-          test "$(docker compose config --services | sort | tr '\n' ' ')" = "caddy jicofo jvb portal prosody web "
+          test "$(docker compose config --services | sort | tr '\n' ' ')" = "caddy jicofo jvb portal prosody qdrant web "
           bash scripts/setup.sh --enable-recording </dev/null
           docker compose config --quiet
           docker compose config --services | grep -qx jibri
           bash scripts/setup.sh --disable-conferences </dev/null
-          test "$(docker compose config --services | sort | tr '\n' ' ')" = "caddy portal "
+          test "$(docker compose config --services | sort | tr '\n' ' ')" = "caddy portal qdrant "
+      - name: Validate Qdrant isolation and transient storage
+        run: |
+          docker compose config --format json > compose-core.json
+          python3 - <<'PYTEST'
+          import json
+          with open('compose-core.json') as file:
+              config = json.load(file)
+          services = config['services']
+          service = services['qdrant']
+          assert not service.get('ports')
+          assert not service.get('profiles')
+          assert set(service['networks']) == {'rag_private'}
+          assert config['networks']['rag_private']['internal'] is True
+          assert {name for name, svc in services.items() if 'rag_private' in svc.get('networks', {})} == {'portal', 'qdrant'}
+          assert service['tmpfs'] == ['/qdrant/storage:size=536870912']
+          assert service['cap_drop'] == ['ALL']
+          assert any(opt in {'no-new-privileges:true', 'no-new-privileges=true'} for opt in service['security_opt'])
+          PYTEST
       - name: Start core without Jitsi or Jibri
         run: docker compose up -d --build
       - name: Check HTTPS and portal readiness
@@ -47,11 +65,20 @@ jobs:
           done
           curl -fkSs --resolve portal.example.com:443:127.0.0.1 https://portal.example.com/readyz | grep -qx ok
           curl -fkSs --resolve portal.example.com:443:127.0.0.1 https://portal.example.com/login >/dev/null
-          test "$(docker compose ps --status running --services | sort | tr '\n' ' ')" = "caddy portal "
+          test "$(docker compose ps --status running --services | sort | tr '\n' ' ')" = "caddy portal qdrant "
           ! grep -q 'reverse_proxy web:80' data/caddy/conf/Caddyfile
+      - name: Check Qdrant readiness from the portal network
+        run: |
+          for i in {1..30}; do
+            if docker compose exec -T portal python -c "from urllib.request import urlopen; assert urlopen('http://qdrant:6333/readyz', timeout=2).status == 200"; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
       - name: Diagnose failed deployment
         if: failure()
-        run: docker compose logs --tail=120 caddy portal
+        run: docker compose logs --tail=120 caddy portal qdrant
       - name: Stop test services
         if: always()
         run: docker compose down -v
