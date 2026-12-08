@@ -39,6 +39,8 @@
 }
 .app-sidebar .app-nav-search > i { left: .85rem; }
 .app-sidebar .app-nav-search input:focus { background: var(--bs-body-bg); }
+/* The shortcut hint disappears on focus/input; give that space back to the query. */
+.app-sidebar .app-nav-search input:is(:focus, :not(:placeholder-shown)) { padding-inline-end: .65rem; }
 .app-sidebar .app-nav-rail-toggle {
   width: 2.6rem; height: 2.6rem;
   border: 1px solid var(--bs-border-color);
