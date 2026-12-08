@@ -120,8 +120,9 @@
   // Keep the server-rendered, non-JS fallback intact until we can measure
   // the actual display. Build each page without splitting floors or cards.
   const directory = document.querySelector('.sd-target-pages');
-  const pageCount = directory?.querySelector('[data-sg-page-count]');
   const stage = directory?.closest('.sd-stage');
+  const pageCount = stage?.querySelector('[data-sg-page-count]');
+  const counterOnlyFooter = pageCount?.closest('[data-sg-pagination-only]');
   const groups = new Map();
   let pages = [];
   let activePage = 0;
@@ -144,8 +145,10 @@
   function showDirectoryPage(index) {
     activePage = index;
     pages.forEach((page, i) => { page.hidden = i !== index; });
-    pageCount.hidden = pages.length < 2;
-    pageCount.textContent = pages.length > 1 ? 'Seite ' + (index + 1) + ' / ' + pages.length : '';
+    const rotating = pages.length > 1;
+    pageCount.hidden = !rotating;
+    if (counterOnlyFooter) counterOnlyFooter.hidden = !rotating;
+    pageCount.textContent = rotating ? 'Seite ' + (index + 1) + ' / ' + pages.length : '';
   }
 
   function fitDirectory() {
@@ -153,19 +156,34 @@
     clearInterval(pageTimer);
     const previousCard = pages[activePage]?.querySelector('.sd-target');
     pages = [];
-    // Reserve the counter even when measuring the first page. The 1px
-    // tolerance absorbs layout rounding at fractional kiosk scale factors.
-    pageCount.hidden = false;
-    pageCount.textContent = 'Seite 1 / 1';
-    directory.replaceChildren(pageCount);
+    directory.replaceChildren();
     stage.classList.add('sd-passive-fit');
+    // 1px tolerance for fractional kiosk scale factors.
     const fits = () => stage.getBoundingClientRect().height <= window.innerHeight + 1;
     const addPage = frame => {
       const page = frame.cloneNode(true);
-      directory.insertBefore(page, pageCount);
+      directory.append(page);
       pages.push(page);
       return page;
     };
+    // If everything fits without a page number, don't force a slideshow
+    // just because reserving its footer would take up another line.
+    pageCount.hidden = true;
+    if (counterOnlyFooter) counterOnlyFooter.hidden = true;
+    const onlyGroup = groups.size === 1 ? groups.values().next().value : null;
+    if (onlyGroup && onlyGroup.cards.length <= 6) {
+      addPage(onlyGroup.frame).querySelector('.sd-targets').append(...onlyGroup.cards);
+      if (fits()) {
+        showDirectoryPage(0);
+        return;
+      }
+      directory.replaceChildren();
+      pages = [];
+    }
+    // Reserve the fixed footer before sizing each rotating page.
+    if (counterOnlyFooter) counterOnlyFooter.hidden = false;
+    pageCount.hidden = false;
+    pageCount.textContent = 'Seite 1 / 1';
     for (const { frame, cards } of groups.values()) {
       let page = addPage(frame);
       let list = page.querySelector('.sd-targets');

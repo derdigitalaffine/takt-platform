@@ -94,7 +94,8 @@ body {overflow-x:hidden}
 .sd-target-info strong {font-size:clamp(1.06rem,min(2.6vw,4.5vh),3rem);line-height:1.15}
 .sd-target-info span,.sd-target-arrow span {font-size:clamp(.82rem,min(1.35vw,2.8vh),1.45rem)}
 .sd-target-info {overflow-wrap:anywhere}
-.sd-page-count {text-align:end}
+.sd-rotation-footer {display:flex;align-items:center;gap:12px;padding:0 2px;color:color-mix(in srgb,var(--sg-fg) 82%,transparent);font-size:clamp(.85rem,1.15vw,1.1rem);line-height:1.35}
+.sd-page-count {margin-inline-start:auto;text-align:end;white-space:nowrap;font-weight:650;font-variant-numeric:tabular-nums}
 .sd-special {padding:clamp(12px,2vh,28px);margin-bottom:clamp(12px,2vh,28px);border:2px solid currentColor;border-radius:16px}
 .sd-special h2 {font-size:clamp(1.25rem,min(3.6vw,5vh),4rem);margin:0 0 .35em}
 .sd-special p {font-size:clamp(1rem,2vw,1.75rem);margin:.25em 0 .6em}
@@ -148,8 +149,6 @@ body {overflow-x:hidden}
 .sd-passive .sd-target-people li {font-size:clamp(.98rem,min(1.44vw,2.7vh),1.7rem);line-height:1.25;font-weight:650;overflow-wrap:anywhere}
 .sd-passive .sd-target-people li+li::before {content:"·";display:inline-block;margin-right:12px;color:var(--sg-accent);font-weight:800}
 .sd-passive .sd-target-location {font-size:clamp(.75rem,1vw,1.08rem);font-weight:570;color:color-mix(in srgb,var(--sg-fg) 79%,transparent)}
-.sd-passive .sd-page-count {font-size:clamp(.74rem,1vw,1rem);color:color-mix(in srgb,var(--sg-fg) 80%,transparent);font-weight:650}
-.sd-passive .sd-footer {padding-top:10px}
 .sd-passive .sd-special {border:2px solid var(--sg-accent);background:color-mix(in srgb,var(--sg-accent) 10%,var(--sg-bg));border-radius:12px}
 .sd-passive .sd-special h2 {font-weight:830}
 @media(orientation:portrait), (max-width:800px) {
@@ -228,14 +227,12 @@ body .sd-stage.sd-passive.sd-passive-fit {gap:clamp(8px,1.3vh,20px)}
 .sd-passive-fit .sd-title-row {margin-bottom:clamp(8px,1.4vh,18px)}
 .sd-passive-fit .sd-directory-page {gap:clamp(6px,1vh,12px)}
 .sd-passive-fit .sd-floor-bar {padding-block:clamp(3px,.6vh,8px)}
-.sd-passive-fit .sd-page-count {line-height:1.35;font-size:clamp(.85rem,1.2vw,1.2rem);font-variant-numeric:tabular-nums}
 .sd-passive-fit .sd-special {margin-bottom:clamp(8px,1.4vh,18px);padding:clamp(8px,1.25vh,20px)}
 .sd-passive-fit .sd-special h2 {margin-bottom:.2em}
 .sd-passive-fit .sd-special p {margin:.2em 0 .4em}
 .sd-passive-fit .sd-special .sd-target {min-height:0}
 body .sd-passive .sd-special .sd-targets,
 body .sd-passive .sd-manual {grid-template-columns:minmax(0,1fr)}
-.sd-passive-fit .sd-footer {padding-top:clamp(4px,.75vh,10px)}
 @media (max-height:760px) {
   body .sd-stage.sd-passive.sd-passive-fit {padding-block:clamp(10px,2vh,20px)}
   .sd-passive-fit .sd-target {min-height:clamp(88px,16vh,138px);padding-block:clamp(8px,1.3vh,16px)}

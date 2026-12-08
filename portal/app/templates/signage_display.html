@@ -13,6 +13,7 @@
   {% if design.stylesheet %}<link rel="stylesheet" href="{{ design.stylesheet }}">{% endif %}
 </head>
 <body class="{{ design.css_class }}" data-sg-design="{{ design_key }}" data-sg-screen-version="{{ screen.version }}" data-sg-auto-refresh="{{ (30 if passive or special else 60) if refresh else 0 }}" style="--sg-bg:{{ theme.background }};--sg-fg:{{ theme.foreground }};--sg-accent:{{ theme.accent }}">
+  {% set show_directory = passive and destinations and (not special or special.mode == 'overlay') %}
   <main class="sd-stage{{ ' sd-passive' if passive else '' }}" aria-label="Digitale Anzeige {{ screen.name }}">
     {% if design.header_template %}
       {% include design.header_template %}
@@ -66,7 +67,6 @@
             </section>
           {% endfor %}
           {% endfor %}
-          <span class="sd-page-count" data-sg-page-count aria-live="off"></span>
         </div>
         {% elif not manual_direction %}
         <p class="sd-empty">Für diesen Bereich sind derzeit keine Ziele verfügbar.</p>
@@ -134,7 +134,16 @@
       {% endif %}
       {% endif %}
     </section>
+    {% if passive %}
+      {% if show_directory or not refresh %}
+      <footer class="sd-rotation-footer"{% if refresh %} data-sg-pagination-only hidden{% endif %}>
+        {% if not refresh %}<span>Vorschau · keine automatische Aktualisierung</span>{% endif %}
+        {% if show_directory %}<span class="sd-page-count" data-sg-page-count aria-live="off" hidden></span>{% endif %}
+      </footer>
+      {% endif %}
+    {% else %}
     <footer class="sd-footer"><span>{{ ui.product }} · Digitale Informationen</span><span>{{ 'Anzeige wird automatisch aktualisiert' if refresh else 'Vorschau · keine automatische Aktualisierung' }}</span></footer>
+    {% endif %}
   </main>
   <section class="sd-stale-overlay" data-sg-stale hidden role="alert" aria-live="assertive">
     <div class="sd-stale-message">

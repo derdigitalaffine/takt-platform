@@ -56,11 +56,16 @@ def exercise_passive_rotation(browser):
                 count = page.locator("[data-sg-target-page]").count()
                 assert count > 1, (design, width, height, count)
                 seen = []
+                counter = page.locator("footer [data-sg-page-count]")
+                expect(counter).to_be_visible()
+                expect(page.locator("footer")).not_to_contain_text("Anzeige wird automatisch aktualisiert")
+                counter_y = counter.bounding_box()["y"]
                 first = page.locator("[data-sg-target-page]:visible .sd-target-room").first.inner_text()
                 for n in range(count):
                     current = page.locator("[data-sg-target-page]:visible")
                     expect(current).to_have_count(1)
-                    expect(page.locator("[data-sg-page-count]")).to_have_text(f"Seite {n+1} / {count}")
+                    expect(counter).to_have_text(f"Seite {n+1} / {count}")
+                    assert abs(counter.bounding_box()["y"] - counter_y) <= 1, (design, width, height, n)
                     seen += current.locator(".sd-target-room").all_inner_texts()
                     expect(current.locator(".sd-floor-context")).to_have_text("Standort Otterberg")
                     expect(current.locator(".sd-target-location")).to_have_count(0)
@@ -190,6 +195,8 @@ def exercise():
             expect(kiosk.get_by_text("Anja Zander", exact=True)).to_be_visible()
             expect(kiosk.get_by_text("Lars Berg", exact=True)).to_have_count(0)
             expect(kiosk.locator(".sd-target-room")).to_contain_text("Raum 01")
+            expect(kiosk.locator("[data-sg-target-page]:visible")).to_have_count(1)
+            expect(kiosk.locator("footer.sd-rotation-footer")).to_be_hidden()
             expect(kiosk.locator(".sd-target-people li")).to_have_count(1)
             expect(kiosk.locator("button, input, select, details")).to_have_count(0)
             assert kiosk.evaluate("document.documentElement.scrollWidth === innerWidth")
@@ -200,6 +207,10 @@ def exercise():
             expect(kiosk.locator("[data-sg-stale]")).to_be_visible()
             expect(kiosk.get_by_text("Informationen momentan nicht verfügbar")).to_be_visible()
             kiosk.close()
+
+        page.goto(f"{BASE}/signage/{screen_id}/preview")
+        expect(page.locator("footer.sd-rotation-footer")).to_contain_text("Vorschau")
+        expect(page.locator("footer [data-sg-page-count]")).to_be_hidden()
 
         # Central building action is configured once and picked up by the
         # existing passive corridor without editing its individual settings.
