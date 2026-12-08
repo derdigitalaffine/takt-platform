@@ -466,7 +466,7 @@ a.dash-num:hover > span { text-decoration: underline; }
 .nav-group-toggle:hover { color: var(--bs-body-color); background: var(--bs-tertiary-bg); }
 .nav-group-toggle:focus-visible { outline: 2px solid rgba(var(--bs-primary-rgb), .6); }
 .nav-group-toggle i { font-size: .65rem; transition: transform .18s ease; }
-.nav-group:not(.is-open) .nav-group-toggle i { transform: rotate(-90deg); }
+.nav-group:not(.is-open) .nav-group-chevron { transform: rotate(-90deg); }
 .nav-group.has-active .nav-group-toggle { color: var(--bs-body-color); }
 .nav-group-body { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr; transition: grid-template-rows .18s ease; }
 .nav-group-body > ul { overflow: hidden; min-height: 0; gap: .1rem; }
@@ -495,15 +495,14 @@ a.dash-num:hover > span { text-decoration: underline; }
 @media (min-width: 992px) {
   .app-aside.is-rail { flex: 0 0 4.25rem; width: 4.25rem; max-width: 4.25rem; }
   .app-main.is-rail { flex: 1 1 0; width: auto; max-width: none; }
-  .app-aside.is-rail .app-nav-search, .app-aside.is-rail .nav-label, .app-aside.is-rail .nav-group-toggle span { display: none; }
+  .app-aside.is-rail .app-nav-search, .app-aside.is-rail .nav-group-toggle span { display: none; }
   .app-aside.is-rail .app-nav-tools { justify-content: center; padding-inline: .25rem; }
   .app-aside.is-rail .app-nav { padding-inline: .35rem; }
   .app-aside.is-rail .nav-link { justify-content: center; padding-inline: 0; }
   .app-aside.is-rail .nav-link i { opacity: 1; font-size: 1.05rem; }
   .app-aside.is-rail .nav-link .badge { position: absolute; top: .15rem; right: .15rem; font-size: .6rem; }
   .app-aside.is-rail .nav-group { margin-top: .25rem; border-top: 1px solid var(--bs-border-color-translucent); }
-  .app-aside.is-rail .nav-group-toggle, .app-aside.is-rail .nav-group-title span, .app-aside.is-rail .nav-pin { display: none; }
-  .app-aside.is-rail .nav-group-body { grid-template-rows: 1fr !important; }
+  .app-aside.is-rail .nav-group-title span, .app-aside.is-rail .nav-pin, .app-aside.is-rail .nav-group-body { display: none; }
 }
 .nav-group-toggle span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
