@@ -165,6 +165,8 @@ with tempfile.TemporaryDirectory(prefix='takt-navigation-') as root:
                 expect(admin_results.locator('a').first).to_be_focused()
                 admin_results.locator('a').first.press('Enter')
                 expect(a).to_have_url(BASE+'/signage/fleet')
+                expect(a.get_by_role('heading', name='Geräte & Betriebszustand', exact=True)).to_be_visible()
+                a.wait_for_load_state('load')  # The new page must have attached its search event handlers.
                 admin_search.fill('Dokumentenablage')
                 expect(admin_results.locator('a').first).to_have_attribute('href', '/dms')
                 admin_search.fill('DMS Aktenplan')

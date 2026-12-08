@@ -14,6 +14,7 @@ with SessionLocal() as db:
     db.add_all([planner,member])
     if os.getenv('TAKT_NAVIGATION_BROWSER_TEST') == '1':
         set_setting(db,'module_signage','1')
+        set_setting(db,'module_dms','1')
         db.add(User(name='Nora Navigation',email='navigation-admin@example.org',
                     password_hash=hash_password('browser-test-password'),is_admin=True))
     db.flush()
