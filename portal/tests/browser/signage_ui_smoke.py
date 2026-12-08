@@ -16,6 +16,54 @@ from playwright.sync_api import expect, sync_playwright
 BASE = "http://127.0.0.1:8786"
 
 
+
+def exercise_passive_rotation(browser):
+    for i, design in enumerate(("modern", "vg_classic", "civic")):
+        for overlay in (False, True):
+            sid = 101 + i * 2 + overlay
+            for width, height in ((1920, 1080), (1280, 720), (540, 960)):
+                page = browser.new_page(viewport={"width": width, "height": height}, reduced_motion="reduce")
+                page.clock.install()
+                # Skip periodic re-authorization in this geometry test; it is
+                # exercised separately at the actual public endpoint below.
+                def geometry_fixture(route):
+                    response = route.fetch()
+                    route.fulfill(response=response, body=response.text().replace(
+                        'data-sg-auto-refresh="30"', 'data-sg-auto-refresh="0"'))
+                page.route(f"**/signage/view/{sid}", geometry_fixture)
+                page.goto(f"{BASE}/signage/view/{sid}")
+                expect(page.locator("body")).to_have_attribute("data-sg-design", design)
+                expect(page.locator(".sd-passive-fit")).to_be_visible()
+                expect(page.locator("input, button, select, details")).to_have_count(0)
+                count = page.locator("[data-sg-target-page]").count()
+                assert count > 1, (design, width, height, count)
+                seen = []
+                first = page.locator("[data-sg-target-page]:visible .sd-target-room").first.inner_text()
+                for n in range(count):
+                    current = page.locator("[data-sg-target-page]:visible")
+                    expect(current).to_have_count(1)
+                    expect(page.locator("[data-sg-page-count]")).to_have_text(f"Seite {n+1} / {count}")
+                    seen += current.locator(".sd-target-room").all_inner_texts()
+                    bounds = page.locator(".sd-stage").bounding_box()
+                    assert bounds and bounds["height"] <= height + 1, (design, overlay, width, height, n, bounds)
+                    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+                    if n == 0:
+                        expect(current.get_by_text("Links", exact=True)).to_be_visible()
+                    if overlay and n < 3:
+                        expect(page.locator(".sd-special")).to_be_visible()
+                    # Keep the independent 45-second safety timer from changing
+                    # the fixture while checking every page's geometry.
+                    if overlay:
+                        page.locator(".sd-special").evaluate(
+                            "(node) => node.dataset.sgSpecialUntil = new Date(Date.now() + 45000).toISOString()")
+                    page.clock.fast_forward(15_000)
+                assert seen == [f"Raum N-{n:02d}" for n in range(1, 9)], seen
+                expect(page.locator("[data-sg-target-page]:visible .sd-target-room").first).to_have_text(first)
+                page.set_viewport_size({"width": 720, "height": 900})
+                page.clock.run_for(200)
+                expect(page.locator("[data-sg-target-page]:visible .sd-target-room").first).to_have_text(first)
+                page.close()
+
 def exercise():
     options = {}
     executable = os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH")
@@ -207,6 +255,23 @@ def exercise():
         search_page.evaluate("window.dispatchEvent(new Event('online'))")
         expect(search_page.get_by_text("Neues Bürgerbüro", exact=True)).to_be_visible()
         search_page.close()
+        exercise_passive_rotation(browser)
+        # Re-authorizing an unchanged special extends its safety deadline
+        # without restarting the slideshow and starving later pages.
+        rotation = browser.new_page(viewport={"width": 540, "height": 960})
+        rotation.clock.install()
+        rotation.goto(BASE + "/signage/view/102")
+        rotation.clock.fast_forward(15_000)
+        indicator = rotation.locator("[data-sg-page-count]")
+        expect(indicator).to_contain_text("Seite 2 /")
+        prior_expiry = rotation.locator(".sd-special").get_attribute("data-sg-special-until")
+        with rotation.expect_response("**/signage/view/102"):
+            rotation.evaluate("window.dispatchEvent(new Event('online'))")
+        expect(rotation.locator(".sd-special")).not_to_have_attribute("data-sg-special-until", prior_expiry)
+        expect(indicator).to_contain_text("Seite 2 /")
+        rotation.clock.fast_forward(15_000)
+        expect(indicator).to_contain_text("Seite 3 /")
+        rotation.close()
         browser.close()
 
 

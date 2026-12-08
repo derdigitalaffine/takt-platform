@@ -1,10 +1,15 @@
 """Isolated fixtures for the passive-signage browser smoke test."""
+import json
+from datetime import timedelta
+
 from sqlalchemy import select
-from app.db import Organization, SessionLocal, User, init_db, set_setting
+from app.db import Organization, SessionLocal, User, init_db, set_setting, utcnow
 from app.org_models import OrgMembership
 from app.main import app
 from app.security import hash_password
-from app.signage_models import SignageBuilding, SignageFloor, SignageRoom, SignageWayEdge, SignageWayNode, SignageOffice
+from app.signage_models import (SignageBuilding, SignageDestinationOverride, SignageFloor,
+                                SignageOffice, SignagePassiveConfig, SignagePublicDestination,
+                                SignageRoom, SignageScreen, SignageSpecial, SignageWayEdge, SignageWayNode)
 
 init_db()
 with SessionLocal() as db:
@@ -43,4 +48,40 @@ with SessionLocal() as db:
     public_user = db.scalar(select(User).where(User.email == "anja-sg@example.org"))
     db.add(SignageOffice(user_id=public_user.id, room_id=room.id,
                          public=True, is_primary=True))
+    annex = SignageBuilding(name="Verwaltungszentrum Nord")
+    db.add(annex)
+    db.flush()
+    floors = [SignageFloor(building_id=annex.id, name=label, level=i) for i, label in
+              enumerate(("Erdgeschoss", "Erstes Obergeschoss"))]
+    db.add_all(floors)
+    db.flush()
+    names = ("Bürgerservice für Melde- und Passangelegenheiten", "Wohngeld und Wohnberechtigung",
+             "Verkehrsangelegenheiten und Sondernutzung", "Soziale Leistungen und Familienberatung",
+             "Standesamt und Eheschließungen", "Gemeindekasse und Vollstreckung",
+             "Bauverwaltung und Genehmigungsverfahren", "Rentenberatung und Versicherungsfragen")
+    rooms = [SignageRoom(floor_id=floors[i // 4].id, number=f"N-{i+1:02d}", name=name)
+             for i, name in enumerate(names)]
+    db.add_all(rooms)
+    db.flush()
+    db.add_all(SignagePublicDestination(room_id=room.id) for room in rooms)
+    for i, name in enumerate(("Marlène Löwenstein-Sommer", "Alexander Schmitt-Birkenfeld",
+                              "Katharina Winter-Neumann")):
+        staff = User(name=name, email=f"annex-{i}@example.org", password_hash=public_user.password_hash)
+        db.add(staff)
+        db.flush()
+        db.add(SignageOffice(user_id=staff.id, room_id=rooms[0].id, public=True, is_primary=True))
+    for i, design in enumerate(("modern", "vg_classic", "civic")):
+        for overlay in (False, True):
+            sid = 101 + i * 2 + overlay
+            db.add(SignageScreen(id=sid, name="Wegweiser im Verwaltungszentrum", kind="sign_building",
+                                 visibility="public", theme_json=json.dumps({"design": design})))
+            db.flush()
+            db.add(SignagePassiveConfig(screen_id=sid, building_id=annex.id))
+            db.add(SignageDestinationOverride(screen_id=sid, room_id=rooms[0].id, arrow="left"))
+            if overlay:
+                now = utcnow()
+                db.add(SignageSpecial(screen_id=sid, room_id=rooms[-1].id, preset="event",
+                                      title="Heute: zusätzliche Beratung", message="Termine bitte am Empfang bestätigen lassen.",
+                                      priority=50, starts_at=now-timedelta(hours=1),
+                                      ends_at=now+timedelta(hours=1), published=True, mode="overlay"))
     db.commit()

@@ -56,6 +56,7 @@
     const clone = stage.cloneNode(true);
     clone.querySelectorAll('.sd-search-status').forEach(el => el.remove());
     clone.querySelectorAll('[data-sg-time], [data-sg-date]').forEach(el => { el.textContent = ''; });
+    clone.querySelectorAll('[data-sg-special-until]').forEach(el => { el.dataset.sgSpecialUntil = ''; });
     return [doc.body.className, doc.body.getAttribute('style'), doc.title, clone.outerHTML].join('\n');
   }
   const initialProjection = projection(document);
@@ -64,6 +65,7 @@
   // A kiosk must not pass stale room occupancy or special-operation directions
   // off as current after losing the connection. Probe a same-origin, verified
   // display document before reloading; never cache protected display content.
+  const special = document.querySelector('[data-sg-special-until]');
   const refreshSeconds = Number(document.body.dataset.sgAutoRefresh || 0);
   const staleOverlay = document.querySelector('[data-sg-stale]');
   if (refreshSeconds > 0 && staleOverlay) {
@@ -93,7 +95,12 @@
         document.body.dataset.sgLastVerified = String(Date.now());
         // Re-authorize on every probe but only reload when content changes.
         // Stale data is masked until a fresh, authorized response arrives.
-        if (nextProjection !== initialProjection || !staleOverlay.hidden) window.location.reload();
+        if (nextProjection !== initialProjection || !staleOverlay.hidden || special?.hidden) {
+          window.location.reload();
+        } else if (special) {
+          // A fresh time limit alone must not restart the rotation.
+          special.dataset.sgSpecialUntil = incoming.querySelector('[data-sg-special-until]').dataset.sgSpecialUntil;
+        }
       } catch (_) {
         showStale();
       } finally {
@@ -110,26 +117,94 @@
     });
     if (navigator.onLine === false) showStale();
   }
-  const pages = Array.from(document.querySelectorAll('[data-sg-target-page]'));
-  const pageCount = document.querySelector('[data-sg-page-count]');
-  if (pages.length > 1 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    const start = Date.now();
-    function showPage() {
-      const index = Math.floor((Date.now() - start) / 15000) % pages.length;
-      pages.forEach((page, i) => { page.hidden = i !== index; });
-      if (pageCount) pageCount.textContent = (index + 1) + ' / ' + pages.length;
+  // Keep the server-rendered, non-JS fallback intact until we can measure
+  // the actual display. Build each page without splitting floors or cards.
+  const directory = document.querySelector('.sd-target-pages');
+  const pageCount = directory?.querySelector('[data-sg-page-count]');
+  const stage = directory?.closest('.sd-stage');
+  const groups = new Map();
+  let pages = [];
+  let activePage = 0;
+  let pageTimer;
+  let resizeTimer;
+  directory?.querySelectorAll('[data-sg-target-page]').forEach(page => {
+    const key = page.dataset.sgTargetGroup ?? page;
+    const list = page.querySelector('.sd-targets');
+    if (!list) return;
+    if (!groups.has(key)) {
+      const frame = page.cloneNode(false);
+      const heading = page.querySelector('.sd-floor-bar');
+      if (heading) frame.append(heading.cloneNode(true));
+      frame.append(list.cloneNode(false));
+      groups.set(key, { frame, cards: [] });
     }
-    showPage();
-    setInterval(showPage, 1000);
+    groups.get(key).cards.push(...list.children);
+  });
+
+  function showDirectoryPage(index) {
+    activePage = index;
+    pages.forEach((page, i) => { page.hidden = i !== index; });
+    pageCount.hidden = pages.length < 2;
+    pageCount.textContent = pages.length > 1 ? 'Seite ' + (index + 1) + ' / ' + pages.length : '';
   }
-  const special = document.querySelector('[data-sg-special-until]');
+
+  function fitDirectory() {
+    if (!stage || !pageCount || !groups.size) return;
+    clearInterval(pageTimer);
+    const previousCard = pages[activePage]?.querySelector('.sd-target');
+    pages = [];
+    // Reserve the counter even when measuring the first page. The 1px
+    // tolerance absorbs layout rounding at fractional kiosk scale factors.
+    pageCount.hidden = false;
+    pageCount.textContent = 'Seite 1 / 1';
+    directory.replaceChildren(pageCount);
+    stage.classList.add('sd-passive-fit');
+    const fits = () => stage.getBoundingClientRect().height <= window.innerHeight + 1;
+    const addPage = frame => {
+      const page = frame.cloneNode(true);
+      directory.insertBefore(page, pageCount);
+      pages.push(page);
+      return page;
+    };
+    for (const { frame, cards } of groups.values()) {
+      let page = addPage(frame);
+      let list = page.querySelector('.sd-targets');
+      for (const card of cards) {
+        list.append(card);
+        if (list.children.length > 1 && (!fits() || list.children.length > 6)) {
+          card.remove();
+          page.hidden = true;
+          page = addPage(frame);
+          list = page.querySelector('.sd-targets');
+          list.append(card);
+        }
+      }
+      page.hidden = true;
+    }
+    const previousIndex = previousCard ? pages.findIndex(page => page.contains(previousCard)) : -1;
+    showDirectoryPage(Math.max(0, previousIndex));
+    // Discrete cuts, no animation, and no interaction required from visitors.
+    if (pages.length > 1) {
+      pageTimer = setInterval(() => showDirectoryPage((activePage + 1) % pages.length), 15000);
+    }
+  }
+
+  if (groups.size) {
+    fitDirectory();
+    window.addEventListener('load', fitDirectory, { once: true });
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(fitDirectory, 120);
+    }, { passive: true });
+    document.fonts?.ready.then(fitDirectory);
+  }
   if (special) {
-    const expiresAt = Date.parse(special.dataset.sgSpecialUntil);
     const fallback = document.querySelector('[data-sg-expired]');
     function hideExpired() {
-      if (Date.now() < expiresAt) return;
+      if (special.hidden || Date.now() < Date.parse(special.dataset.sgSpecialUntil)) return;
       special.hidden = true;
       if (fallback) fallback.hidden = false;
+      fitDirectory();
     }
     hideExpired();
     setInterval(hideExpired, 1000);
