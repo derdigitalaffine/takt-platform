@@ -102,8 +102,8 @@ def collect(db, user, modules, *, now=None):
                 detail += f' · Start am {to_local(task.starts_at):%d.%m.%Y}'
             item = entry(task.source_type if task.source_type in {'anliegen', 'kita_be'} else 'native', task.title, f'/aufgaben/{task.id}', 'Freigabe prüfen' if review else 'Öffnen', task.due_at,
                          scope="proxy" if proxy else "personal", detail=detail + (" · Vertretung" if proxy else ""), native_id=task.id, status=task.status, priority=task.priority, tags=task.tags,
-                         assignee=task.responsible_name, updated_at=task.updated_at, seen_at=task.seen_at,
-                         starts_at=task.starts_at, blocked=blocked, version=task.version, may_work=native.may_work(user,task), may_plan=native.may_edit(user,task),
+                         assignee=task.responsible_name, due_has_time=task.due_has_time, updated_at=task.updated_at, seen_at=task.seen_at,
+                         starts_at=task.starts_at, blocked=blocked, version=task.version, may_work=native.may_work(user,task), may_plan=(not task.archived_at and task.status not in {'done','cancelled'} and native.may_edit(user,task)),
                          status_choices=native.status_choices(user,task,blocked=blocked,unfinished=task.id in unfinished),
                          dependencies=[dict(id=b.id, title=b.title) for b in predecessors if b.id in visible_ids])
             if task.archived_at:

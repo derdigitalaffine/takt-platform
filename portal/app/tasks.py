@@ -170,6 +170,19 @@ def local_date(value, *, date_only=False):
         raise Invalid('Bitte ein gültiges Datum und eine im Portal eindeutige Uhrzeit eingeben.') from None
 
 
+def deadline_values(day, clock, starts):
+    day = str(day or '').strip()
+    clock = str(clock or '').strip()
+    if clock and not day:
+        raise Invalid('Zur Uhrzeit fehlt noch das Fälligkeitsdatum.')
+    if clock and not re.fullmatch(r'\d{2}:\d{2}', clock):
+        raise Invalid('Bitte die Uhrzeit im Format HH:MM angeben.')
+    due = local_date(day + ('T' + clock if clock else ''), date_only=not clock) if day else None
+    if starts and due and starts > due:
+        raise Invalid('Der Start muss vor der Fälligkeit liegen.')
+    return due, bool(clock)
+
+
 def values(db, data, user, *, existing=None):
     title = str(data.get('title', '')).strip()
     if not title or len(title) > 300:
@@ -195,18 +208,10 @@ def values(db, data, user, *, existing=None):
         raise Invalid('Bitte eine gültige Gruppe auswählen.')
     if group and not manager(user) and not db.get(GroupMember, (group.id, user.id)) and (existing is None or existing.group_id!=group.id):
         raise Invalid('Sie können nur eine Ihrer eigenen Gruppen als Kontext wählen.')
-    day = str(data.get('due_date', '')).strip()
-    clock = str(data.get('due_time', '')).strip()
-    if clock and not day:
-        raise Invalid('Zur Uhrzeit fehlt noch das Fälligkeitsdatum.')
-    if clock and not re.fullmatch(r'\d{2}:\d{2}', clock):
-        raise Invalid('Bitte die Uhrzeit im Format HH:MM angeben.')
-    due = local_date(day + ('T' + clock if clock else ''), date_only=not clock) if day else None
     starts = local_date(str(data.get('starts_at', '')).strip())
-    if starts and due and starts > due:
-        raise Invalid('Der Start muss vor der Fälligkeit liegen.')
+    due, has_time = deadline_values(data.get('due_date', ''), data.get('due_time', ''), starts)
     return dict(title=title, description=description, assignee_id=None if external else assignee.id, external_name=external_name, external_email=external_email, group_id=group.id if group else None,
-                priority=priority, due_at=due, due_has_time=bool(clock), starts_at=starts,
+                priority=priority, due_at=due, due_has_time=has_time, starts_at=starts,
                 tags=tags(data.get('tags', '')), requires_review=str(data.get('requires_review', '')) in {'1', 'on', 'true'})
 
 
@@ -241,10 +246,43 @@ def create(db, user, data, *, source_type='', source_id='', source_key=None, sch
     return row
 
 
-def update(db, user, row, data):
+def require_planner(user, row):
     from .task_boards import editor
     if not may_edit(user, row) and (row.source_type == "kita_be" or not editor(user,row)):
         raise HTTPException(403, 'Nur Ersteller und Aufgabenverwaltung können die Planung ändern.')
+
+
+def reschedule_deadline(db, user, row, data):
+    """Update only the deadline; retain the exact start and unrelated fields."""
+    require_planner(user, row)
+    check_version(row, data)
+    if row.archived_at or row.status in {'done', 'cancelled'}:
+        raise Invalid('Für abgeschlossene oder archivierte Aufgaben lässt sich die Frist hier nicht ändern.')
+    if data.get('clear_deadline') == '1':
+        due, has_time = None, False
+    else:
+        if not str(data.get('due_date', '')).strip():
+            raise Invalid('Bitte wählen Sie ein Fälligkeitsdatum.')
+        local_due = to_local(row.due_at)
+        # A calendar drop only supplies a date; it must retain any explicit time.
+        clock = data.get('due_time', local_due.strftime('%H:%M') if local_due and row.due_has_time else '')
+        due, has_time = deadline_values(data['due_date'], clock, row.starts_at)
+    if (due, has_time) == (row.due_at, row.due_has_time):
+        return False
+
+    def label(value, timed):
+        return to_local(value).strftime('%d.%m.%Y %H:%M' if timed else '%d.%m.%Y') if value else 'Ohne Frist'
+
+    audit(db, row, user, 'due_at', f'Frist: {label(row.due_at, row.due_has_time)} → {label(due, has_time)}')
+    row.due_at, row.due_has_time = due, has_time
+    if row.source_type == 'kita_be':
+        from .kita_be_tasks import sync_reminder
+        sync_reminder(db, row)
+    return True
+
+
+def update(db, user, row, data):
+    require_planner(user, row)
     check_version(row, data)
     clean = values(db, data, user, existing=row)
     if row.source_type == "kita_be":

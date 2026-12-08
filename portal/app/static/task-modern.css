@@ -124,3 +124,49 @@
 @media (forced-colors: active) {
   .task-focus-link[aria-current="page"] { outline: 2px solid Highlight; }
 }
+
+/* Same native deadline form in the list and calendar; no JS required. */
+.task-deadline-editor { min-width: 0; max-width: 100%; }
+.task-deadline-editor > summary { list-style: none; }
+.task-deadline-editor[open] { flex: 1 1 100%; width: 100%; }
+.task-work-row:has(.task-deadline-editor[open]) .task-work-actions { width: 100%; }
+.task-deadline-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,8.6rem),1fr));
+  gap: .45rem;
+  padding: .6rem;
+  background: var(--bs-tertiary-bg);
+  border: 1px solid var(--bs-border-color);
+  border-radius: .65rem;
+}
+.task-deadline-editor > .task-deadline-form { margin-top: .35rem; }
+.task-deadline-form > div { min-width: 0; }
+.task-deadline-form .form-label { margin-bottom: .2rem; }
+.task-deadline-form .form-control { min-width: 0; }
+.task-deadline-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .35rem; }
+.task-calendar-day.task-calendar-drop-target {
+  outline: 2px solid var(--bs-primary);
+  outline-offset: -2px;
+  background: var(--bs-primary-bg-subtle);
+}
+.task-calendar-entry + .task-calendar-entry { margin-top: .5rem; }
+.task-calendar-entry .task-deadline-editor > summary { padding-inline: .35rem; font-size: .73rem; white-space: normal; }
+.task-calendar-entry .task-deadline-form { padding-inline: .35rem; }
+.task-calendar-entry .task-deadline-form input { padding-inline: .3rem; }
+@media (min-width: 768px) {
+  /* Keep the calendar grid aligned when a column's editor opens. */
+  .task-calendar-entry .task-deadline-editor { position: relative; }
+  .task-calendar-entry .task-deadline-form {
+    position: absolute;
+    z-index: 8;
+    inset-block-start: 100%;
+    inset-inline-start: 0;
+    width: 19rem;
+    padding: .65rem;
+    box-shadow: var(--bs-box-shadow);
+  }
+  .task-calendar-day:is(:nth-child(7n + 5),:nth-child(7n + 6),:nth-child(7n)) .task-deadline-form {
+    inset-inline-start: auto;
+    inset-inline-end: 0;
+  }
+}

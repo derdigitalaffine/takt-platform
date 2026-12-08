@@ -1,0 +1,28 @@
+{% macro deadline_editor(item, csrf, back, compact=false) %}
+{% if back and item.get('may_plan') and item.get('native_id') %}
+<details name="task-deadline-editor" class="task-deadline-editor {{'task-deadline-compact' if compact}}">
+  <summary class="btn btn-sm btn-outline-secondary" aria-label="{{'Frist ändern' if item.due else 'Frist setzen'}}: {{item.title}}">
+    <i class="fa-solid fa-calendar-days" aria-hidden="true"></i> <span>{{'Frist ändern' if item.due else 'Frist setzen'}}</span>
+  </summary>
+  <form method="post" action="/aufgaben/ansicht-aktion" class="task-deadline-form">
+    <input type="hidden" name="csrf" value="{{csrf}}">
+    <input type="hidden" name="task_id" value="{{item.native_id}}">
+    <input type="hidden" name="version" value="{{item.version}}">
+    <input type="hidden" name="edit_deadline" value="1">
+    <input type="hidden" name="back" value="{{back}}">
+    <div>
+      <label class="form-label small" for="task-deadline-date-{{item.native_id}}">Fällig am</label>
+      <input type="date" id="task-deadline-date-{{item.native_id}}" name="due_date" class="form-control form-control-sm" value="{{item.due|local('%Y-%m-%d') if item.due else ''}}" required>
+    </div>
+    <div>
+      <label class="form-label small" for="task-deadline-time-{{item.native_id}}">Uhrzeit (optional)</label>
+      <input type="time" id="task-deadline-time-{{item.native_id}}" name="due_time" class="form-control form-control-sm" value="{{item.due|local('%H:%M') if item.due and item.due_has_time else ''}}">
+    </div>
+    <div class="task-deadline-actions">
+      <button class="btn btn-sm btn-outline-primary" type="submit">Frist speichern</button>
+      {% if item.due %}<button class="btn btn-sm btn-outline-secondary" type="submit" name="clear_deadline" value="1" formnovalidate>Frist entfernen</button>{% endif %}
+    </div>
+  </form>
+</details>
+{% endif %}
+{% endmacro %}
