@@ -43,6 +43,8 @@
 
 Du möchtest auf einem Bildschirm zeigen, wer wo sitzt oder wohin Besucher gehen sollen?
 
+Passive Gebäude- und Geschosswegweiser kommen ohne Touch und Maus aus. Sie teilen längere Listen automatisch in Bildschirmseiten auf, statt Ziele abzuschneiden oder die Schrift zu verkleinern. Die Geschossüberschrift bleibt auf jeder Seite sichtbar. Passt alles auf eine Seite, bleibt die Ansicht stehen; sonst wechselt sie alle 15 Sekunden ohne Animation.
+
 1. **Digital Signage** öffnen.
 2. Passende Anzeige beziehungsweise Standort auswählen.
 3. Räume, Personen oder Wegweiserangaben nach den vorhandenen Funktionen zuordnen.

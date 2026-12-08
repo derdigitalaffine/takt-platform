@@ -217,3 +217,26 @@ body {overflow-x:hidden}
   .sd-target-has-direction.sd-target-has-room .sd-target-room-block {grid-column:2;justify-items:start}
   .sd-target-has-direction.sd-target-has-room .sd-target-info {grid-column:2}
 }
+
+/* Read at a distance: spend the available height on destinations, not
+   duplicated chrome. Use whitespace, rather than tiny text, to fit pages. */
+body .sd-stage.sd-passive.sd-passive-fit {gap:clamp(8px,1.3vh,20px)}
+.sd-passive-fit .sd-header {padding-bottom:clamp(6px,1vh,14px)}
+.sd-passive-fit .sd-title-row {margin-bottom:clamp(8px,1.4vh,18px)}
+.sd-passive-fit .sd-title-row h1 {max-width:34ch}
+.sd-passive-fit .sd-directory-page {gap:clamp(6px,1vh,12px)}
+.sd-passive-fit .sd-floor-bar {padding-block:clamp(3px,.6vh,8px)}
+.sd-passive-fit .sd-page-count {line-height:1.35;font-size:clamp(.85rem,1.2vw,1.2rem);font-variant-numeric:tabular-nums}
+.sd-passive-fit .sd-special {margin-bottom:clamp(8px,1.4vh,18px);padding:clamp(8px,1.25vh,20px)}
+.sd-passive-fit .sd-special h2 {margin-bottom:.2em}
+.sd-passive-fit .sd-special p {margin:.2em 0 .4em}
+.sd-passive-fit .sd-special .sd-target {min-height:0}
+body .sd-passive .sd-special .sd-targets,
+body .sd-passive .sd-manual {grid-template-columns:minmax(0,1fr)}
+.sd-passive-fit .sd-footer {padding-top:clamp(4px,.75vh,10px)}
+@media (max-height:760px) {
+  body .sd-stage.sd-passive.sd-passive-fit {padding-block:clamp(10px,2vh,20px)}
+  .sd-passive-fit .sd-target {min-height:clamp(88px,16vh,138px);padding-block:clamp(8px,1.3vh,16px)}
+  .sd-passive-fit .sd-classic-heading {min-height:clamp(64px,12vh,100px)}
+}
+.sd-passive-fit .sd-targets > .sd-target:only-child {grid-column:1 / -1}
