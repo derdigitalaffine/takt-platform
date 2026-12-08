@@ -3,6 +3,24 @@
 
 [data-bs-theme="dark"]{--ds-neutral-bg:#293342;--ds-neutral-fg:#e5e7eb;--ds-info-bg:#0c354b;--ds-info-fg:#bae6fd;--ds-success-bg:#143a2a;--ds-success-fg:#bbf7d0;--ds-warning-bg:#422d12;--ds-warning-fg:#fde68a;--ds-error-bg:#491f28;--ds-error-fg:#fecaca;--ds-focus:#9bd4ff}
 
+/* Bootstrap's fixed secondary gray is not sufficiently readable on dark
+   portal surfaces. Keep the semantic gray tone without changing badge fills
+   or the independently branded navbar. */
+:root[data-bs-theme="dark"] :is(.app-body, .auth-wrap) .text-secondary {
+  color: var(--bs-secondary-color) !important;
+}
+:root[data-bs-theme="dark"] :is(.app-body, .auth-wrap) .btn-outline-secondary {
+  --bs-btn-color: #c4cbd2;
+  --bs-btn-border-color: #929da7;
+  --bs-btn-hover-color: var(--bs-body-color);
+  --bs-btn-hover-bg: var(--bs-tertiary-bg);
+  --bs-btn-hover-border-color: #b6c0ca;
+  --bs-btn-focus-shadow-rgb: 182,192,202;
+  --bs-btn-active-color: #17212b;
+  --bs-btn-active-bg: #b6c0ca;
+  --bs-btn-active-border-color: #b6c0ca;
+}
+
 .ds-page-header{display:flex;justify-content:space-between;align-items:flex-start;gap:1.25rem;margin-bottom:1.5rem}
 .ds-page-title{min-width:0}
 .ds-page-title h1{font-size:1.65rem;overflow-wrap:anywhere}
