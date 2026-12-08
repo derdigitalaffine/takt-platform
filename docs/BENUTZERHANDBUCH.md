@@ -15,6 +15,8 @@ Willkommen bei TAKT, der modularen Arbeits- und Verwaltungsplattform für Kommun
 - **[Grundlagen: Anmeldung, Navigation, Profil & Sicherheit](handbuch/grundlagen.md)**  
   Erste Anmeldung, Menü/Favoriten, Suche, Datenschutz, Personenauswahl, eigenes Profil und Hilfe bei Problemen.
 
+**Direkt zu deinem Ziel:** Öffne die **Menüsuche** (am Computer auch mit **Strg+K**). Findest du einen Menüpunkt nicht, prüfe **Module entdecken**. Die Abbildungen in den Anleitungen zeigen echte TAKT-Ansichten mit fiktiven Beispieldaten.
+
 ## Häufige Aufgaben
 
 - **Einen Termin mit mehreren Personen abstimmen:** [Umfragen & Abstimmungen](handbuch/module/umfragen-abstimmungen.md)
@@ -39,7 +41,8 @@ Die konfigurierbaren Fachmodule und die übergreifenden Arbeitsbereiche haben ei
 | [**Aufgaben & Zusammenarbeit**](handbuch/module/aufgaben.md) | Aufgaben, Checklisten und Kanbanboards |
 | [**Digitales Verbandbuch**](handbuch/module/digitales-verbandbuch.md) | Erste Hilfe vertraulich erfassen und Fachakten prüfen |
 | [**Kita-Betriebserlaubnisse**](handbuch/module/kita-betriebserlaubnisse.md) | Nachweise, Fristen, Auflagen, Fachaufgaben und DMS |
-| [**Personalratswahl**](handbuch/module/personalratswahl.md) | Wahlvorstand, Fristvorschläge, Vordrucke und Papierwahlnachweise |\n| <a id="12c-krank-melden-und-krankmeldungen-bearbeiten"></a>[**Krankmeldungen**](handbuch/module/krankmeldungen.md) | Krankmeldung abgeben und berechtigt bearbeiten |
+| [**Personalratswahl**](handbuch/module/personalratswahl.md) | Wahlvorstand, Fristvorschläge, Vordrucke und Papierwahlnachweise |
+| <a id="12c-krank-melden-und-krankmeldungen-bearbeiten"></a>[**Krankmeldungen**](handbuch/module/krankmeldungen.md) | Krankmeldung abgeben und berechtigt bearbeiten |
 | <a id="12a-abwesenheiten-und-vertretungen"></a>[**Abwesenheiten & Vertretungen**](handbuch/module/abwesenheiten.md) | Eigene Abwesenheiten und Vertretung |
 
 ### Termine & Räume

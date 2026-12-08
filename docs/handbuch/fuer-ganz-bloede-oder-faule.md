@@ -4,11 +4,22 @@
 
 > **Grundregel:** Modul öffnen → Sache suchen oder neu anlegen → Angaben prüfen → speichern/absenden → Status kontrollieren. Du siehst etwas nicht? Vielleicht fehlt die Freigabe. [Grundlagen & Anmeldung](grundlagen.md)
 
+## Wo klicke ich zuerst?
+
+- **Am Computer:** **Strg+K** drücken und die gesuchte Aufgabe eintippen, zum Beispiel „Seminar planen“.
+- **Am Handy:** Oben links **Menü öffnen** antippen und die Menüsuche verwenden.
+
+![TAKT-Menü auf einem Handy: Die Suche steht oben im geöffneten Hauptmenü.](bilder/admin-einstieg/menue-mobil.webp)
+
+
 ## Mein Arbeitsplatz
 
 - **[Interne Anliegen](module/interne-anliegen.md):** Etwas kaputt, etwas bestellen oder eine Idee? Anliegen beschreiben, abschicken, Bearbeitung verfolgen.
 - **[Aufgaben & Zusammenarbeit](module/aufgaben.md):** Aufgabe anlegen, Zuständige und Frist festlegen, erledigen und abhaken.
 - **[Krankmeldungen](module/krankmeldungen.md):** Krank melden, Zeitraum angeben, absenden. Vertraulich behandeln.
+- **[Digitales Verbandbuch](module/digitales-verbandbuch.md):** Erste-Hilfe-Leistung im freigegebenen Formular dokumentieren.
+- **[Kita-Betriebserlaubnisse](module/kita-betriebserlaubnisse.md):** Einrichtung öffnen, Status und Nachweise prüfen.
+- **[Personalratswahl](module/personalratswahl.md):** Als Wahlvorstand Fristen, Unterlagen und Papierwahlnachweise organisieren.
 - **[Abwesenheiten & Vertretungen](module/abwesenheiten.md):** Abwesenheit eintragen, gegebenenfalls Vertretung bestimmen und bei Rückkehr beenden.
 
 ## Termine, Räume und Geld

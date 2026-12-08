@@ -1,6 +1,6 @@
 # Seminare & Lehrgänge
 
-**TAKT-Benutzeranleitung · Stand November 2026**
+**TAKT-Benutzeranleitung · Stand Dezember 2026**
 
 [← Alle Anleitungen](../../BENUTZERHANDBUCH.md) · [Grundlagen](../grundlagen.md) · [Technische und vertiefende Fachdetails](../../SEMINARE-UND-LEHRGAENGE.md)
 
@@ -8,15 +8,21 @@
 >
 > **Für wen?** Teilnehmende, Seminarplanende, interne und externe Dozierende sowie berechtigte Verwaltungsstellen.
 
-**Im Portal:** **Termine & Räume → Seminare & Lehrgänge** (`/seminare`). Du siehst nur die für dich freigeschalteten Aktionen. Das Recht **Seminare** erlaubt eigene Veranstaltungen anzulegen; **Seminare verwalten** erlaubt die übergreifende Verwaltung. Für die bloße Teilnahme brauchst du diese Verwaltungsrechte nicht.
+**Im Portal:** **Termine & Veranstaltungen → Seminare & Lehrgänge** (`/seminare`). Du siehst nur die für dich freigeschalteten Aktionen. Das Recht **Seminare** erlaubt eigene Veranstaltungen anzulegen; **Seminare verwalten** erlaubt die übergreifende Verwaltung. Für die bloße Teilnahme brauchst du diese Verwaltungsrechte nicht.
 
 ## Schnellstart
 
 **Du möchtest teilnehmen?** Seminar öffnen → Termine und Voraussetzungen prüfen → passenden Einzeltermin oder die ganze Reihe auswählen → gegebenenfalls Pflichtformular ausfüllen → Anmeldung beziehungsweise Zulassungsstatus kontrollieren → persönliche Termine unter **Meine Teilnahmen** verfolgen.
 
-**Du möchtest planen?** **Neues Seminar** → Grunddaten → Termine → Ort und Dozenten → Anmeldung und Prüfen → **Als Entwurf speichern** → Räume, Unterlagen, Anmelderegeln und Kommunikation fertigstellen → **Veröffentlichen** → Teilnahmen verwalten → Durchführung und Bescheinigungen.
+**Du möchtest planen?** **Seminar planen** → Grunddaten → Termine → Ort und Dozenten → Anmeldung und Prüfen → **Als Entwurf speichern** → Räume, Unterlagen, Anmelderegeln und Kommunikation fertigstellen → **Veröffentlichen** → Teilnahmen verwalten → Durchführung und Bescheinigungen.
 
 **Wichtig:** Eine gespeicherte Veranstaltung ist nicht automatisch veröffentlicht. Eine Einladung ist keine Platzreservierung. Ein Abonnement ist keine Anmeldung. Eine ausgewählte Raumressource ist noch keine Raumreservierung.
+
+Unter **Seminarplanung** findest du außerdem **Aus Vorlage planen** und **Seminar importieren**. Die Schaltfläche **Seminar planen** startet einen neuen Entwurf.
+
+![Seminarliste mit Angebot, Meine Teilnahmen und den Einstiegen Seminar planen und Seminarplanung](../bilder/arbeitsablaeufe/seminare-angebot.webp)
+
+*Seminarangebote und Einstiege zur Planung (Beispieldaten).*
 
 ## 1. Vor der Seminarplanung: die wichtigsten Entscheidungen
 
@@ -41,7 +47,7 @@
 
 ### Schritt 1 – Grunddaten erfassen
 
-1. Öffne **Neues Seminar**. Du kannst die kompakte Planung oder den optionalen **Schritt-für-Schritt-Assistenten** verwenden.
+1. Öffne **Seminar planen**. Du kannst die kompakte Planung oder den optionalen **Schritt-für-Schritt-Assistenten** verwenden.
 2. Trage einen verständlichen **Titel**, die **Beschreibung** und bei Bedarf eine Kontaktadresse ein. Erkläre Zielgruppe, Lernziel, Voraussetzungen und organisatorische Hinweise.
 3. Entscheide über den Zugang: intern, persönliche Einladungen oder öffentliche Anmeldung. Nur veröffentlichte Veranstaltungen mit öffentlicher Anmeldung erscheinen in der öffentlichen Übersicht.
 4. Wähle den Buchungsmodus: einzelne Termine, ganze Reihe oder beide. Plane sorgfältig: Nach den ersten Anmeldungen kann der Modus nicht mehr geändert werden.
@@ -181,7 +187,7 @@ Unter **Organisation & Vorlagen** kannst du eigene Einstellungen als Vorlage spe
 
 | Problem | Prüfe zuerst |
 |---|---|
-| **„Neues Seminar“ fehlt** | Ist das Modul aktiv und das Recht **Seminare** oder **Seminare verwalten** vorhanden? |
+| **„Seminar planen“ fehlt** | Ist das Modul aktiv und das Recht **Seminare** oder **Seminare verwalten** vorhanden? |
 | **Termin erscheint nicht öffentlich** | Ist der betreffende Termin veröffentlicht und öffentliche Anmeldung zugelassen? Neue Termine einer veröffentlichten Reihe beginnen als Entwurf. |
 | **Raum ist trotz Auswahl nicht reserviert** | Wurde die separate Ressourcenbuchung tatsächlich abgeschlossen? |
 | **Eine Person erhält keinen Platz** | Kapazität, Zulassungsstatus, Pflichtformular, Warteliste und abgelaufene Platzangebote kontrollieren. |
@@ -215,7 +221,7 @@ Du willst ein Seminar besuchen oder selbst organisieren?
 **Teilnehmen:** Seminar suchen → passenden Termin wählen → anmelden → Status prüfen → hingehen.
 
 **Organisieren:**
-1. **Neues Seminar** öffnen und Thema beschreiben.
+1. **Seminar planen** öffnen und Thema beschreiben.
 2. Termine, Orte und Dozenten festlegen.
 3. Prüfen, ob der Raum **wirklich gebucht** ist.
 4. Plätze, Anmeldung und gegebenenfalls Warteliste einstellen.

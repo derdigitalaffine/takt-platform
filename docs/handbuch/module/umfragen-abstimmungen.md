@@ -1,6 +1,6 @@
 # Umfragen & Abstimmungen
 
-**TAKT-Benutzeranleitung · aktualisiert: November 2026**
+**TAKT-Benutzeranleitung · aktualisiert: Dezember 2026**
 
 [← Alle Anleitungen](../../BENUTZERHANDBUCH.md) · [Grundlagen & Anmeldung](../grundlagen.md) · [Admin-Handbuch](../../ADMIN-HANDBUCH.md)
 
@@ -12,13 +12,17 @@
 
 ## Schnellstart: So gehst du vor
 
-1. Öffne **Umfragen & Abstimmungen** für Übersicht und eigene Teilnahmen.
-2. Lege bei entsprechender Berechtigung eine **Terminumfrage** mit Terminoptionen oder eine **Abstimmung** an.
+1. Öffne **Umfragen & Abstimmungen**. **Meine Umfragen** führt zu deiner Teilnahme; **Umfragen verwalten** zeigt deine und mit dir geteilte Umfragen. Du kannst nach Titel, **Art** und Freigabe filtern.
+2. Öffne **Neu erstellen**, um bei entsprechender Berechtigung eine **Terminumfrage**, **Abstimmung** oder **Live-Umfrage** anzulegen.
 3. Teile den vorgesehenen Teilnahme- oder Einladungslink. Teilnehmende sehen nur die für sie freigegebenen Ergebnisse.
 4. Prüfe die Ergebnisse und nutze für Terminumfragen den **kompakten DIN-A4-Bericht** mit Grün/Ja, Gelb/Wenn nötig und Rot/Nein oder den CSV-Export.
 5. Schließe die Abstimmung beziehungsweise lege den Termin fest; veröffentliche Ergebnisse nur bewusst.
 
 **Wichtig:** Abstimmungen können verdeckt sein. Vertrauliche Stimm- und Personenangaben werden nicht durch einen normalen Teilnahmelink veröffentlicht.
+
+![Gemeinsame Umfragenübersicht mit Teilnahme und Verwaltung, Suche nach Titel, Art und Freigabe sowie der Aktion Neu erstellen](../bilder/arbeitsablaeufe/umfragen-uebersicht.webp)
+
+*Umfragen verwalten oder zur eigenen Teilnahme wechseln (Beispieldaten).*
 
 ## Praxisbeispiel: Einen gemeinsamen Besprechungstermin finden
 
@@ -56,7 +60,7 @@ Die folgenden ausführlicheren Arbeitsschritte stammen aus dem bisherigen Handbu
 
 ## Terminumfragen (wie Doodle)
 
-Menü **Terminumfragen** (Recht „Terminumfragen“). Damit finden Sie einen Termin, der möglichst vielen passt – auch mit Externen, die kein Konto haben.
+**Umfragen & Abstimmungen → Neu erstellen → Terminumfrage** (Recht „Terminumfragen“). Damit finden Sie einen Termin, der möglichst vielen passt – auch mit Externen, die kein Konto haben.
 
 ### Umfrage anlegen
 
@@ -133,11 +137,11 @@ Die Stufe lässt sich in der Liste jederzeit ändern, das ✕ entfernt die Freig
 
 ## Abstimmungen und Wahlen
 
-Menü **Abstimmungen** (Recht „Abstimmungen“) – im selben Bereich wie die Terminumfragen; oben wechseln Reiter zwischen beiden.
+**Umfragen & Abstimmungen → Neu erstellen → Abstimmung** (Recht „Abstimmungen“). In der gemeinsamen Übersicht kannst du nach Art filtern.
 
 **Quiz und Rangfolge:** siehe [Anleitung](../../LIVE-QUIZ.md) für Mehrfachlösungen, Teilpunkte, Zeitlimit, freiwillige Rangliste und Priorisierung.
 
-**Live-Umfrage** (z. B. Bürgerversammlung, Workshop): **Kommunikation → Umfragen & Abstimmungen → Neu erstellen → Live-Umfrage vorbereiten**. Sie gelangen direkt zur ersten Frage; Titel und Ablauf lassen sich anschließend unter **Einstellungen** ändern. Standard ist moderiert, Frage für Frage; freier Ablauf bleibt wählbar. Unter **Teilnahme** stehen Link und QR-Code. Unter **Durchführung** öffnen Sie die Teilnahme, sehen aktuelle Frage und Antworten und gehen mit **Nächste Frage** weiter. **Präsentieren** öffnet separat für den Beamer. Wortwolken, Quiz, Q&A, Timer und Freigaben bleiben verfügbar. Unter **Ergebnisse** finden Sie die Auswertung und Exporte. [Ausführliche Anleitung](../../UMFRAGEN.md).
+**Live-Umfrage** (z. B. Bürgerversammlung, Workshop): **Umfragen & Abstimmungen → Neu erstellen → Live-Umfrage vorbereiten**. Sie gelangen direkt zur ersten Frage; Titel und Ablauf lassen sich anschließend unter **Einstellungen** ändern. Standard ist moderiert, Frage für Frage; freier Ablauf bleibt wählbar. Unter **Teilnahme** stehen Link und QR-Code. Unter **Durchführung** öffnen Sie die Teilnahme, sehen aktuelle Frage und Antworten und gehen mit **Nächste Frage** weiter. **Präsentieren** öffnet separat für den Beamer. Wortwolken, Quiz, Q&A, Timer und Freigaben bleiben verfügbar. Unter **Ergebnisse** finden Sie die Auswertung und Exporte. [Ausführliche Anleitung](../../UMFRAGEN.md).
 
 
 ### Abstimmung anlegen

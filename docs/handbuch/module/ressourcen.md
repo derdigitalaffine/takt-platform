@@ -1,6 +1,6 @@
-# Ressourcen & Belegung
+# Räume & Vermietung
 
-**TAKT-Benutzeranleitung · aktualisiert: November 2026**
+**TAKT-Benutzeranleitung · aktualisiert: Dezember 2026**
 
 [← Alle Anleitungen](../../BENUTZERHANDBUCH.md) · [Grundlagen & Anmeldung](../grundlagen.md) · [Admin-Handbuch](../../ADMIN-HANDBUCH.md)
 
@@ -12,13 +12,17 @@
 
 ## Schnellstart: So gehst du vor
 
-1. Öffne **Ressourcen & Belegung** und suche die gewünschte Ressource.
-2. Prüfe Beschreibung, freie Zeiten, Nutzungsregeln und gegebenenfalls Kosten.
-3. Wähle den Termin, ergänze benötigte Angaben und bestätige die Buchung.
+1. Öffne **Räume & Betrieb → Räume & Vermietung**. Suche unter **Suche & Filter** nach Name, Art oder Ort. Beim Wechsel zwischen **Karten** und **Tabelle** bleibt die Suche erhalten.
+2. Öffne die Ressource oder **Belegung**, um Beschreibung, freie Zeiten, Nutzungsregeln und gegebenenfalls Kosten zu prüfen.
+3. Ist **Eintragen** für dich verfügbar, wähle den Zeitraum und ergänze die benötigten Angaben. Externe Gäste buchen über die öffentliche Ressourcenseite.
 4. Öffne **Belegungsplaner** für berechtigte Kalender- und Raumübersichten.
 5. Verwaltungsseitig prüfe Anfragen, Übergaben, Konflikte und nötige Genehmigungen.
 
 **Wichtig:** Eine bestätigte Buchung und eine bezahlte Leistung sind unterschiedliche Zustände. Bei Gebühren die im Buchungsvorgang angegebenen Zahlungswege beachten.
+
+![Ressourcenübersicht mit sichtbar bleibendem Suchfeld, aktivem Suchbegriff, einem Treffer und dem Wechsel Karten oder Tabelle](../bilder/arbeitsablaeufe/ressourcen-suche.webp)
+
+*Ressourcen nach Name, Art oder Ort filtern und die Ansicht wechseln (Beispieldaten).*
 
 ## Ausführliche Bedienung
 
@@ -47,7 +51,7 @@ Unter `/r` (oder über die Homepage) stehen alle buchbaren Ressourcen – mit Fo
 
 ### Für die Verwaltung
 
-- **Ressourcen & Belegung**: Kacheln mit offenen Anfragen, heutigen Übergaben/Rücknahmen und Unbezahltem; je Ressource der **Kalender** (Monat, Woche, Liste – Klick öffnet die Buchung) und die **Warteliste**. Oben die Navigation: Übersicht, Planer, Buchungen, Auswertung, Vereine, Kalender-Links, Feiertage.
+- **Räume & Vermietung**: Kacheln mit offenen Anfragen, heutigen Übergaben/Rücknahmen und Unbezahltem; je Ressource der **Kalender** (Monat, Woche, Liste – Klick öffnet die Buchung) und die **Warteliste**. Oben die Navigation: Übersicht, Planer, Buchungen, Auswertung, Vereine, Kalender-Links, Feiertage.
 - **Neue Ressource**: Ein **Assistent** fragt Art (Vorlage, z. B. Bürgerhaus, Gruppenraum, Grillplatz, Gerät, Dienstwagen), Name, Ort, Größe, Preis und Zuständigkeit ab und setzt sinnvolle Startwerte. Eine **Checkliste** auf der Bearbeitungsseite zeigt, was vor dem Freischalten noch fehlt.
 - **Bearbeiten** (Recht „Ressourcen“ oder als Zuständige:r): Reiter Allgemein, Zeiten & Regeln, Räume & Preise, Tarife & Zusatzleistungen, Angaben, Zahlung & Storno, Zuständig & Ablage, **Erinnerungen & Warteliste**, Sperrzeiten, Fotos & Nutzungsordnung (Fotos mehrere auf einmal hineinziehen, werden automatisch verkleinert; Reihenfolge, Titelbild und Bildunterschrift direkt dort). „Aktiv“ und „im öffentlichen Katalog“ schalten die Ressource frei. Ungespeicherte Änderungen werden angezeigt. Über „…“: **Kopie anlegen** (z. B. weiterer Raum mit gleichen Preisen) und **als Datei exportieren** (Import in der Übersicht – etwa für eine andere Verbandsgemeinde).
 - **Planer**: eine Woche, alle Ressourcen als Zeilen. Buchungen per **Ziehen** auf einen anderen Tag oder eine andere Ressource verschieben; vorher fragt der Planer, ob die buchende Person informiert und der Preis beibehalten werden soll.
@@ -81,7 +85,7 @@ Dieses Kapitel richtet sich besonders an Mitarbeitende, die Räume, Fahrzeuge, G
 
 ### 2. Eine neue Ressource mit dem Assistenten anlegen
 
-1. Unter **Ressourcen & Belegung** **Neue Ressource** auswählen.
+1. Unter **Räume & Vermietung** **Neue Ressource** auswählen.
 2. Eine passende Vorlage wählen: etwa **Bürgerhaus**, **Gruppenraum**, **Grillplatz**, **Gerät** oder **Dienstwagen**.
 3. Name, Standort, Größe beziehungsweise Kapazität und zuständige Stelle eintragen. Verwende einen Namen, der auch in E-Mails und Buchungsbestätigungen eindeutig ist.
 4. Erste Preise und Buchungsregeln angeben. Der Assistent liefert Startwerte; diese sind **keine automatisch genehmigte Gebührenordnung**.
@@ -248,7 +252,7 @@ Für kurzfristige interne Änderungen gilt weiterhin: Der Kalender ist die gemei
 
 ### 16. Praxisbeispiel: Dienstwagen intern reservieren
 
-1. Unter **Ressourcen & Belegung** den Dienstwagen auswählen.
+1. Unter **Räume & Vermietung** den Dienstwagen auswählen.
 2. Im Kalender den benötigten Zeitraum prüfen.
 3. Eine interne Buchung beziehungsweise **Intern eintragen** verwenden, sofern du dafür berechtigt bist.
 4. Den Zeitraum mit genügend Spielraum für die Rückgabe wählen.
