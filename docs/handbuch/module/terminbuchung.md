@@ -108,6 +108,10 @@ Alternativ unter dem Kalender **„Zeitbereich per Formular hinzufügen“** –
 
 *Die Screenshots stammen aus TAKT mit fiktiven Beispieldaten.*
 
+### Welche Kalender blockieren Buchungszeiten?
+
+Unter **Einstellungen → Kalenderintegration und E-Mail** kannst du eigene private Kalender, eigene Besprechungen und einzelne weitere Kalender für die Konfliktprüfung auswählen. Wenn du nur einzelne private Kalender einbeziehen willst, schalte die Sammeloption ab und wähle sie einzeln aus. Gemeinsame Kalender blockieren nie allein durch ihre Freigabe. Die Inhaberin oder der Inhaber der Buchungsseite muss sie ausdrücklich auswählen und bearbeiten dürfen; für die zuständige Person zählen nur weiterhin lesbare Termine. Öffentliche Kalender, freie und abgesagte Einträge blockieren nicht. Terminbeschreibungen werden nicht an Buchende ausgegeben. Bestehende Buchungen bleiben bestehen.
+
 ### Terminliste, Export und Kalender-Abo
 
 Unter dem Kalender steht die **Terminliste**:

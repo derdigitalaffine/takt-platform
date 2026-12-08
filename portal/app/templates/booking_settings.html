@@ -62,10 +62,23 @@
     <div class="card-body">
       <input type="hidden" name="integration_form" value="1">
       <p class="text-secondary small">Bürgertermine erscheinen bereits als Fachkalender in TAKT. Die Buchungsseite bleibt dabei die führende Datenquelle; andere Kalender werden nicht beschrieben. Externe CalDAV-/ICS-Ansichten zeigen aus Datenschutzgründen nur Belegungen.</p>
-      {{ sw('calendar_conflicts', 'Termine aus persönlichen TAKT-Kalendern bei der Buchbarkeit berücksichtigen', integration.get('calendar_conflicts', False), 'Nur die für die zuständige Person ausgewählten Kalenderquellen zählen als belegte Zeiten. Bestehende Buchungen werden nicht verändert.') }}
+      {{ sw('calendar_conflicts', 'Kalender bei der Buchbarkeit berücksichtigen', integration.get('calendar_conflicts', False), 'Nur die für die zuständige Person ausgewählten Kalenderquellen zählen als belegte Zeiten. Bestehende Buchungen werden nicht verändert.') }}
       <div class="ps-3 mb-3">
         {{ sw('conflict_personal', 'Eigene private Kalendertermine berücksichtigen', 'personal' in integration.get('conflict_sources', ['personal', 'meetings']), 'Freie oder abgesagte Termine blockieren nicht.') }}
         {{ sw('conflict_meetings', 'Eigene Besprechungen berücksichtigen', 'meetings' in integration.get('conflict_sources', ['personal', 'meetings']), 'Auch Videokonferenzen und Besprechungen aus TAKT werden als Belegtzeiten geprüft.') }}
+        {% if can_select_conflict_calendars %}
+        <fieldset class="mt-3">
+          <legend class="fs-6 fw-semibold">Einzelne weitere Kalender</legend>
+          <p class="form-text">Gemeinsame Kalender blockieren nur nach ausdrücklicher Auswahl und solange die zuständige Person den Kalender lesen darf. Wenn du nicht alle privaten Kalender einbeziehen willst, kannst du den Schalter oben abwählen und hier einzelne auswählen.</p>
+          <input type="hidden" name="conflict_calendar_selection" value="1">
+          {% for cal in conflict_calendar_choices %}
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" name="conflict_calendar_ids" value="{{ cal.id }}" id="conflict-calendar-{{ cal.id }}" {{ 'checked' if cal.id in conflict_calendar_ids }}>
+            <label class="form-check-label" for="conflict-calendar-{{ cal.id }}">{{ cal.title }}</label>
+          </div>
+          {% else %}<p class="form-text">Keine geeigneten Kalender. Du brauchst Bearbeitungsrechte für einen nicht öffentlichen freien Kalender.</p>{% endfor %}
+        </fieldset>
+        {% endif %}
       </div>
       <div class="row g-3 mb-3">
         <div class="col-md-6"><label class="form-label" for="booking-calendar-privacy">Sichtbarkeit im TAKT-Kalender</label>
