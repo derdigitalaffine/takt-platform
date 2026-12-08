@@ -74,7 +74,7 @@
     {% if 'codes' in modes %}
     <form method="post" action="/v/{{ vote.public_token }}/code" class="card mb-3"><input type="hidden" name="csrf" value="{{ csrf }}">
       <div class="card-body"><h2 class="h5">Mit Zugangscode abstimmen</h2>
-        <div class="input-group" style="max-width: 24rem"><input class="form-control font-monospace text-uppercase" name="code" placeholder="XXXX-XXXX" autocomplete="off" required aria-label="Zugangscode"><button class="btn btn-primary" type="submit">Weiter</button></div></div></form>
+        <div class="input-group" style="max-width: 24rem"><input class="form-control font-monospace text-uppercase" name="code" placeholder="XXXX-XXXX" autocomplete="off" required aria-label="Zugangscode"><button class="btn btn-primary" type="submit">Zugangscode prüfen</button></div></div></form>
     {% endif %}
     {% if 'public' not in modes and 'codes' not in modes %}
     <div class="alert alert-light border"><i class="fa-solid fa-envelope-open-text me-1"></i>Abstimmen geht nur über den persönlichen Link aus Ihrer Einladung.</div>
@@ -89,5 +89,5 @@
 {% endblock %}
 {% block scripts %}
 {% if results %}<script src="/static/vendor/chartjs/chart.umd.min.js"></script><script src="/static/charts.js"></script>{% endif %}
-<script src="/static/vote-ballot.js"></script>
+{% if can_vote %}<script src="/static/vote-ballot.js"></script>{% endif %}
 {% endblock %}

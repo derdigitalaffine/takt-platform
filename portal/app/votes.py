@@ -18,7 +18,7 @@ import re
 import secrets
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from . import csvsafe, links, mailtpl, notify
 from .db import Group, User, Vote, VoteBallot, VoteQuestion, VoteVoter, get_settings, to_local, utcnow
@@ -227,9 +227,10 @@ def ballots(db, vote: Vote) -> list[VoteBallot]:
     return db.scalars(select(VoteBallot).where(VoteBallot.vote_id == vote.id).order_by(VoteBallot.id)).all()
 
 
-def tally(db, vote: Vote) -> list[dict]:
+def tally(db, vote: Vote, *, ballot_rows=None) -> list[dict]:
     """Ergebnis je Frage. Einfach/Mehrfach: Stimmen; Rangfolge: Borda-Punkte (Platz 1 = n Punkte …); Punkte: Summe."""
-    rows = [json.loads(b.answers_json or "{}") for b in ballots(db, vote)]
+    ballot_rows = ballots(db, vote) if ballot_rows is None else ballot_rows
+    rows = [json.loads(b.answers_json or "{}") for b in ballot_rows]
     out = []
     for q in vote.questions:
         opts = options(q)
@@ -274,6 +275,16 @@ def tally(db, vote: Vote) -> list[dict]:
                     "chart": {"labels": [i["label"] for i in ordered], "values": [i["value"] for i in ordered],
                               "label": UNITS[q.kind][1]}})
     return out
+
+
+def result_snapshot(db, vote: Vote, *, with_count=True) -> tuple[list[dict], int]:
+    """Read the vote payload once; frozen results only need a scalar count."""
+    results = frozen(vote)
+    if results:
+        count = db.scalar(select(func.count()).select_from(VoteBallot).where(VoteBallot.vote_id == vote.id)) if with_count else 0
+        return results, count
+    rows = ballots(db, vote)
+    return tally(db, vote, ballot_rows=rows), len(rows)
 
 
 UNITS = {"single": ("Stimme", "Stimmen"), "multi": ("Stimme", "Stimmen"), "rank": ("Punkt", "Borda-Punkte"),
