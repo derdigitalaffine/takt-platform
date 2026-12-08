@@ -283,3 +283,39 @@ def test_pending_request_has_no_calendar_file_until_confirmation(db, task_people
         assert {address for address, att in sent} == {owner.email, provider.email, booking.email}
     finally:
         db.rollback()
+
+
+
+def test_invitation_batches_calculate_availability_only_once(db, task_people, monkeypatch):
+    owner = task_people[0]
+    page, existing_booking, now = _fixture_booking(db, owner, status="booked")
+    calls = []
+    queued = []
+    def availability(session, current):
+        calls.append(current.id)
+        return [{"start": now, "end": now + timedelta(minutes=30), "free": 1}]
+    monkeypatch.setattr(bookings, "free_slots", availability)
+    monkeypatch.setattr(bookings.notify, "enqueue",
+                        lambda db, email, subject, body, kind, cfg, **kwargs:
+                        queued.append((email, body, kind)) or True)
+    try:
+        # Adding multiple guests and re-inviting all duplicates is one snapshot.
+        guests = [("a.invite@example.org", "A"), ("b.invite@example.org", "B"),
+                  (existing_booking.email, "Schon gebucht")]
+        assert bookings.invite(db, page, owner, [], [], guests) == (3, 0)
+        assert [mail[0] for mail in queued] == [mail for mail, _ in guests]
+        assert all("/b/" in mail[1] for mail in queued)
+        assert calls == [page.id]
+        assert bookings.invite(db, page, owner, [], [], guests) == (0, 3)
+        assert calls == [page.id]
+        # An upcoming confirmed appointment is not a reminder recipient.
+        existing_booking.starts_at = bookings.utcnow() + timedelta(days=2)
+        db.flush()
+        queued.clear()
+        assert bookings.remind_invites(db, page, owner) == 2
+        assert calls == [page.id, page.id]
+        assert {mail[0] for mail in queued} == {guests[0][0], guests[1][0]}
+        assert all(mail[2] == "booking_invite_reminder" for mail in queued)
+    finally:
+        db.delete(page)
+        db.commit()

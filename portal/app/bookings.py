@@ -479,6 +479,7 @@ def invite(db, page: BookingPage, actor: User, user_ids: list[int], group_ids: l
     for g in db.scalars(select(Group).where(Group.id.in_(group_ids))) if group_ids else []:
         targets += [(u.email, u.name) for u in g.members if u.active]
     added = skipped = 0
+    span = None
     for email, name in targets:
         if email in existing:
             skipped += 1
@@ -487,16 +488,22 @@ def invite(db, page: BookingPage, actor: User, user_ids: list[int], group_ids: l
         inv = BookingInvite(email=email, name=name or planning.name_from_email(email), token=new_link_token())
         page.invites.append(inv)
         db.flush()
-        if _send_invite(db, inv, actor, "booking_invite", cfg):
+        if span is None:
+            span = _invitation_span(db, page)
+        if _send_invite(db, inv, actor, "booking_invite", cfg, span):
             inv.invited_at = utcnow()
         added += 1
     return added, skipped
 
 
-def _send_invite(db, inv: BookingInvite, actor: User, key: str, cfg) -> bool:
-    page = inv.page
+def _invitation_span(db, page: BookingPage) -> str:
+    """One fresh availability snapshot per invitation batch."""
     days = group_by_day(free_slots(db, page))
-    span = f"{days[0]['full']} bis {days[-1]['full']}" if days else ""
+    return f"{days[0]['full']} bis {days[-1]['full']}" if days else ""
+
+
+def _send_invite(db, inv: BookingInvite, actor: User, key: str, cfg, span: str) -> bool:
+    page = inv.page
     subject, body = mailtpl.render(db, key, {
         "name": inv.name, "titel": page.title, "beschreibung": page.description, "link": invite_link(inv),
         "absender": actor.name, "zeitraum": span, "dauer": f"{page.slot_minutes} Minuten",
@@ -514,8 +521,13 @@ def remind_invites(db, page: BookingPage, actor: User) -> int:
     cfg = get_settings(db)
     done = booked_emails(page)
     count = 0
+    span = None
     for inv in page.invites:
-        if inv.email not in done and _send_invite(db, inv, actor, "booking_invite_reminder", cfg):
+        if inv.email in done:
+            continue
+        if span is None:
+            span = _invitation_span(db, page)
+        if _send_invite(db, inv, actor, "booking_invite_reminder", cfg, span):
             inv.reminded_at = utcnow()
             count += 1
     return count
