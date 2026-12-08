@@ -172,6 +172,7 @@
 
 /* Results temporarily replace the tree without changing its open groups. */
 .app-nav.is-searching > :not(.nav-results), .app-nav .nav-results[hidden] { display: none !important; }
+.nav-results-reset { min-height: 44px; margin-inline-start: .2rem; }
 .nav-results-status { padding: .3rem .65rem; margin: 0 0 .3rem; font-size: .75rem; color: var(--bs-secondary-color); }
 .app-sidebar .nav-results .nav-link { min-height: 44px; height: auto; align-items: center; }
 .nav-result-copy { min-width: 0; display: grid; gap: .12rem; }

@@ -257,9 +257,9 @@ DESCRIPTIONS = {
     "shortlinks": ("Machen Sie lange Links leichter teilbar und erstellen Sie passende QR-Codes.", "Links verwalten · QR-Codes erstellen", "Link verkürzen QR"),
     "calendars": ("Sehen Sie persönliche, freigegebene und organisatorische Kalender. Geräte verbinden Sie mit eigenen widerrufbaren Zugängen.", "Kalender öffnen · Gerät verbinden", "Jahreskalender CalDAV Termine"),
     "leave": ("Planen Sie eigenen Urlaub, sehen Sie die Personenzeitachse und bearbeiten Sie berechtigte Genehmigungen oder Schließzeiten.", "Urlaubsplaner öffnen · Mein Urlaub · Genehmigungen", "Urlaub Abwesenheit Besetzung"),
-    "meetings": ("Planen und nutzen Sie Online-Besprechungen. Verfügbare Aufnahmen und Transkripte finden Sie beim jeweiligen Meeting.", "Besprechungen öffnen · Meetings planen", "Video Konferenz Transkript Aufnahme"),
+    "meetings": ("Planen und nutzen Sie Online-Besprechungen. Verfügbare Aufnahmen und Transkripte finden Sie beim jeweiligen Meeting.", "Besprechungen öffnen · Meetings planen", "Video Konferenz Videokonferenz Transkript Aufnahme"),
     "seminars": ("Finden Sie Veranstaltungen und verwalten Sie Ihre Teilnahmen. Zugewiesene Planer und Dozenten finden hier ihre Planung und Durchführung.", "Angebot ansehen · Teilnahmen öffnen", "Seminar Lehrgang Reihe Veranstaltung Dozent"),
-    "signage": ("Gestalten und veröffentlichen Sie digitale Raumdisplays, Wegweiser und Besucherinformationen.", "Designstudio öffnen · Anzeigen verwalten", "Digital Signage Display Türschild Raum Wegweiser"),
+    "signage": ("Gestalten und veröffentlichen Sie digitale Raumdisplays, Wegweiser und Besucherinformationen.", "Designstudio öffnen · Anzeigen verwalten", "Digital Signage Display Bildschirm Monitor Türschild Raum Wegweiser"),
     "internal_assets": ("Buchen und verwalten Sie internes Inventar, Beamer, Pavillons, Biertische und Fahrzeuge unabhängig von der Vermietung.", "Inventar ansehen · Material reservieren · Aus- und Rückgaben dokumentieren", "Gerätepool Interne Ressourcen Lagerort Material Beamer Fahrzeuge Inventar"),
     "resources": ("Finden Sie Räume, Plätze und Geräte. Prüfen Sie die Belegung und bearbeiten Sie freigegebene Buchungen.", "Ressourcen ansehen · Belegung prüfen", "Raumbuchung Ressourcen Belegungsplan Geräte"),
     "bookings": ("Organisieren Sie buchbare Gesprächs- und Sprechstundentermine über Buchungsseiten.", "Buchungsseiten öffnen · Termine organisieren", "Sprechstunde Terminbuchung"),
@@ -403,11 +403,16 @@ def build(c: Ctx) -> dict:
     for it in items:
         parent = entries.get(families.get(it.id))
         trail = (parent["label"] if parent and parent["id"] != it.id else GROUPS[it.group])
-        search.append(dict(entries[it.id], trail=trail))
+        # A family alias can qualify a child destination, but is not a
+        # destination name in its own right (e.g. DMS + Aktenplan).
+        entry = entries[it.id]
+        is_child = parent is not None and parent["id"] != it.id
+        search.append(dict(entry, trail=trail, keywords="" if is_child else entry["keywords"],
+                           scope=parent["keywords"] if is_child else ""))
     if "signage" in entries:
         search.extend(
             {"label": label, "url": url, "icon": icon, "trail": entries["signage"]["label"],
-             "keywords": keywords}
+             "keywords": keywords, "scope": entries["signage"]["keywords"]}
             for label, url, icon, keywords in (
                 ("Standorte", "/signage/buildings", "fa-building", "Gebäude Räume Geschosse"),
                 ("Raumzuordnung", "/signage/rooms", "fa-door-open", "Büros Mitarbeitende"),

@@ -135,13 +135,15 @@
             {{ m.nav_item('/module', 'fa-puzzle-piece', 'Module entdecken', path == '/module') }}
             {% if nav_menu.admin_available %}{{ m.nav_item("/admin", "fa-gear", "Administration", path == "/admin" or nav_menu.admin_active) }}{% endif %}
             <li id="nav-results" class="nav-results" hidden>
-              <p class="nav-results-status" role="status" aria-atomic="true"></p>
+              <p class="nav-results-status" aria-hidden="true"></p>
               <ul class="nav flex-column" aria-label="Menü-Suchergebnisse"></ul>
+              <button type="button" class="btn btn-link btn-sm nav-results-reset" hidden>Suche zurücksetzen</button>
             </li>
           </ul>
+          <span id="nav-search-status" class="visually-hidden" role="status" aria-atomic="true"></span>
           <template id="nav-search-index">
             {% for it in nav_menu.search %}
-            <li class="nav-item" data-search-label="{{ it.label }}" data-search-trail="{{ it.trail }}" data-search-keywords="{{ it.keywords|default('') }}">
+            <li class="nav-item" data-search-label="{{ it.label }}" data-search-trail="{{ it.trail }}" data-search-keywords="{{ it.keywords|default('') }}" data-search-scope="{{ it.scope|default('') }}">
               <a class="nav-link" href="{{ it.url }}"><i class="fa-solid {{ it.icon }}" aria-hidden="true"></i>
                 <span class="nav-result-copy"><span class="nav-label">{{ it.label }}</span><small>{{ it.trail }}</small></span>
               </a>
