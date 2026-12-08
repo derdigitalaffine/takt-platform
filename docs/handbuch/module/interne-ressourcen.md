@@ -1,12 +1,18 @@
 # Interne Ressourcen – Inventar, Lager und dienstliche Buchungen
 
-Das Modul **Interne Ressourcen** ist eine eigenständige TA​KT-Anwendung für den internen Materialpool. Es ist **nicht Teil der externen Räume- und Vermietungsverwaltung** und wird nur angemeldeten, berechtigten Personen angezeigt. Grundlage der Navigation, des Logins und des Rollenmodells sind die [Grundlagen](../grundlagen.md).
+Das Modul **Interne Ressourcen** ist eine eigenständige TAKT-Anwendung für den internen Materialpool. Es ist **nicht Teil der externen Räume- und Vermietungsverwaltung** und wird nur angemeldeten, berechtigten Personen angezeigt. Grundlage der Navigation, des Logins und des Rollenmodells sind die [Grundlagen](../grundlagen.md).
+
+## Bildschirmbeispiel
+
+![TAKT-Materialkatalog mit Lagerort und freiem Bestand von Beamer und Leinwand](../bilder/vorgaenge/ressourcen-katalog.webp)
+
+*Beispielansicht mit fiktiven Daten.* Hier siehst du die Lagerorte und den aktuellen Bestand. Für eine verbindliche Verfügbarkeitsprüfung öffnest du beim gewünschten Gegenstand **Zeitraum reservieren**.
 
 ## Schnellstart
 
-1. Im Hauptmenü unter **Zusammenarbeit → Interne Ressourcen** den eigenen Modulbereich öffnen (direkter Pfad: `/interne-ressourcen`).
+1. Im Hauptmenü unter **Räume & Betrieb → Interne Ressourcen** den eigenen Modulbereich öffnen (direkter Pfad: `/interne-ressourcen`).
 2. Im **Katalog** nach Material, Inventarnummer oder Lagerort suchen und gegebenenfalls nach Kategorie filtern.
-3. Auf **Zeitraum reservieren** klicken, Start, Ende, Menge und Zweck angeben. Die Voransicht zeigt freie Stückzahlen; beim Absenden kontrolliert der Server den Bestand erneut.
+3. Auf **Zeitraum reservieren** klicken, **Von**, **Bis**, **Menge** und **Verwendung** ausfüllen und **Verbindlich reservieren** wählen. Die Voransicht zeigt freie Stückzahlen; beim Absenden kontrolliert der Server den Bestand erneut.
 4. Unter **Reservierungen** eigene Buchungen verfolgen, einen Kalendereintrag (`.ics`) laden oder eine noch nicht ausgegebene Buchung stornieren.
 5. Die Lagerverantwortlichen bestätigen die **Ausgabe** und erfassen die **Rücknahme**; noch ausgegebenes Material bleibt blockiert, auch nach dem ursprünglich vorgesehenen Rückgabezeitpunkt.
 
@@ -14,7 +20,7 @@ Das Modul **Interne Ressourcen** ist eine eigenständige TA​KT-Anwendung für 
 
 | Externe Räume & Vermietung | Interne Ressourcen |
 |---|---|
-| Hauptmenü **Termine & Veranstaltungen → Räume & Vermietung** | Hauptmenü **Zusammenarbeit → Interne Ressourcen** |
+| Hauptmenü **Räume & Betrieb → Räume & Ressourcen** | Hauptmenü **Räume & Betrieb → Interne Ressourcen** |
 | Räume, öffentlich buchbare Plätze und vermietbare Ausstattung | Dienstlich benötigte Beamer, Leinwände, Pavillons, Fahrzeuge, Mobiliar, Werkzeuge |
 | Mietpreise, Kaution, externe Buchende möglich | Keine Preise, Zahlungen, externe Buchungen oder öffentlichen Links |
 | Schalter `module_resources` | Eigener Schalter `module_internal_assets` |

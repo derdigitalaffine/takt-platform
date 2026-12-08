@@ -1,12 +1,12 @@
 # Zahlungen & Gebühren
 
-**TAKT-Benutzeranleitung · Stand November 2026**
+**TAKT-Benutzeranleitung · Stand Dezember 2026**
 
 [← Handbuchübersicht](../../BENUTZERHANDBUCH.md) · [Grundlagen](../grundlagen.md)
 
 Gebühren und Zahlungsstatus bei Buchungen oder Dienstleistungen nachvollziehen.
 
-**Im Portal:** `/resources` (je nach Freischaltung)
+**Im Portal:** **Zahlungen** unter `/payments` (Recht **Zahlungen**). Einzelne Zahlungsstände können auch im berechtigten Buchungs- oder Antragsvorgang angezeigt werden. Zahlende Personen öffnen den vertraulichen Link zur Zahlseite.
 
 ## Schnellstart
 
@@ -16,7 +16,16 @@ Gebühren und Zahlungsstatus bei Buchungen oder Dienstleistungen nachvollziehen.
 
 **Datenschutz & Rechte:** Eine Zahlung ersetzt nicht die fachliche Bewilligung. Keine Kontodaten oder Belege in öffentlichen Freitextfeldern weitergeben.
 
-## Ausführliche Hinweise
+## Zahlungen in Kasse und Sachbearbeitung prüfen
+
+1. **Zahlungen** öffnen und nach Zahlungsnummer, Zweck, Name oder Kostenstelle suchen. Bei Bedarf **Status**, **Art**, **Zahlart** oder Zeitraum filtern.
+2. Auf die **Nummer** in der Tabelle klicken. Im Detail den Betrag, den Zahlstatus und, soweit verknüpft, den zugehörigen Vorgang prüfen.
+3. Die Summen **eingegangen**, **offen** und **erstattet** beziehen sich auf die aktuelle Auswahl. **CSV-Export** lädt die gefilterte Liste für die weitere Bearbeitung herunter. Die Datei enthält personenbezogene Angaben und gehört nur in berechtigte Arbeitsbereiche.
+4. **Als bezahlt** nur nach bestätigtem Eingang verwenden, etwa nach Kontrolle des Kontoauszugs. Die fachliche Freigabe des Vorgangs bleibt getrennt.
+
+![Zahlungsliste in TAKT mit Summen, Filtern und fiktiven offenen und bezahlten Einträgen](../bilder/karten-dienste/zahlungen-uebersicht.webp)
+
+*TAKT-Demo: Alle Namen, Adressen, Zwecke, Nummern und Beträge sind fiktiv. PayPal ist nicht eingerichtet.*
 
 ## Bezahlen und Zahlungen
 

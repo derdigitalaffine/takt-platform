@@ -1,6 +1,6 @@
 # Personalratswahl – geschützt vorbereiten und dokumentieren
 
-**TAKT-Benutzeranleitung · Stand: November 2026**
+**TAKT-Benutzeranleitung · Stand: Dezember 2026**
 
 [← Alle Anleitungen](../../BENUTZERHANDBUCH.md) · [Grundlagen & Anmeldung](../grundlagen.md) · [Umläufe und Aushänge](umlaeufe-aushaenge.md)
 
@@ -8,11 +8,11 @@
 >
 > **Für wen?** Organisatorisch Berechtigte sowie ausdrücklich zugeordnete Mitglieder des Wahlvorstands und fachlich beauftragte Prüfpersonen. Normale Administratorrechte geben keinen automatischen Einblick in Wahlakten.
 
-**Im Portal öffnen:** `/personalratswahl`. Der Bereich ist standardmäßig ausgeschaltet; eine Einrichtung setzt das Recht `prwahl_setup` und eine passende organisatorische Zuständigkeit voraus. Jeder angelegte Wahlbereich benötigt eigenständige Fachmandate.
+**Im Portal öffnen:** **Zusammenarbeit → Personalratswahl** (`/personalratswahl`). Der Bereich ist standardmäßig ausgeschaltet; eine Einrichtung setzt das Recht `prwahl_setup` und eine passende organisatorische Zuständigkeit voraus. Jeder angelegte Wahlbereich benötigt eigenständige Fachmandate.
 
 ## Schnellstart
 
-1. Unter **Personalratswahlen** einen geschützten Wahlbereich für die zugehörige Organisationseinheit eröffnen. Die Rechts- und Datenschutzfreigabe ersetzt dieser Schritt nicht.
+1. Unter **Personalratswahlen → Wahl vorbereiten** einen geschützten Wahlbereich für die zugehörige Organisationseinheit eröffnen. Die Rechts- und Datenschutzfreigabe ersetzt dieser Schritt nicht.
 2. Unter **Wahlvorstand** die ausdrücklich bestellten Personen aus der Einheit und ihren aktiven Untereinheiten auswählen. Die technische Fachrolle ist kein Bestellungsbeschluss.
 3. Im **Wahlfahrplan** die neun Phasen durchgehen und echte Akten- oder Beschlussnachweise dokumentieren.
 4. Im **Wahlkalender** Wahltag und die unverbindlichen Fristvorschläge kontrollieren. Für § 7 WOLPersVG muss erst der tatsächliche Erlasstag des Wahlausschreibens nachgewiesen sein; Sonderfristen und Feiertage sind separat zu prüfen.
@@ -43,7 +43,11 @@ Interne Umläufe können die organisatorische Abstimmung unterstützen. Sie sind
 
 ## Demo für Schulungen
 
-Auf der Einstiegsseite lässt sich die fiktive **Musterwahl Sonnenfels** aufklappen. Sie zeigt einen vollständigen Beispiel-Wahlfahrplan, einen erfundenen Wahlvorstand, Musterdaten und den 19-teiligen Dokumentenkatalog. Jedes Muster lässt sich ohne produktiven Wahlvorgang als PDF oder DOCX erzeugen. Muster sind ausdrücklich nicht rechtsverbindlich.
+Unter **Personalratswahlen → Fiktive Musterwahl ansehen → Musterwahl öffnen** gelangst du zur **Musterwahl 2027** der fiktiven Gemeinde Sonnenfels. Sie zeigt einen vollständigen Beispiel-Wahlfahrplan, einen erfundenen Wahlvorstand, Musterdaten und den 19-teiligen Dokumentenkatalog. Jedes Muster lässt sich ohne produktiven Wahlvorgang als PDF oder DOCX erzeugen. Muster sind ausdrücklich nicht rechtsverbindlich.
+
+![Fiktive Musterwahl 2027 mit Wahlfahrplan der Gemeinde Sonnenfels](../bilder/personal-fachverfahren/personalratswahl-musterwahl.webp)
+
+*Die eingebaute Schulungsdemo ist von echten Wahlbereichen getrennt. Ausschließlich fiktive Beispieldaten.*
 
 ## Für Blöde erklärt:
 

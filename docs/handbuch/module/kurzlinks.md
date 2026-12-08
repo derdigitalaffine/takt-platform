@@ -1,6 +1,6 @@
 # Kurzlinks & QR-Codes
 
-**TAKT-Benutzeranleitung · aktualisiert: November 2026**
+**TAKT-Benutzeranleitung · aktualisiert: Dezember 2026**
 
 [← Alle Anleitungen](../../BENUTZERHANDBUCH.md) · [Grundlagen & Anmeldung](../grundlagen.md) · [Admin-Handbuch](../../ADMIN-HANDBUCH.md)
 
@@ -10,24 +10,20 @@
 
 **Im Portal öffnen:** `/shortlinks` (sofern für dich freigeschaltet). Wenn du den Eintrag nicht siehst, nutze **Module entdecken** oder frage nach deinen Rechten.
 
-## Schnellstart: So gehst du vor
+## Schnellstart: Kurzlink mit QR-Code für einen Aushang erstellen
 
-1. Öffne **Kurzlinks** und füge die Zieladresse ein.
-2. Wähle einen sprechenden Linknamen und speichere.
-3. Erzeuge im Detailbereich bei Bedarf einen QR-Code im angebotenen Dateiformat.
-4. Teste Zieladresse und Link vor dem Druck oder Versand; bei Änderungen den Kurzlink bearbeiten bzw. sperren.
+1. Im Hauptmenü **Kurzlinks & QR-Codes** öffnen. Die Seite heißt **Kurzlinks**. Falls der Einstieg fehlt: unter **Module entdecken** nach „Kurzlinks“ suchen.
+2. **Neuer Kurzlink** öffnen, **Zieladresse (lange URL)** einfügen und bei Bedarf **Kürzel**, **Titel** und **Schlagwörter** ergänzen. Dann **Kurzlink erzeugen**.
+3. Der neue Link öffnet sich in der Detailansicht. Dort auf **QR-Code** wechseln. Für einen Aushang eignet sich **SVG**, für Office oder Web meist **PNG**.
+4. Vor dem Aushang sowohl den Kurzlink als auch den gedruckten QR-Code mit einem anderen Gerät testen. Bleibt das Kürzel unverändert, kann das Ziel später im Reiter **Bearbeiten** angepasst werden, ohne den Aushang neu zu drucken.
 
-**Wichtig:** Kurzlinks und QR-Codes sind keine Berechtigungsschutzsysteme. Gehe mit geheimen Einladungstoken und personenbezogenen Daten sorgfältig um.
+![Detailansicht eines fiktiven Kurzlinks mit aktivem Reiter QR-Code, Vorschau und Exportoptionen](../bilder/karten-dienste/kurzlinks-qr-code.webp)
 
-## Ausführliche Bedienung
+*TAKT-Demo: Zieladresse unter example.invalid; der QR-Code ist nicht für einen echten Aushang bestimmt.*
 
-Die folgenden ausführlicheren Arbeitsschritte stammen aus dem bisherigen Handbuch und wurden passend zu diesem Modul zusammengestellt.
+**Wichtig:** Kurzlinks und QR-Codes ersetzen keine Zugriffsrechte. Vertrauliche Gastlinks und andere Zugangstoken gehören nicht auf öffentliche Aushänge. Löschen, Deaktivierung und Änderungen des Kürzels können einen bereits gedruckten QR-Code unbrauchbar machen.
 
-## Kurzlinks und QR-Codes
-
-**QR-Code zu jedem öffentlichen Link:** Neben öffentlichen Links steht ein Knopf mit dem QR-Symbol (z. B. Ressourcen-Katalog und Ressourcenseite, Vereinszugang, Antragskatalog, Formulare, Terminumfragen, Buchungsseiten, Abstimmungen, Gastlinks zu Meetings, Karten, Rechtstexte, Zahlungs- und Buchungslinks). Er öffnet einen Dialog mit Vorschau, Download als **SVG, PNG oder JPG**, Größe, Rand, Farben und Fehlerkorrektur. **Aushang:** Überschrift und Hinweis eintragen, „Aushang“ öffnet eine A4-Druckansicht mit Logo, großem QR-Code und Adresse – zum Ausdrucken oder als PDF speichern. QR-Codes gibt es dort nur für Adressen dieses Portals (auch eigene Modul-Domains).
-
-Menü **Kurzlinks** (Recht „Kurzlinks“). Aus einer langen Adresse wird eine kurze, z. B. `https://…/s/sommerfest` – ideal für Aushänge, Flyer, Amtsblatt und Mails.
+**QR-Code neben einem öffentlichen Portallink:** Gibt es direkt am Link eine QR-Schaltfläche, öffnet sie die Vorschau. Die Formate sind **SVG**, **PNG** und **JPG**. Für eine eigene A4-Druckansicht nutze **Aushang**, ergänze Überschrift und Hinweis und drucke die Seite oder speichere sie als PDF. Der **QR-Generator** oben auf der Kurzlinkseite kann unabhängig davon auch freie Texte oder externe Adressen codieren.
 
 ### Einen Kurzlink anlegen
 

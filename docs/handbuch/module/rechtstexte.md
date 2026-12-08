@@ -8,19 +8,24 @@
 >
 > **Für wen?** Bürgerinnen und Bürger für veröffentlichte Texte; berechtigte Redaktion für Pflege und Freigaben.
 
-**Im Portal öffnen:** `/recht` zum Lesen, `/laws` zum Pflegen und `/laws-assistant` für den geschützten Ortsrecht-Assistenten (entsprechende Berechtigungen vorausgesetzt). Wenn du den Eintrag nicht siehst, nutze **Module entdecken** oder frage nach deinen Rechten.
+**Im Portal öffnen:** **Wissen & Dokumente → Ortsrecht** (`/recht`) zum Lesen. Berechtigte Redaktionen öffnen **Rechtstexte pflegen** (`/laws`) und dort bei Bedarf den **Ortsrecht-Assistenten**.
 
-## Schnellstart: So gehst du vor
+![Redaktionelle Rechtstextverwaltung mit den Einstiegen Ortsrecht-Assistent, Dateien hochladen und Neuer Rechtstext](../bilder/wissen-signage/rechtstexte-redaktion.webp)
 
-1. Öffne **Ortsrecht** und nutze Suche oder thematische Navigation.
-2. Wähle die passende Fassung und prüfe Stand sowie Geltungsbereich.
-3. Berechtigte Redaktionen erfassen neue oder geänderte Texte und kontrollieren Veröffentlichung und Historie.
+*Fiktiver, nicht veröffentlichter Mustertext im TAKT-Testportal. Redaktion und öffentliche Leseansicht sind getrennt.*
 
-**Wichtig:** Nur freigegebene Fassungen als verbindlich behandeln. Entwürfe sind keine veröffentlichte Rechtsgrundlage.
+## Schnellstart: Eine Fassung finden oder einen Entwurf anlegen
+
+- **Lesen:** Unter **Ortsrecht** nach Titel, Stichwort oder Vorschrift suchen; die gewünschte Fassung öffnen und den Stand sowie den Geltungsbereich prüfen. Entwürfe sind keine veröffentlichte Rechtsgrundlage.
+- **Redigieren:** In der Verwaltung **Neuer Rechtstext** für einen manuellen Entwurf wählen oder einen vorhandenen Eintrag öffnen. Bei einem importierten Original den **Ortsrecht-Assistenten** nutzen. Veröffentlichung und Beginn der Geltung sind getrennt zu prüfen.
 
 ## Satzungen mit dem Ortsrecht-Assistenten vorbereiten
 
-1. Öffne in der Rechtstextverwaltung den **Ortsrecht-Assistenten**. Importiere PDF, Word, Bild, Markdown oder Text; bei Bedarf starte die lokale Texterkennung (OCR). Die Originaldatei bleibt unverändert.
+![Ortsrecht-Assistent mit ausgewähltem Bereich Import & Original und dem geschützten Dokumentenimport](../bilder/wissen-signage/rechtstexte-assistent.webp)
+
+*Der Import gehört zum geschützten Redaktionsbereich. Er veröffentlicht nichts automatisch.*
+
+1. Wähle unter **Rechtstexte pflegen** den Einstieg **Ortsrecht-Assistent**. Importiere PDF, Word, Bild, Markdown oder Text; bei Bedarf starte die lokale Texterkennung (OCR). Die Originaldatei bleibt unverändert.
 2. Prüfe den erkannten Text. Im Bereich **KI-Agenten** stehen – sofern freigeschaltet – Gliederung, Stammdaten und Texttreue zur Verfügung. Du kannst einen Agenten einzeln oder alle gemeinsam ausführen.
 3. Wähle **Schnellcheck** (lange Texte in Auszügen) oder **Gesamter Text** (abschnittsweise Übermittlung innerhalb des Zeichenlimits). Kontrolliere Modell, Empfänger und mögliche zusätzliche Anfragen und bestätige erst dann die Übermittlung.
 4. Öffne die Ergebnisse. Jeder Agent weist seine eigene Textabdeckung aus; widersprüchliche Stammdaten erfordern manuelle Klärung. Kritische Befunde sind priorisiert und lassen sich durchsuchen und filtern.
@@ -98,7 +103,7 @@ Viele Texte auf einmal: **Dateien hochladen**, Ebene und Art wählen, mehrere Da
 
 > **Hinweis:** Alle Funktionen hängen von den aktivierten Modulen, deiner Rolle und den einzelnen Freigaben ab. Für externe Gäste gelten nur die ausdrücklich angebotenen Zugangswege.
 
-## Für Blöde erklärt:
+## Kurz erklärt
 
 Du suchst eine Satzung oder andere Rechtsgrundlage?
 

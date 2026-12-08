@@ -1,6 +1,6 @@
 # Interne Anliegen
 
-**TAKT-Benutzeranleitung · aktualisiert: November 2026**
+**TAKT-Benutzeranleitung · aktualisiert: Dezember 2026**
 
 [← Alle Anleitungen](../../BENUTZERHANDBUCH.md) · [Grundlagen & Anmeldung](../grundlagen.md) · [Admin-Handbuch](../../ADMIN-HANDBUCH.md)
 
@@ -10,12 +10,18 @@
 
 **Im Portal öffnen:** `/anliegen` (sofern für dich freigeschaltet). Wenn du den Eintrag nicht siehst, nutze **Module entdecken** oder frage nach deinen Rechten.
 
+## Bildschirmbeispiel
+
+![TAKT-Übersicht Interne Anliegen mit eigenen Meldungen, Zuweisungen und dem Beispiel Licht im Flur prüfen](../bilder/vorgaenge/anliegen-meldungen.webp)
+
+*Beispielansicht mit fiktiven Daten.* In **Von mir gemeldet** zeigt TAKT die selbst erfassten Fälle. In **Mir zugewiesen** wechselst du zu den Fällen, die du bearbeiten sollst.
+
 ## Schnellstart: So gehst du vor
 
-1. Öffne **Interne Anliegen** und wähle **Neues Anliegen**.
+1. Öffne **Zusammenarbeit → Interne Anliegen** und klicke oben **Anliegen erfassen**.
 2. Beschreibe dein Anliegen kurz in einem Textfeld; verwende auf Wunsch den KI-Entwurf und prüfe alle vorgeschlagenen Angaben. Alternativ erfasse alles manuell.
 3. Wähle eine passende Kategorie, ergänze nötige Angaben und sende erst nach Kontrolle ab.
-4. Verfolge dein **eingereichtes** Anliegen getrennt von den Anliegen, die dir **zur Bearbeitung zugewiesen** wurden.
+4. Öffne **Von mir gemeldet → Status ansehen**, um deinen Bearbeitungsstand nachzuverfolgen. Für Aufgaben, die dir zugeteilt wurden, wechsle zur Ansicht **Mir zugewiesen**.
 5. Als zuständige Person kannst du Bearbeitungsstand und Zuständigkeiten mit den angezeigten Schnellaktionen aktualisieren.
 
 **Wichtig:** Vertrauliche Beschwerden nicht öffentlich teilen. Die automatische Zuständigkeitszuordnung ersetzt keine Prüfung sensibler Fälle.

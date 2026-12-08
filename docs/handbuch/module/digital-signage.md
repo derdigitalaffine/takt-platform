@@ -1,61 +1,44 @@
-# Digital Signage
+# Digital Signage: Anzeigen & Wegweiser
 
-**TAKT-Benutzeranleitung · aktualisiert: November 2026**
+**TAKT-Benutzeranleitung · aktualisiert: Dezember 2026**
 
 [← Alle Anleitungen](../../BENUTZERHANDBUCH.md) · [Grundlagen & Anmeldung](../grundlagen.md) · [Admin-Handbuch](../../ADMIN-HANDBUCH.md)
 
-> **Wozu?** Digitale Anzeigen, Gebäude- und Geschossübersichten, Räume und Büros verwalten.
+> **Wozu?** Türschilder, passive Gebäude- und Geschosswegweiser sowie Hinweise für Besucher erstellen und auf Monitoren betreiben.
 >
-> **Für wen?** Berechtigte Signage-Verwaltung; eigene Bürofreigaben im Profil können unabhängig davon verfügbar sein.
+> **Für wen?** Personen mit Signage-Verwaltungsrecht. Die eigene Bürozuordnung und persönliche Namensfreigabe können getrennt davon im Profil verfügbar sein.
 
-**Im Portal öffnen:** `/signage` (sofern für dich freigeschaltet). Wenn du den Eintrag nicht siehst, nutze **Module entdecken** oder frage nach deinen Rechten.
+**Im Portal öffnen:** **Räume & Betrieb → Anzeigen & Wegweiser**; die Anzeigenliste liegt unter `/signage/screens`. Die frühere Übersicht ist von dort über **Übersicht** weiterhin erreichbar.
 
-## Schnellstart: So gehst du vor
+![Anzeigenliste mit den vier Bereichen Anzeigen, Standorte, Sonderanzeigen und Geräte](../bilder/wissen-signage/signage-anzeigen.webp)
 
-1. Öffne **Digital Signage** und nutze die getrennten Seiten **Übersicht**, **Anzeigen**, **Gebäude & Räume**, **Wege & Büros**, **Sonderbetrieb** und **Geräte**.
-2. Lege im **Gebäudebrowser** Gebäude, Gebäudeteile, Geschosse und Räume an; prüfe die konkrete Zuordnung und öffentlichen Raumfreigaben.
-3. Erstelle unter **Anzeigen** ein Türschild, eine Geschossübersicht oder einen Wegweiser und kontrolliere die Vorschau.
-4. Über **Alle Räume** ordnest du Personen zügig ihren Büros zu; Personen können eigene Zuordnungen im **Profil** verwalten.
-5. Öffentliche Namen erscheinen nur bei **öffentlicher Raumfreigabe**, **aktiven Benutzerkonten** und **persönlichem Opt-in** der jeweiligen Bürozuordnung.
-6. Für Veranstaltungen oder Briefwahlstellen nutze den **Sonderbetrieb** mit ausdrücklich freigegebenen öffentlichen Texten.
-7. Unter **Geräte** prüfst du Verbindung und Version; bei Gerätewechsel erneuerst du den Schlüssel. Zum endgültigen Entfernen einer Anzeige verwende den eigenen Löschdialog.
+*TAKT-Testportal mit fiktiven Anzeigen. Über „Vorschau“ öffnest du die jeweilige Anzeige, ohne sie zu veröffentlichen.*
 
-**Wichtig:** Richtungspfeile und raumbezogene Informationen immer vor Ort kontrollieren. Digitale Wegweiser ersetzen keine erforderliche Notfall- oder Evakuierungsbeschilderung.
+## Schnellstart: Einen passiven Wegweiser einrichten
+
+1. **Standorte → Gebäude & Räume:** Lege Gebäude, Gebäudeteile, Geschosse und Räume an oder prüfe bestehende Einträge. Gib jeden Raum ausdrücklich frei, der öffentlich auf dem Wegweiser erscheinen soll.
+2. **Standorte → Raumzuordnung:** Wähle einen Raum und ordne bei Bedarf Mitarbeitende zu. Die Zuordnung allein zeigt noch keinen Namen auf dem Monitor.
+3. **Standorte → Wegenetz:** Pflege bei Bedarf Startposition, Wege und Verbindungen. Kontrolliere berechnete Pfeile und barrierefreie Routen am tatsächlichen Aufstellort.
+4. **Anzeigen → Neue Anzeige:** Wähle eine passende Vorlage, etwa eine Gebäudeübersicht, und verknüpfe den Standort. Klicke **Anzeige gestalten**, prüfe Inhalt und **Zugriffsart** und speichere.
+5. In der Anzeigenliste öffnest du **Vorschau** direkt beim betreffenden Bildschirm. Prüfe Raumcodes, Namen, Richtung und Lesbarkeit aus der üblichen Entfernung. Anschließend die tatsächlich vorgesehene Veröffentlichung bzw. Gerätekopplung am Zielmonitor kontrollieren.
+
+Gebäude- und Geschossübersichten sind ohne Touch und Maus lesbar. Die Raumnummern stehen unter dem Spaltenkopf **Raum**. Passt alles auf eine Seite, bleibt die Ansicht stehen; andernfalls zeigt TAKT die vollständigen Bildschirmseiten im Wechsel (alle 15 Sekunden, ohne Animation). Auf öffentlichen Anzeigen gibt es kein Verwaltungsmenü.
+
+## Sonderanzeigen und Geräte
+
+- **Sonderanzeigen:** Plane zeitlich begrenzte Hinweise für ein Gebäude oder ausgewählte Anzeigen, etwa für eine Veranstaltung. Verwende nur öffentlich geeignete Texte und kontrolliere die Anzeige mit der **Zeitsimulation**, bevor du sie am Monitor prüfst.
+- **Geräte:** Prüfe Player-Status und Version. Erstelle den Geräteschlüssel im Editor der vorgesehenen Anzeige, kopiere ihn geschützt in das Player-Setup und widerrufe nicht mehr benötigte Schlüssel. Schlüssel nicht in Browseradressen oder Chatnachrichten einsetzen.
+- **Design wechseln:** Im Anzeigeneditor unter **Designsystem → Designvorlage** zwischen **TAKT – modern**, **VG-Wegweiser – klassisch** und **TAKT – Behördenmonitor** wählen. Die Vorschau zeigt die Gestaltung, **Speichern** übernimmt sie. Freigaben, Wege und Anzeigetyp ändern sich dadurch nicht.
+
+**Datenschutz:** Öffentlich erscheint ein Name nur bei freigegebenem Raum, aktivem Konto und persönlichem Opt-in für die Bürozuordnung. Eine spätere Sperre oder Rücknahme der Freigabe ist an den betroffenen Monitoren zu kontrollieren.
+
+**Wichtig:** Digitale Wegweiser ersetzen keine vorgeschriebene Sicherheits- oder Evakuierungsbeschilderung.
 
 ## Häufige Fragen
 
-**Ich finde das Modul nicht.** Prüfe die Suche im Menü oder **Module entdecken**. Je nach Berechtigung und Modulschalter ist der Bereich möglicherweise nicht sichtbar.
+- **Die Anzeige fehlt:** Prüfe im Bereich **Anzeigen** die Filter für Typ, Status und Zugriff. Falls der gesamte Menüpunkt fehlt, prüfe **Module entdecken** oder lass dein Verwaltungsrecht überprüfen.
+- **Eine Raumnummer fehlt:** Prüfe die öffentliche Raumfreigabe und ob die Anzeige zum richtigen Gebäude bzw. Geschoss gehört.
+- **Am Bildschirm erscheint ein alter Stand:** Prüfe unter **Geräte** den Verbindungszustand und stelle sicher, dass der Player mit der richtigen Anzeige gekoppelt ist.
+- **Eine Anzeige endgültig entfernen:** In der Anzeigenliste **Löschen** öffnen und die angezeigten Folgen lesen. Prüfe vorher, welche Player und Freigabelinks davon betroffen sind.
 
-**Eine Aktion lässt sich nicht ausführen.** Prüfe den Hinweis auf der Seite und deinen Freigabeumfang; die sichtbare Liste ist kein Ersatz für objektbezogene Bearbeitungsrechte.
-
-**Wo sehe ich die Bearbeitung?** Nutze die jeweilige Detailansicht und die dort angegebenen Statusmeldungen.
-
-## Hilfe, Rechte und weiterführende Informationen
-
-- [Allgemeine Bedienung, Sicherheit und Problemlösung](../grundlagen.md)
-- [Übersicht aller Module](../../BENUTZERHANDBUCH.md)
-- [Technische und fachliche Digital-Signage-Dokumentation](../../DIGITAL-SIGNAGE.md).
-- Für administrative Einstellungen: [Admin-Handbuch](../../ADMIN-HANDBUCH.md)
-
-> **Hinweis:** Alle Funktionen hängen von den aktivierten Modulen, deiner Rolle und den einzelnen Freigaben ab. Für externe Gäste gelten nur die ausdrücklich angebotenen Zugangswege.
-
-## Für Blöde erklärt:
-
-Du möchtest auf einem Bildschirm zeigen, wer wo sitzt oder wohin Besucher gehen sollen?
-
-Unter **Räume & Betrieb → Anzeigen & Wegweiser** öffnet sich die Anzeigenliste. **Standorte** bündelt Gebäude und Räume, Raumzuordnung und Wegenetz. Über **Sonderanzeigen** planst du zeitlich begrenzte Hinweise; unter **Geräte** koppelst du Player und prüfst deren Zustand. Die bisherige Übersicht ist von der Anzeigenliste aus weiterhin erreichbar. Öffentliche Wegweiser zeigen keine Verwaltungsnavigation.
-
-Passive Gebäude- und Geschosswegweiser kommen ohne Touch und Maus aus. Sie teilen längere Listen automatisch in Bildschirmseiten auf, statt Ziele abzuschneiden oder die Schrift zu verkleinern. Die Geschossüberschrift bleibt auf jeder Seite sichtbar. Passt alles auf eine Seite, bleibt die Ansicht stehen; sonst wechselt sie alle 15 Sekunden ohne Animation.
-
-1. **Digital Signage** öffnen.
-2. Passende Anzeige beziehungsweise Standort auswählen.
-3. Räume, Personen oder Wegweiserangaben nach den vorhandenen Funktionen zuordnen.
-4. Vorschau kontrollieren: Stimmen Namen, Räume und Richtung?
-5. Anzeige für den vorgesehenen Bildschirm bereitstellen und dort prüfen.
-
-**Merksatz:** Eine Zuordnung im Editor ist erst gut, wenn sie auch auf dem echten Bildschirm richtig aussieht.
-
-
-### Designvorlagen
-
-Im Anzeigeneditor unter **Designsystem → Designvorlage** zwischen **TAKT – modern** (bisherige Kacheln und individuelle Farben) und **VG-Wegweiser – klassisch** (weißer Hintergrund, blau-grüne Wellen, Serifentitel, blaue Tabellenzeilen und rote Richtungspfeile) wählen. Die Vorschau zeigt die ungespeicherte Wahl; **Speichern** übernimmt sie für den Bildschirm. Die klassischen Farben sind fest, individuelle Farben der modernen Vorlage bleiben erhalten. Raum- und Personenfreigaben, Wege, Sonderbetrieb und Anzeigetypen werden dadurch nicht verändert. Logo und Organisationsname kommen weiterhin aus dem bestehenden Branding. Alte Anzeigen und Designrevisionen ohne Vorlagenkennung bleiben modern. Weitere Vorlagen werden über die registrierten Designs in `signage_designs.py` ergänzt.
+[Technische und fachliche Dokumentation](../../DIGITAL-SIGNAGE.md)

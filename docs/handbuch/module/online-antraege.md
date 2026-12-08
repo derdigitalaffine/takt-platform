@@ -1,6 +1,6 @@
 # Online-Anträge & Prozesse
 
-**TAKT-Benutzeranleitung · aktualisiert: November 2026**
+**TAKT-Benutzeranleitung · aktualisiert: Dezember 2026**
 
 [← Alle Anleitungen](../../BENUTZERHANDBUCH.md) · [Grundlagen & Anmeldung](../grundlagen.md) · [Admin-Handbuch](../../ADMIN-HANDBUCH.md)
 
@@ -8,13 +8,19 @@
 >
 > **Für wen?** Antragstellende und berechtigte Sachbearbeitende.
 
-**Im Portal öffnen:** `/antraege` (sofern für dich freigeschaltet). Wenn du den Eintrag nicht siehst, nutze **Module entdecken** oder frage nach deinen Rechten.
+**Im Portal öffnen:** Der öffentliche Katalog liegt unter `/antraege`. Für die Sachbearbeitung öffnest du **Formulare & Vorgänge → Anträge & Vorgänge** (`/forms/applications`), sofern du berechtigt bist.
+
+## Bildschirmbeispiel
+
+![TAKT-Antragseingang mit Statuskacheln, Zuständigkeitsfilter und einem fiktiven Saalnutzungsantrag](../bilder/vorgaenge/antraege-eingang.webp)
+
+*Beispielansicht mit fiktiven Daten.* Für die Sachbearbeitung: Wähle einen Filter oder öffne den Beispielvorgang über das blaue Aktenzeichen.
 
 ## Schnellstart: So gehst du vor
 
 1. Öffne den freigegebenen **Online-Antrag** und ergänze die verlangten Angaben.
 2. Sende erst nach Prüfung ab; sichere gegebenenfalls den Bestätigungs- oder Wiederaufruflink.
-3. Als Sachbearbeitung öffne **Antragseingang** und übernimm einen dir zugewiesenen Vorgang.
+3. Im **Antragseingang** klickst du auf **mir zugewiesen** oder nutzt **Status**, **Zuständig**, **Antrag** und **Suche**. Öffne den Vorgang über das Aktenzeichen.
 4. Prüfe Unterlagen, fordere bei Bedarf fehlende Angaben nach und führe den vorgesehenen **Prozess** aus.
 5. Erledige angezeigte Arbeitsschritte über **Meine Aufgaben** oder direkt im Vorgang.
 

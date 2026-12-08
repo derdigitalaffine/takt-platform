@@ -1,6 +1,6 @@
 # Meetings & Videokonferenzen
 
-**TAKT-Benutzeranleitung · aktualisiert: November 2026**
+**TAKT-Benutzeranleitung · aktualisiert: Dezember 2026**
 
 [← Alle Anleitungen](../../BENUTZERHANDBUCH.md) · [Grundlagen & Anmeldung](../grundlagen.md) · [Admin-Handbuch](../../ADMIN-HANDBUCH.md)
 
@@ -22,10 +22,6 @@
 
 ## Ausführliche Bedienung
 
-Die folgenden ausführlicheren Arbeitsschritte stammen aus dem bisherigen Handbuch und wurden passend zu diesem Modul zusammengestellt.
-
-## Videokonferenzen
-
 ### Ein Meeting anlegen
 
 1. Menü **Meetings**, oben ins Feld **Neues Meeting** einen Namen eintippen, z. B. „Teamrunde Bauamt“.
@@ -40,7 +36,7 @@ Auf der Seite des Meetings steht der **Einladungslink für Gäste**. Kopieren Si
 
 - Gäste dürfen **nicht aufnehmen** und werden **nie automatisch Moderator:in** – auch nicht, wenn sie vor Ihnen im Raum sind. Sie können einen Gast in der Konferenz bewusst zum Moderator machen.
 - Ist der Link in falsche Hände geraten: **Neuen Gastlink erzeugen**. Der alte funktioniert dann sofort nicht mehr.
-- Mit dem Recht „Kurzlinks“ können Sie aus dem Gastlink einen kurzen Link oder QR-Code machen (siehe [Kapitel 7](../../BENUTZERHANDBUCH.md#7-kurzlinks-und-qr-codes)).
+- Mit dem Recht „Kurzlinks“ können Sie aus dem Gastlink einen kurzen Link oder QR-Code machen (siehe [Kurzlinks & QR-Codes](./kurzlinks.md)).
 
 ### Freie Räume ohne Anmeldung
 
@@ -59,19 +55,21 @@ Ganz unten auf der Seite des Meetings: **Meeting löschen**. Steht ein geplanter
 
 ---
 
----
-
 ## Besprechungen planen und einladen
 
 ### Planen
 
 1. Menü **Besprechung planen**.
-2. **Titel**, **Beginn**, **Dauer** und auf Wunsch eine **Tagesordnung** eintragen.
+2. **Titel** und **Beginn** eintragen. Das **Ende** direkt festlegen oder die **Dauer in Minuten** ändern. Unter **Beschreibung / Tagesordnung** stehen freiwillige Angaben für Einladung und Kalendereintrag.
 3. Bei **Teilnehmende** Namen oder E-Mail-Adressen eintippen. Kolleg:innen werden vorgeschlagen; externe Gäste tragen Sie einfach mit ihrer Adresse ein (Enter, Komma oder Leerzeichen trennt).
-4. **Kopie an mich** ankreuzen, wenn Sie den Termin selbst im Kalender haben möchten.
-5. **Planen und einladen**.
+4. **Kopie mit Kalendereintrag an mich** aktiviert lassen, wenn du den Termin selbst als Kalendereinladung erhalten möchtest.
+5. **Planen und einladen** wählen. Prüfe danach auf der Meetingseite unter **Termin & Einladungen**, ob Datum und Teilnehmende stimmen.
 
-Jede Person bekommt eine **eigene E-Mail** mit:
+![Besprechungsplanung in TAKT mit Titel, Beginn, Ende, Dauer, Tagesordnung und separatem Bereich für Teilnehmende](../bilder/karten-dienste/meetings-planen.webp)
+
+*TAKT-Demo ohne E-Mail-Versand: Organisatoradresse und Tagesordnung sind fiktiv. Die Schaltfläche **Planen und einladen** speichert den Termin; ohne eingerichteten Mailversand gehen keine Einladungen raus. In diesem Fall kannst du danach **ICS herunterladen** und den Termin selbst versenden.*
+
+Bei eingerichtetem E-Mail-Versand bekommt jede Person eine **eigene E-Mail** mit:
 
 - einem **persönlichen Einwahllink** (Zutritt ohne Konto, ohne Aufnahmerecht),
 - dem Termin als **Besprechungsanfrage** – in Outlook mit „Annehmen / Mit Vorbehalt / Ablehnen“, für andere Kalender als Datei `einladung.ics`,
@@ -96,8 +94,6 @@ Auf der Seite des Meetings, Bereich **Termin & Einladungen**, steht bei jeder Pe
 
 ---
 
----
-
 ## In der Konferenz
 
 Die wichtigsten Knöpfe unten in der Konferenz:
@@ -116,8 +112,6 @@ Die wichtigsten Knöpfe unten in der Konferenz:
 **Umfragen:** Über „…“ › **Umfragen** stellen Sie eine Frage mit Antwortmöglichkeiten. Alle sehen das Ergebnis live. Läuft gerade eine Aufnahme, wird die Umfrage mit Ergebnis und den Namen der Abstimmenden gesichert (siehe nächstes Kapitel).
 
 **Gute Tonqualität:** Headset statt Laptop-Lautsprecher, stummschalten, wenn Sie nicht sprechen, und bei schlechter Verbindung die Kamera ausschalten.
-
----
 
 ---
 

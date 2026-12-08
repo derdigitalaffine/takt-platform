@@ -1,6 +1,6 @@
 # Ablage (DMS)
 
-**TAKT-Benutzeranleitung · aktualisiert: November 2026**
+**TAKT-Benutzeranleitung · aktualisiert: Dezember 2026**
 
 [← Alle Anleitungen](../../BENUTZERHANDBUCH.md) · [Grundlagen & Anmeldung](../grundlagen.md) · [Admin-Handbuch](../../ADMIN-HANDBUCH.md)
 
@@ -10,10 +10,16 @@
 
 **Im Portal öffnen:** `/dms` (sofern für dich freigeschaltet). Wenn du den Eintrag nicht siehst, nutze **Module entdecken** oder frage nach deinen Rechten.
 
+## Bildschirmbeispiel
+
+![TAKT-Dokumentenablage mit Ordnernavigation, Volltextfilter und einem Treffer zum Wartungsprotokoll](../bilder/vorgaenge/dms-recherche.webp)
+
+*Beispielansicht mit fiktiven Daten.* Links grenzt du die Suche ein; rechts öffnest du den gefundenen Vorgang über sein Aktenzeichen.
+
 ## Schnellstart: So gehst du vor
 
-1. Öffne **Ablage: Recherche** und suche nach Titel, Aktenzeichen oder erlaubten Merkmalen.
-2. Öffne einen Vorgang oder lege berechtigte Dokumente in der passenden Ablagestruktur ab.
+1. Öffne **Wissen & Dokumente → Dokumentenablage**. Wähle einen Ordner oder gib im Bereich **Suche & Filter** einen Begriff bei **Volltext** ein, zum Beispiel „Wartungsprotokoll“. Klicke **Suchen**.
+2. Öffne einen Treffer über das Aktenzeichen. Mit **Vorgang ablegen** legst du bei Schreibrecht einen neuen Vorgang im passenden Ordner ab.
 3. Prüfe die Zugriffsgrenzen und Aufbewahrungsregeln, bevor du Unterlagen weitergibst oder löschst.
 4. Berechtigte Personen verwalten den **Aktenplan** separat.
 
@@ -25,7 +31,7 @@ Die folgenden ausführlicheren Arbeitsschritte stammen aus dem bisherigen Handbu
 
 ## Ablage (DMS)
 
-Menü **Ablage › Recherche**. Hier finden Sie Online-Anträge und manuell abgelegte Vorgänge – aber nur aus den Bereichen des Aktenplans, für die Sie Lese- oder Schreibrechte haben (die Rechte vergibt, wer das Recht „Aktenplan verwalten“ hat).
+Öffnen Sie **Wissen & Dokumente → Dokumentenablage**. Hier finden Sie Online-Anträge und manuell abgelegte Vorgänge – aber nur aus den Bereichen des Aktenplans, für die Sie Lese- oder Schreibrechte haben (die Rechte vergibt, wer das Recht „Aktenplan verwalten“ hat).
 
 **Suchen:** Links die Filter – **Volltext** (findet Begriffe in allen Angaben, Notizen und Dateinamen), Bereich (mit Unterbereichen), **Antragsteller:in**, **Aktenzeichen**, **Ort / PLZ / Straße**, Antragsart, Status (laufend, abgeschlossen oder ein bestimmter Status), Art (Online-Antrag oder manuell) und **Eingang von–bis**. Rechts die Treffer, sortierbar (neueste, älteste, Aktenzeichen, Antragsteller:in), als **CSV** exportierbar. Eine Suche, die Sie öfter brauchen (z. B. „Hundesteuer 2026, Otterberg“), unter **Gespeicherte Suchen** mit Namen speichern – ein Klick ruft sie wieder auf.
 
@@ -33,7 +39,7 @@ Menü **Ablage › Recherche**. Hier finden Sie Online-Anträge und manuell abge
 
 **Ein Vorgang** zeigt Aktenzeichen, Antragsteller:in, Anschrift, Status, Bereich und Löschfrist, alle Dateien (Antrags-PDF mit Anlagen und nachgereichten Angaben, je Nachreichung ein eigenes PDF, Uploads, Bescheide, beim Abschluss der **Abschlussstand**) und den Verlauf. Bei Online-Anträgen führt ein Link zum Vorgang im Antragseingang (wenn Sie dort berechtigt sind).
 
-**Personen:** Jeder Eintrag gehört zu einer Bürgerin bzw. einem Bürger (automatisch über die E-Mail-Adresse, sonst über Name und PLZ). Im Eintrag führt der Name zur **Personenseite** mit allen Vorgängen dieser Person; „Alle Vorgänge dieser Person“ filtert die Recherche. Unter **Ablage › Personen** suchen Sie nach Name, E-Mail, Telefon oder Anschrift. Mit Schreibrecht ordnen Sie einen Eintrag einer anderen Person zu oder legen eine neue an; doppelte Personen führt die Aktenplan-Verwaltung zusammen.
+**Personen:** Einträge können einer Person zugeordnet sein. Bei Online-Anträgen kann TAKT eine Person anhand der erfassten Angaben zuordnen. Im Eintrag führt der Name zur **Personenseite** mit allen Vorgängen dieser Person; „Alle Vorgänge dieser Person“ filtert die Recherche. Unter **Ablage: Personen** suchen Sie nach Name, E-Mail, Telefon oder Anschrift. Mit Schreibrecht ordnen Sie einen Eintrag einer anderen Person zu oder legen eine neue an; doppelte Personen führt die Aktenplan-Verwaltung zusammen.
 
 **Verschieben:** Im Eintrag „Im Aktenplan verschieben“ – oder in der Trefferliste Einträge ankreuzen (oder „alle“) und „Markierte verschieben nach …“. Vorgänge ohne festgelegten Bereich stehen unter **„Nicht einsortiert“** und werden von dort einsortiert.
 
