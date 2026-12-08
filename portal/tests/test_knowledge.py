@@ -114,6 +114,72 @@ def test_access_requires_org_scope_and_published_status(sample):
     assert outsider.get(f"/wissen/artikel/{article_id}").status_code == 403
 
 
+
+def test_manual_search_fills_visible_results_after_newer_hidden_matches(sample):
+    from datetime import timedelta
+    from app.db import utcnow
+
+    org_id, space_id, article_id, _, outsider_id, _ = sample
+    with SessionLocal() as db:
+        item = db.get(KnowledgeArticle, article_id)
+        item.status = "published"
+        item.updated_at = utcnow() - timedelta(days=1)
+        item.body_md = "Materialleitfaden mit Kennwort Tiefensuche"
+        db.add(OrgMembership(user_id=outsider_id, org_id=org_id))
+        # Read-only users can read this room but not unpublished entries.
+        db.add_all(KnowledgeArticle(space_id=space_id, title=f"Interner Entwurf {n}",
+                                    body_md="Tiefensuche", status="draft")
+                   for n in range(1001))
+        db.commit()
+
+    browser = login("wissen-outsider@example.org", "knowledge-test-123")
+    result = browser.get("/wissen?q=Tiefensuche")
+    assert result.status_code == 200
+    assert "Beschaffung Dienstmaterial" in result.text
+    assert "Interner Entwurf" not in result.text
+
+
+def test_manual_search_keeps_permitted_article_from_unlisted_room(sample):
+    _, space_id, article_id, _, outsider_id, _ = sample
+    with SessionLocal() as db:
+        item = db.get(KnowledgeArticle, article_id)
+        item.status = "published"
+        item.scope = "restricted"
+        db.add(KnowledgeGrant(resource_kind="article", resource_id=article_id,
+                              principal_kind="user", principal_id=outsider_id,
+                              capability="read", effect="allow"))
+        db.commit()
+    browser = login("wissen-outsider@example.org", "knowledge-test-123")
+    assert browser.get(f"/wissen/raum/{space_id}").status_code == 403
+    for url in ("/wissen?q=Beschaffung", f"/wissen/artikel/{article_id}"):
+        result = browser.get(url)
+        assert result.status_code == 200
+        assert "Beschaffung Dienstmaterial" in result.text
+        assert "Wissensraum Sachgebiet" not in result.text
+        assert f'href="/wissen/raum/{space_id}"' not in result.text
+
+
+def test_article_only_reviewer_can_see_review_without_room_metadata(sample):
+    _, space_id, article_id, _, outsider_id, _ = sample
+    with SessionLocal() as db:
+        item = db.get(KnowledgeArticle, article_id)
+        item.status = "review"
+        item.scope = "restricted"
+        db.get(User, outsider_id).permissions = "knowledge_read,knowledge_publish"
+        db.add_all(KnowledgeGrant(resource_kind="article", resource_id=article_id,
+                                  principal_kind="user", principal_id=outsider_id,
+                                  capability=cap, effect="allow")
+                   for cap in ("read", "publish"))
+        db.commit()
+
+    browser = login("wissen-outsider@example.org", "knowledge-test-123")
+    assert browser.get(f"/wissen/raum/{space_id}").status_code == 403
+    overview = browser.get("/wissen/pruefungen")
+    assert overview.status_code == 200
+    assert "Beschaffung Dienstmaterial" in overview.text
+    assert "Wissensraum Sachgebiet" not in overview.text
+
+
 def test_two_person_publication_and_optimistic_lock(sample):
     _, space_id, article_id, *_ = sample
     author = login("wissen-reader@example.org", "knowledge-test-123")
@@ -137,6 +203,29 @@ def test_two_person_publication_and_optimistic_lock(sample):
     with SessionLocal() as db:
         item = db.get(KnowledgeArticle, article_id)
         assert item.status == "published" and item.version == 3
+
+
+
+def test_published_article_history_omits_draft_metadata_for_readers(sample):
+    from app.knowledge_models import KnowledgeRevision
+
+    org_id, space_id, article_id, author_id, outsider_id, _ = sample
+    with SessionLocal() as db:
+        item = db.get(KnowledgeArticle, article_id)
+        item.status, item.version = "published", 3
+        db.add(OrgMembership(user_id=outsider_id, org_id=org_id))
+        db.add_all(KnowledgeRevision(article_id=article_id, version=version,
+                                     title=item.title, body_md=item.body_md,
+                                     status=status, editor_id=author_id)
+                   for version, status in enumerate(("draft", "review", "published"), 1))
+        db.commit()
+
+    browser = login("wissen-outsider@example.org", "knowledge-test-123")
+    response = browser.get(f"/wissen/artikel/{article_id}")
+    assert response.status_code == 200
+    history = response.text.split("Versionsverlauf", 1)[1].split("</details>", 1)[0]
+    assert "Fassung 3" in history
+    assert "Fassung 1" not in history and "Fassung 2" not in history
 
 
 def test_explicit_deny_overrides_organization_and_admin_can_recover(sample):

@@ -3,7 +3,7 @@
 {% block head %}<link rel="stylesheet" href="/static/knowledge.css">{% endblock %}
 {% block content %}
 <div class="knowledge-ui">
-  <nav class="knowledge-breadcrumb" aria-label="Pfad"><a href="/wissen">Wissen</a><i class="fa-solid fa-chevron-right"></i><a href="/wissen/raum/{{space.id}}">{{space.title}}</a><i class="fa-solid fa-chevron-right"></i><span>{{item.title}}</span></nav>
+  <nav class="knowledge-breadcrumb" aria-label="Pfad"><a href="/wissen">Wissen</a><i class="fa-solid fa-chevron-right"></i>{% if space %}<a href="/wissen/raum/{{space.id}}">{{space.title}}</a><i class="fa-solid fa-chevron-right"></i>{% endif %}<span>{{item.title}}</span></nav>
   <header class="knowledge-head">
     <div><span class="knowledge-eyebrow">{{kinds[item.kind]}} · Fassung {{item.version}}</span><h1>{{item.title}}</h1><p><span class="knowledge-status knowledge-status-{{item.status}}">{{statuses[item.status]}}</span> <span class="ms-2 small">Zugriff: {{'Einzeln eingeschränkt' if item.scope=='restricted' else 'Vom Wissensraum geerbt'}}</span></p></div>
     {% if item.status=='draft' and can_edit %}<a class="btn btn-outline-primary" href="#wissen-editor"><i class="fa-solid fa-pen me-2"></i>Bearbeiten</a>{% elif item.status=='published' and proposal %}<a class="btn btn-outline-primary" href="/wissen/artikel/{{item.id}}/entwurf"><i class="fa-solid fa-code-branch me-2"></i>Änderungsentwurf prüfen</a>{% elif item.status=='published' and can_edit %}<form method="post" action="/wissen/artikel/{{item.id}}/entwurf/start"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="version" value="{{item.version}}"><button class="btn btn-outline-primary" type="submit"><i class="fa-solid fa-pen me-2"></i>Neue Fassung vorbereiten</button></form>{% endif %}

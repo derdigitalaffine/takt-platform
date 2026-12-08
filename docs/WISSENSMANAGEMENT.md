@@ -77,9 +77,13 @@ Zugriffsentscheidungen dürfen niemals über bloße Navigationsausblendung erfol
   Qualitätsstufen. Delegierte Rollen, konfigurierbare mehrstufige Freigaben,
   Erinnerungs-Worker, verknüpfte Dienstanweisungen/Umläufe und Wissenstransfer
   bleiben Aufgaben von #298 / #302.
-- **Suche:** Der Einstieg verwendet berechtigungsgefiltertes SQL-Textmatching
-  mit begrenzter Kandidatenanzahl. Später folgen FTS/Hybrid-Vektor und
-  indizierte Zugriffsfilter für große Datenbestände.
+- **Suche:** Das Modul durchsucht Titel und Markdown-Text ohne KI. Die ACL
+  wird geprüft, bevor maximal 60 sichtbare Ergebnisse ausgegeben werden.
+  Datenbank-Kandidaten werden in begrenzten Batches gelesen; Treffer aus
+  nicht sichtbaren Räumen und Entwürfen verdrängen keine lesbaren Ergebnisse.
+  Eine Einzelartikelfreigabe zeigt weder den Namen noch den Link eines
+  nicht freigegebenen Raums. Für große Datenbestände bleiben Volltextindex
+  und gegebenenfalls Hybrid-/Vektorsuche Folgearbeiten.
 - **Betrieb:** Keine externen Text-/Embedding-Dienste oder automatischen
   Mitarbeiterinterviews. Vor einer Aktivierung solcher Funktionen sind
   Datenschutz, Personalvertretung, Dienstvereinbarung und Aufbewahrungsfristen
@@ -93,6 +97,35 @@ Zugriffsentscheidungen dürfen niemals über bloße Navigationsausblendung erfol
   „verbindliche Regelung“ sind vorbereitet, bleiben in dieser Phase jedoch
   über das Wissensformular gesperrt. Es entsteht keine Dienstanweisung ohne
   einen gesonderten, zuständigen Regelwerksfreigabeprozess.
+
+
+## Widerruf, Aufbewahrung und Löschfälle
+
+- **Widerruf:** Die zuständige Raumverwaltung oder Administration entfernt
+  die direkte Freigabe und prüft, ob die Person durch Gruppe, Organisation
+  oder Eigentümerschaft weiter Zugriff hätte. Wenn Zugriff trotz Vererbung
+  ausgeschlossen werden muss, setzt die zuständige Stelle eine ausdrückliche
+  Lesesperre am passenden Raum oder Artikel. Die Sperre gilt für neue
+  Anfragen, einschließlich Suche, Direktlinks und zugehöriger BPMN-Dateien;
+  bereits bewusst heruntergeladene Kopien werden nicht zurückgerufen.
+  Deaktivieren des Moduls entzieht den Zugriff, löscht aber keine Daten.
+- **Was gespeichert wird:** Revisionshistorien enthalten notwendige
+  Inhaltsfassungen. Der getrennte Auditpfad protokolliert Aktion, Zeitpunkt
+  und Referenzen auf Verantwortliche und Objekte mit kurzen Metadaten,
+  keine vollständigen Texte, Modell-Prompts oder Lesebewegungen. Ein
+  normaler Leser sieht keine Entwurfs- oder Prüfungsfassungen im Verlauf.
+- **Lösch- und Aufbewahrungsfall:** Das Basismodul bietet keinen allgemeinen
+  Lösch- oder Massenexportdialog. Die betroffene Fachstelle klärt mit
+  Datenschutz/Registratur die Berechtigung und Aufbewahrungsfristen und
+  kann bis zur Klärung fachlich erforderlichen Zugriff entziehen. Ein
+  späteres autorisiertes Löschverfahren muss Artikel und Fassungen,
+  damit verbundene Änderungsentwürfe/Prozessartefakte sowie die nicht
+  per Fremdschlüssel gekoppelten Zugriffsregeln berücksichtigen. Auditdaten
+  sind separat auf notwendige, ggf. zu entpersonalisierende Nachweise
+  zu begrenzen. Sicherungen folgen der lokalen Aufbewahrungsregel; bei
+  Wiederherstellung muss der Widerruf vor erneuter Bereitstellung geprüft
+  werden. Eine physische Löschung oder Wiederherstellungsprüfung wird
+  vom Basismodul nicht behauptet.
 
 ## Tests
 
