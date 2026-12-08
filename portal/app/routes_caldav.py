@@ -288,13 +288,17 @@ async def dav(request: Request, path: str = "", db: Session = Depends(get_db)):
             if calendars.event_access(db, user, cal, event)
         }
     else:
-        objects = dav_objects(db, user, cal)
+        objects = dav_objects(db, user, cal, booking_busy_only=device.booking_busy_only)
     base = "/caldav/calendars/" + str(cid) + "/"
     if name and name not in objects:
         raise HTTPException(404)
     if method in ("GET", "HEAD"):
         content, tag = (
-            objects[name] if name else (calendars.export(db, user, cal, channel="caldav"), None)
+            objects[name] if name else (
+                calendars.export(db, user, cal, channel="caldav",
+                                 booking_busy_only=device.booking_busy_only),
+                None,
+            )
         )
         if tag and request.headers.get("if-none-match") == tag:
             return Response(

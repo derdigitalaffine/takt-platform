@@ -298,3 +298,14 @@
 {% for key,href,label,icon in items %}<a class="nav-link {{ 'active' if key == active }}" href="{{ href }}" {% if key == active %}aria-current="page"{% endif %}><i class="fa-solid {{ icon }} me-1" aria-hidden="true"></i>{{ label }}</a>{% endfor %}
 </nav>
 {%- endmacro %}
+
+{% macro booking_subscription_privacy(field_id, busy_only=true) -%}
+<div class="mb-2">
+    <label class="form-label" for="{{ field_id }}">Anzeige von Bürgerterminen</label>
+    <select class="form-select" name="booking_privacy" id="{{ field_id }}" aria-describedby="{{ field_id }}-hint">
+        <option value="busy" {{ 'selected' if busy_only }}>Nur Belegtzeiten</option>
+        <option value="permitted_type" {{ 'selected' if not busy_only }}>Terminart anzeigen, wenn freigegeben</option>
+    </select>
+    <p class="form-text mb-0" id="{{ field_id }}-hint">Gilt nur für den Kalender „Terminbuchungen“. Namen, Kontaktdaten und Notizen erscheinen nie.</p>
+</div>
+{%- endmacro %}

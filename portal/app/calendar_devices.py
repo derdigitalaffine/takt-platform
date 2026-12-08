@@ -9,7 +9,7 @@ from .calendar_models import Calendar, CalendarDevice, CalendarDeviceScope
 from . import calendars
 
 
-def create(db, user, name, choices):
+def create(db, user, name, choices, *, booking_busy_only=True):
     from . import birthdays
     if not user or not user.active:
         raise HTTPException(403)
@@ -56,6 +56,7 @@ def create(db, user, name, choices):
         username="takt-" + secrets.token_hex(12),
         secret_hash=hashlib.sha256(secret.encode()).hexdigest(),
         name=name,
+        booking_busy_only=booking_busy_only,
         expires_at=utcnow() + timedelta(days=days) if days else None,
     )
     db.add(device)

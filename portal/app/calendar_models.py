@@ -95,6 +95,7 @@ class CalendarDevice(Base):
     secret_hash: Mapped[str] = mapped_column(String(64))
     name: Mapped[str] = mapped_column(String(100))
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    booking_busy_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
 
     expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     last_used: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -123,6 +124,7 @@ class CalendarFeed(Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     name: Mapped[str] = mapped_column(String(100))
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    booking_busy_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
 
 
 class CalendarSyncState(Base):

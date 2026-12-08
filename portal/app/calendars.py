@@ -260,7 +260,7 @@ def delete_event(db, actor, calendar, row, version, *, single_only=False):
     db.delete(row)
     calendar.version += 1
 
-def export(db, actor, calendar, events=None, channel="ics"):
+def export(db, actor, calendar, events=None, channel="ics", *, booking_busy_only=False):
     if not access(db, actor, calendar):
         raise HTTPException(403)
     if calendar.source != "free":
@@ -268,7 +268,10 @@ def export(db, actor, calendar, events=None, channel="ics"):
 
         a = datetime(1970, 1, 1, tzinfo=timezone.utc)
         b = datetime(2200, 12, 31, tzinfo=timezone.utc)
-        return to_ics(project(db, actor, calendar.source, a, b, channel=channel), calendar.title)
+        return to_ics(project(
+            db, actor, calendar.source, a, b, channel=channel,
+            booking_busy_only=booking_busy_only,
+        ), calendar.title)
     lines = [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",

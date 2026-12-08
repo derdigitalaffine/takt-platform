@@ -8,6 +8,7 @@ from .main import app, current_user, get_db, check_csrf, render, redirect, flash
 from .db import User, get_settings, set_setting, utcnow
 from .calendar_models import Calendar, CalendarDevice, CalendarDeviceScope
 from . import calendar_devices as devices, calendars
+from .booking_integration import subscription_busy_only
 from .calendar_profiles import ios_profile
 from .config import settings
 
@@ -71,7 +72,10 @@ async def issue(
     from .leave import lock
 
     lock(db)
-    device, secret = devices.create(db, user, data.get("name", ""), choices)
+    device, secret = devices.create(
+        db, user, data.get("name", ""), choices,
+        booking_busy_only=subscription_busy_only(data),
+    )
     if data.get("platform") == "ios":
         try:
             profile = ios_profile(
@@ -146,6 +150,18 @@ async def change(
     db.execute(delete(CalendarDeviceScope).where(CalendarDeviceScope.device_id == did))
     for cid, write in set(scopes):
         db.add(CalendarDeviceScope(device_id=did, calendar_id=cid, can_write=write))
+    db.commit()
+    return redirect("/kalender/geraete")
+
+
+@app.post("/kalender/geraete/{did:int}/datenschutz", dependencies=[Depends(check_csrf)])
+async def device_privacy(
+    request: Request, did: int, user: User = Depends(current_user), db: Session = Depends(get_db),
+):
+    row = db.get(CalendarDevice, did)
+    if not row or row.user_id != user.id or row.revoked:
+        raise HTTPException(404)
+    row.booking_busy_only = subscription_busy_only(await request.form())
     db.commit()
     return redirect("/kalender/geraete")
 
