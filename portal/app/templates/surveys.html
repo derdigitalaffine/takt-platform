@@ -25,7 +25,7 @@
   </div>
 </form>
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-  {{ m.result_summary(trash | length if state == 'trash' else rows | length, 'Umfragen') }}
+  {{ m.result_summary(trash | length if state == 'trash' else rows | length, 'Umfragen', 'Umfrage') }}
   {% if q or kind or scope != 'all' %}<a href="{{ survey_url(q='',kind='',scope='all') }}" class="small">Filter zurücksetzen</a>{% endif %}
 </div>
 {% if state == 'archive' %}<p class="text-secondary small">Archivierte Umfragen nehmen keine Antworten an. Ergebnisse und Freigaben bleiben erhalten.</p>{% elif state == 'trash' %}<p class="text-secondary small">Ungenutzte Entwürfe sind 30 Tage wiederherstellbar. Veröffentlichte oder verwendete Umfragen finden Sie im Archiv.</p>{% endif %}

@@ -40,9 +40,9 @@
 {% macro state(r) %}{{ m.status_chip('Inaktiv','neutral') if not r.active else m.status_chip('Nur intern','info') if not r.public else m.status_chip('Buchbar','success') }}{% endmacro %}
 {% macro units_text(r) %}{% for mm in r.units.split(',') if mm in modes %}{{ modes[mm][0] }}{{ ', ' if not loop.last }}{% endfor %} · {{ 'Sofortbuchung' if r.mode == 'instant' else 'mit Freigabe' }}{% endmacro %}
 
-{% call m.filter_bar(expanded=not q) %}<form method="get" class="row g-2"><input type="hidden" name="ansicht" value="{{ view }}"><div class="col-12 col-md-9"><label class="form-label" for="res-search">Name, Art oder Ort</label><input type="search" class="form-control" id="res-search" name="q" value="{{ q }}" placeholder="Ressourcen suchen …"></div><div class="col-12 col-md-3 d-flex align-items-end"><button class="btn btn-outline-primary w-100">Suchen</button></div></form>{% endcall %}
-{% if q %}<div class="d-flex flex-wrap gap-2 align-items-center">{{ m.active_filter('Suche',q) }}<a href="/resources?ansicht={{ view }}">Suche zurücksetzen</a></div>{% endif %}
-{{ m.result_summary(items|length,'Ressourcen') }}
+{% call m.filter_bar(expanded=true) %}<form method="get" class="row g-2"><input type="hidden" name="ansicht" value="{{ view }}"><div class="col-12 col-md-9"><label class="form-label" for="res-search">Name, Art oder Ort</label><input type="search" class="form-control" id="res-search" name="q" value="{{ q }}" placeholder="Ressourcen suchen …"></div><div class="col-12 col-md-3 d-flex align-items-end"><button class="btn btn-outline-primary w-100">Suchen</button></div></form>{% endcall %}
+{% if q %}<div class="d-flex flex-wrap gap-2 align-items-center">{{ m.active_filter('Suche',q) }}{% if items %}<a href="/resources?ansicht={{ view }}">Suche zurücksetzen</a>{% endif %}</div>{% endif %}
+{{ m.result_summary(items|length,'Ressourcen','Ressource') }}
 <div class="res-list-bar res-section-bar">
   <h2 class="h6 mb-0 flex-grow-1">Alle Ressourcen <span class="badge rounded-pill text-bg-light border ms-1">{{ items | length }}</span></h2>
   <div class="ds-view-switch btn-group btn-group-sm" role="group" aria-label="Ansicht">
