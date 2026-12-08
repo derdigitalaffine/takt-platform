@@ -9,7 +9,7 @@
   {% set section = 'screens' %}{% include "_signage_nav.html" %}
   <div class="sg-screens-toolbar"><span><strong>{{ screens|length }}</strong> Anzeigen eingerichtet</span>
     <label for="sg-screen-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-    <input id="sg-screen-search" class="form-control" type="search" placeholder="Anzeigen durchsuchen" data-sg-screen-search></label>
+    <input id="sg-screen-search" class="form-control" type="search" placeholder="Suchen …" data-sg-screen-search></label>
     <label class="sg-filter-label">Zugriff<select class="form-select form-select-sm" data-sg-screen-visibility><option value="">Alle</option><option value="private">Intern</option><option value="public">Öffentlich</option><option value="link">Sicherer Link</option></select></label>
     <label class="sg-filter-label">Status<select class="form-select form-select-sm" data-sg-screen-enabled><option value="">Alle</option><option value="1">Aktiv</option><option value="0">Deaktiviert</option></select></label>
     <label class="sg-filter-label">Typ<select class="form-select form-select-sm" data-sg-screen-kind><option value="">Alle</option>{% for key,label in kinds.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></label>

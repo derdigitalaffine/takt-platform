@@ -176,3 +176,12 @@
 .app-sidebar .nav-result-copy .nav-label, .nav-result-copy small { white-space: normal; overflow-wrap: anywhere; }
 .nav-result-copy small { color: var(--bs-secondary-color); font-size: .72rem; line-height: 1.25; }
 .app-sidebar .app-nav > .nav-item[data-nav-id="tasks"] > .nav-link { padding-right: .75rem; }
+
+
+/* Keep complete destination names visible, even with a narrow desktop
+   sidebar. The fixed task counter retains its one-line shortcut. */
+.app-sidebar .app-nav .nav-group-toggle > span { white-space: normal; overflow-wrap: anywhere; }
+.app-sidebar .app-nav .nav-item:not([data-nav-id="tasks"]) > .nav-link > .nav-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
