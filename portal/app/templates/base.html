@@ -44,7 +44,7 @@
   <div class="container-fluid">
     <div class="d-flex align-items-center gap-2">
       {% if user %}
-      <button class="btn btn-link d-lg-none px-1" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebar" aria-controls="sidebar" aria-label="Menü öffnen"><i class="fa-solid fa-bars fa-lg"></i></button>
+      <button class="btn btn-link d-lg-none px-1" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebar" id="nav-mobile-toggle" aria-controls="sidebar" aria-expanded="false" aria-label="Menü öffnen"><i class="fa-solid fa-bars fa-lg"></i></button>
       {% endif %}
       <a class="navbar-brand m-0" href="/" title="{{ brand }} – {{ product }}">
         {% if ui.logo %}<img class="brand-logo" src="{{ ui.logo }}" alt="" style="height:{{ ui.logo_height }}px">{% else %}<span class="brand-dot" aria-hidden="true"></span>{% endif %}
@@ -116,9 +116,10 @@
         <noscript><p class="p-2"><a href="/module">Module und Funktionen suchen</a></p></noscript><div class="app-nav-tools">
           <div class="app-nav-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
             <input type="search" id="nav-search" placeholder="Menüsuche …" aria-label="Menü durchsuchen (Taste / oder Strg+K)" aria-controls="nav-results" autocomplete="off" spellcheck="false"><kbd class="d-none d-lg-inline">/</kbd></div>
+          <button type="button" class="btn btn-sm app-nav-rail-search" id="nav-rail-search" aria-label="Menü durchsuchen" title="Menü durchsuchen (Strg+K)"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></button>
           <button type="button" class="btn btn-sm app-nav-rail-toggle d-none d-lg-inline-flex" id="nav-rail" aria-pressed="{{ 'true' if nav_rail else 'false' }}" title="{{ 'Menü ausklappen' if nav_rail else 'Menü einklappen' }}" aria-label="{{ 'Menü ausklappen' if nav_rail else 'Menü auf Symbole verkleinern' }}"><i class="fa-solid {{ 'fa-angles-right' if nav_rail else 'fa-angles-left' }}"></i></button>
         </div>
-        <div class="offcanvas-body d-block app-nav-scroll" id="nav-scroll">
+        <nav class="offcanvas-body d-block app-nav-scroll" id="nav-scroll" aria-label="Hauptnavigation">
           <ul class="nav flex-column app-nav" id="app-nav" data-csrf="{{ csrf }}">
             {{ m.nav_item('/', 'fa-house', 'Mein Überblick', path == '/') }}
             {% if nav_menu.tasks %}{{ m.nav_entry(nav_menu.tasks, 'fixed') }}{% endif %}
@@ -127,7 +128,7 @@
               <ul class="nav flex-column" id="nav-favs">{% for it in nav_menu.favorites %}{{ m.nav_entry(it, 'fav') }}{% endfor %}</ul>
             </li>
             {% for g in nav_menu.groups if g.key != "admin" %}<li class="nav-personal-hidden" {% if g.hidden %}data-personal-hidden="1"{% endif %}><ul class="nav flex-column">
-            {% call m.nav_group(g.key, g.label, nav_closed) %}{% if g.sections %}{% for section in g.sections if section['items'] %}<li class="nav-admin-section"><details {% if section['items']|selectattr('active')|list %}open{% endif %}><summary>{{section.label}}</summary><ul class="nav flex-column">{% for it in section['items'] %}{{m.nav_entry(it)}}{% endfor %}</ul></details></li>{% endfor %}{% else %}{% for it in g['items'] %}<li class="nav-context-wrapper {{'nav-context-only' if it.context_only}}"><ul class="nav flex-column">{{ m.nav_entry(it) }}</ul></li>{% endfor %}{% endif %}{% endcall %}</ul></li>
+            {% call m.nav_group(g.key, g.label, nav_closed, g.icon) %}{% if g.sections %}{% for section in g.sections if section['items'] %}<li class="nav-admin-section"><details {% if section['items']|selectattr('active')|list %}open{% endif %}><summary>{{section.label}}</summary><ul class="nav flex-column">{% for it in section['items'] %}{{m.nav_entry(it)}}{% endfor %}</ul></details></li>{% endfor %}{% else %}{% for it in g['items'] %}<li class="nav-context-wrapper {{'nav-context-only' if it.context_only}}"><ul class="nav flex-column">{{ m.nav_entry(it) }}</ul></li>{% endfor %}{% endif %}{% endcall %}</ul></li>
             {% endfor %}
             {% for g in nav_menu.groups if g.key == "admin" %}<li class="nav-group nav-context-only" hidden><ul class="nav flex-column">{% for it in g["items"] %}{{m.nav_entry(it)}}{% endfor %}</ul></li>{% endfor %}
             <li class="nav-menu-divider" aria-hidden="true"></li>
@@ -150,7 +151,7 @@
             <li class="nav-item" data-search-label="Module entdecken" data-search-trail="Modulkatalog"><a class="nav-link" href="/module"><i class="fa-solid fa-puzzle-piece" aria-hidden="true"></i><span class="nav-result-copy"><span class="nav-label">Module entdecken</span><small>Modulkatalog</small></span></a></li>
             {% if nav_menu.admin_available %}<li class="nav-item" data-search-label="Administration" data-search-trail="System"><a class="nav-link" href="/admin"><i class="fa-solid fa-gear" aria-hidden="true"></i><span class="nav-result-copy"><span class="nav-label">Administration</span><small>System</small></span></a></li>{% endif %}
           </template>
-        </div>
+        </nav>
       </div>
     </aside>
 <script>

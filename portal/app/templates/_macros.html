@@ -14,12 +14,13 @@
 
 {# Einklappbare Gruppe im Hauptmenü. Zustand (zu/auf) merkt sich das Cookie jsm_nav_closed – der Server gibt die
    Gruppe gleich richtig aus (kein Flackern). Die Gruppe der aktuellen Seite ist immer offen. #}
-{% macro nav_group(key, label, closed_groups) -%}
+{% macro nav_group(key, label, closed_groups, icon) -%}
 {%- set inner = caller() -%}
 {%- set has_active = 'aria-current="page"' in inner -%}
 {%- set open = has_active or key not in closed_groups -%}
 <li class="nav-group {{ 'is-open' if open }}{{ ' has-active' if has_active }}" data-group="{{ key }}">
-  <button class="nav-group-toggle" type="button" aria-expanded="{{ 'true' if open else 'false' }}" aria-controls="ng-{{ key }}"><span>{{ label }}</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
+  <button class="nav-group-toggle" type="button" aria-label="{{ label }}" title="{{ label }}" aria-expanded="{{ 'true' if open else 'false' }}" aria-controls="ng-{{ key }}"{% if has_active %} aria-describedby="ng-active-{{ key }}"{% endif %}><i class="fa-solid {{ icon }} nav-group-icon" aria-hidden="true"></i><span>{{ label }}</span><i class="fa-solid fa-chevron-down nav-group-chevron" aria-hidden="true"></i></button>
+  {% if has_active %}<span class="visually-hidden" id="ng-active-{{ key }}">Aktueller Fachbereich</span>{% endif %}
   <div class="nav-group-body" id="ng-{{ key }}"><ul class="nav flex-column">{{ inner }}</ul></div>
 </li>
 {%- endmacro %}

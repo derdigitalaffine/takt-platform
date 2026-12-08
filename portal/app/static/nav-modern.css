@@ -39,6 +39,8 @@
 }
 .app-sidebar .app-nav-search > i { left: .85rem; }
 .app-sidebar .app-nav-search input:focus { background: var(--bs-body-bg); }
+/* The shortcut hint disappears on focus/input; give that space back to the query. */
+.app-sidebar .app-nav-search input:is(:focus, :not(:placeholder-shown)) { padding-inline-end: .65rem; }
 .app-sidebar .app-nav-rail-toggle {
   width: 2.6rem; height: 2.6rem;
   border: 1px solid var(--bs-border-color);
@@ -184,4 +186,34 @@
 .app-sidebar .app-nav .nav-item:not([data-nav-id="tasks"]) > .nav-link > .nav-label {
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+
+/* Compact navigation is an entry point, not a row of unlabeled links. */
+.app-nav-rail-search, .nav-group-icon { display: none; }
+.app-sidebar .nav-group.has-active > .nav-group-toggle {
+  background: color-mix(in srgb, var(--bs-primary-bg-subtle) 55%, var(--bs-body-bg));
+}
+@media (min-width: 992px) {
+  .app-aside.is-rail .app-nav-tools { flex-direction: column; align-items: center; gap: .25rem; }
+  .app-aside.is-rail .app-nav-rail-search { display: inline-grid; place-items: center; width: 2.45rem; height: 2.45rem; color: var(--bs-secondary-color); }
+  .app-aside.is-rail .app-nav-rail-search:hover { background: var(--bs-tertiary-bg); color: var(--bs-primary); }
+  .app-aside.is-rail .app-nav .nav-label {
+    position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden;
+    white-space: nowrap; clip-path: inset(50%);
+  }
+  .app-aside.is-rail .app-nav .nav-group-toggle { justify-content: center; min-height: 2.75rem; padding: .3rem; }
+  .app-aside.is-rail .nav-group-toggle .nav-group-icon { display: inline-block; font-size: 1.03rem; }
+  .app-aside.is-rail .nav-group-toggle .nav-group-chevron { display: none; }
+  .app-aside.is-rail .nav-group:not(.nav-favs) { border-top: 0; margin-top: .2rem; }
+  .app-aside.is-rail .nav-group.has-active > .nav-group-toggle {
+    color: var(--bs-primary-text-emphasis); box-shadow: inset 3px 0 var(--bs-primary);
+  }
+  .app-aside.is-rail .nav-group-title { justify-content: center; }
+}
+@media (max-width: 991.98px) {
+  .app-sidebar > .app-sidebar-heading { display: none; }
+}
+@media (forced-colors: active) {
+  .app-sidebar .nav-group.has-active > .nav-group-toggle { outline: 2px solid Highlight; outline-offset: -2px; }
 }

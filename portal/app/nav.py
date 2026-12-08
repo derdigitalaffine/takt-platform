@@ -18,6 +18,16 @@ GROUPS = {
     "kitas": "Kindertagesstätten",
     "admin": "Administration",
 }
+GROUP_ICONS = {
+    "work": "fa-people-group",
+    "schedule": "fa-calendar-days",
+    "service": "fa-clipboard-list",
+    "operations": "fa-building",
+    "know": "fa-folder-open",
+    "personal": "fa-user-group",
+    "kitas": "fa-school",
+    "admin": "fa-gear",
+}
 MAX_FAVORITES = 12
 
 
@@ -365,7 +375,7 @@ def build(c: Ctx) -> dict:
             continue
         if key in p["hidden"] and not any(r["active"] for r in rows):
             hidden += 1
-        groups.append({"key": key, "label": label, "items": rows, "hidden": key in p["hidden"] and not any(r["active"] for r in rows), "sections": [{"label": title, "items": [r for r in rows if r["id"] in ids]} for title, ids in ADMIN_SECTIONS.items()] if key == "admin" else []})
+        groups.append({"key": key, "label": label, "icon": GROUP_ICONS[key], "items": rows, "hidden": key in p["hidden"] and not any(r["active"] for r in rows), "sections": [{"label": title, "items": [r for r in rows if r["id"] in ids]} for title, ids in ADMIN_SECTIONS.items()] if key == "admin" else []})
     # The saved tasks favorite remains in the account but its fixed shortcut
     # already occupies the first position, so don't render a duplicate.
     favorites = [entries[i] for i in p["fav"] if i in entries and i != "tasks"]
