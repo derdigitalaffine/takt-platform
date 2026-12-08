@@ -1,20 +1,14 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}Geburtstage{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/birthdays.css">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/workspace-heading.css"><link rel="stylesheet" href="/static/birthdays.css">{% endblock %}
 {% block content %}
 <div class="birthday-app">
-  <header class="birthday-heading">
-    <div class="birthday-heading-copy">
-      <span class="birthday-eyebrow"><i class="fa-solid fa-cake-candles" aria-hidden="true"></i> Zusammen im Team</span>
-      <h1>Geburtstage</h1>
-      <p>Ein Blick auf die nächsten Geburtstage – ausschließlich von Kolleginnen und Kollegen, die ihre Angaben freigegeben haben.</p>
-    </div>
-    <div class="birthday-actions">
+  {% call m.workspace_header('Geburtstage', 'Hier erscheinen nur Geburtstage, die Kolleginnen und Kollegen freigegeben haben.', 'fa-cake-candles', title_id='birthday-page-title') %}
       <a class="btn btn-outline-secondary btn-sm" href="/kalender"><i class="fa-regular fa-calendar me-1" aria-hidden="true"></i>Kalender</a>
       <a class="btn btn-outline-primary btn-sm" href="/profile#birthday"><i class="fa-regular fa-user me-1" aria-hidden="true"></i>Meinen Geburtstag einstellen</a>
       {% if can_configure %}<a class="btn btn-link btn-sm" href="/kalender/geburtstage/einstellungen"><i class="fa-solid fa-sliders me-1" aria-hidden="true"></i>Organisationseinstellungen</a>{% endif %}
-    </div>
-  </header>
+  {% endcall %}
   <div class="row g-3">
     <section class="col-12 col-xl-8" aria-labelledby="birthday-calendar-heading">
       <div class="birthday-panel h-100">

@@ -21,6 +21,23 @@ with tempfile.TemporaryDirectory(prefix='takt-navigation-') as root:
                 ctx=browser.new_context(viewport={'width':1440,'height':1000})
                 p=ctx.new_page();errors=[];p.on('pageerror',lambda e:errors.append(str(e)))
                 p.goto(BASE+'/login');p.get_by_label('E-Mail',exact=True).fill('planner@example.org');p.get_by_label('Passwort',exact=True).fill('browser-test-password');p.get_by_role('button',name='Anmelden',exact=True).click()
+                p.set_viewport_size({'width':360,'height':900})
+                for route, heading, menu_label, link_label in [
+                    ('/kalender', 'Kalender', 'Kalenderoptionen', 'Gerät verbinden'),
+                    ('/seminare', 'Seminare & Lehrgänge', 'Seminarplanung', 'Seminar importieren'),
+                    ('/urlaub', 'Urlaub', None, None),
+                    ('/kalender/geburtstage', 'Geburtstage', None, None),
+                ]:
+                    assert p.goto(BASE+route).status==200,route
+                    head=p.locator('main header.workspace-head')
+                    expect(head.get_by_role('heading',name=heading,exact=True)).to_be_visible()
+                    if menu_label:
+                        control=head.locator('summary').filter(has_text=menu_label)
+                        assert control.bounding_box()['height']>=44
+                        control.press('Enter')
+                        expect(head.get_by_role('link',name=link_label,exact=True)).to_be_visible()
+                    assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),route
+                p.set_viewport_size({'width':1440,'height':1000})
                 samples=[]
                 pages=[('/forms','Formularstatus'),('/umfragen','Umfragestatus'),('/seminare','Seminarübersichten'),('/resources','Ressourcen'),('/maps','Kartenansicht'),('/umlaeufe','Umlaufansichten'),('/dms','Ablagestatus')]
                 for index,(route,label) in enumerate(pages):
