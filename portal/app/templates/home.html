@@ -5,20 +5,12 @@
 {% block head %}<link rel="stylesheet" href="/static/home-modern.css"><link rel="stylesheet" href="/static/workspace-heading.css">{% endblock %}
 {% block content %}
 <div class="dashboard-page">
-<header class="workspace-head" aria-labelledby="dash-title">
-  <div class="workspace-head-main">
-    <span class="workspace-head-mark"><i class="fa-solid fa-house" aria-hidden="true"></i></span>
-    <div class="workspace-head-copy">
-      <h1 id="dash-title">Meine Übersicht</h1>
-      <p>Guten {{ 'Morgen' if (now | local('%H') | int) < 11 else ('Tag' if (now | local('%H') | int) < 18 else 'Abend') }}, {{ user.name.split(' ')[0] }} · {{ now | local('%A, %d.%m.%Y') | replace('Monday', 'Montag') | replace('Tuesday', 'Dienstag') | replace('Wednesday', 'Mittwoch') | replace('Thursday', 'Donnerstag') | replace('Friday', 'Freitag') | replace('Saturday', 'Samstag') | replace('Sunday', 'Sonntag') }}</p>
-    </div>
-  </div>
-  <div class="workspace-head-actions">
+{% set workspace_greeting %}Guten {{ 'Morgen' if (now | local('%H') | int) < 11 else ('Tag' if (now | local('%H') | int) < 18 else 'Abend') }}, {{ user.name.split(' ')[0] }} · {{ now | local('%A, %d.%m.%Y') | replace('Monday', 'Montag') | replace('Tuesday', 'Dienstag') | replace('Wednesday', 'Mittwoch') | replace('Thursday', 'Donnerstag') | replace('Friday', 'Freitag') | replace('Saturday', 'Samstag') | replace('Sunday', 'Sonntag') }}{% endset %}
+{% call m.workspace_header("Meine Übersicht", workspace_greeting, "fa-house", title_id="dash-title", actions_class="") %}
     {% if top.work.available %}<a href="/tasks" class="btn btn-primary"><i class="fa-solid fa-list-check me-2" aria-hidden="true"></i>Meine Aufgaben</a>{% endif %}
     <a href="/module" class="btn btn-outline-secondary"><i class="fa-solid fa-grip me-2" aria-hidden="true"></i>Modulkatalog öffnen</a>
     <button class="btn btn-outline-secondary" type="button" id="dash-edit" aria-pressed="false"><i class="fa-solid fa-sliders me-1" aria-hidden="true"></i>Anpassen</button>
-  </div>
-</header>
+  {% endcall %}
 <div class="dash-intro-metrics" aria-label="Auf einen Blick">
     {% if top.work.available %}
     <a href="/tasks" class="dash-metric">

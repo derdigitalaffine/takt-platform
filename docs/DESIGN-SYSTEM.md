@@ -41,3 +41,8 @@ Automatische Prüfungen testen Kontrast der semantischen Tokenpaare, echtes Makr
 Seitenköpfe, Schaltflächen, Kartenabstände und Fokusmarkierung werden zentral gestaltet. Mobile Hauptaktionen stehen über die volle Breite; Touch-Bedienelemente im Hauptinhalt sind mindestens 44 px hoch. Desktopgrößen bleiben kompakt. `prefers-reduced-motion` wird respektiert. Sekundäre Kartenaktionen verwenden Outline statt vieler konkurrierender Hauptaktionen.
 
 Umfragen zeigen einen gemeinsamen Arbeitsablauf mit Fragen, Teilnahme, Durchführung, Ergebnissen und Einstellungen. Die Übersicht verwendet eine direkt sichtbare, kombinierbare Suche mit Art und Besitz/Freigabe; Statuswechsel erhalten diese Filter. Formulare sind eigenständig. Neue Live-Fragen und Einstellungen warnen bei ungespeicherten Änderungen; Serverfehler erhalten die Fragewerte. Die Moderation aktualisiert den aktuellen Stand und zeigt Verbindungsprobleme ausdrücklich an.
+
+
+### Gemeinsamer Arbeitsbereichskopf
+
+Übersicht, Administration, Benutzerverwaltung, Organisation und die Signage-Verwaltung verwenden `m.workspace_header(...)` aus `_macros.html` mit `workspace-heading.css`. Der Baustein rendert einmalig Titel, optionale Beschreibung, Modulkennzeichnung, dekoratives Symbol und einen Bereich für vorhandene Aktionen. Aktionen und fachliche Berechtigungen bleiben in der aufrufenden Vorlage. Für neue Arbeitsbereiche diesen Baustein verwenden, statt ein eigenes Seitenbanner nachzubauen. Öffentliche Kioskdisplays verwenden weiterhin ihren eigenen Anzeige-Renderer.

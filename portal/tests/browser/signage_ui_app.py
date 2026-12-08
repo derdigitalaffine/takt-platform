@@ -48,11 +48,11 @@ with SessionLocal() as db:
     public_user = db.scalar(select(User).where(User.email == "anja-sg@example.org"))
     db.add(SignageOffice(user_id=public_user.id, room_id=room.id,
                          public=True, is_primary=True))
-    annex = SignageBuilding(name="Verwaltungszentrum Nord")
+    annex = SignageBuilding(name="Standort Otterberg")
     db.add(annex)
     db.flush()
     floors = [SignageFloor(building_id=annex.id, name=label, level=i) for i, label in
-              enumerate(("Erdgeschoss", "Erstes Obergeschoss"))]
+              enumerate(("3. Obergeschoss", "4. Obergeschoss"), start=3)]
     db.add_all(floors)
     db.flush()
     names = ("Bürgerservice für Melde- und Passangelegenheiten", "Wohngeld und Wohnberechtigung",
@@ -70,10 +70,17 @@ with SessionLocal() as db:
         db.add(staff)
         db.flush()
         db.add(SignageOffice(user_id=staff.id, room_id=rooms[0].id, public=True, is_primary=True))
+    floor_sign = SignageScreen(id=130, name="Wegweiser", kind="sign_floor", visibility="public")
+    db.add(floor_sign)
+    db.flush()
+    db.add(SignagePassiveConfig(screen_id=floor_sign.id, building_id=annex.id, floor_id=floors[0].id))
     for i, design in enumerate(("modern", "vg_classic", "civic")):
+        db.add(SignageScreen(id=120 + i, name="Standort Otterberg · Bürgerservice · Terminübersicht",
+                             kind="info", visibility="public", layout_json='["message"]',
+                             theme_json=json.dumps({"design": design})))
         for overlay in (False, True):
             sid = 101 + i * 2 + overlay
-            db.add(SignageScreen(id=sid, name="Wegweiser im Verwaltungszentrum", kind="sign_building",
+            db.add(SignageScreen(id=sid, name="Standort Otterberg · 3. Obergeschoss · Geschossübersicht", kind="sign_building",
                                  visibility="public", theme_json=json.dumps({"design": design})))
             db.flush()
             db.add(SignagePassiveConfig(screen_id=sid, building_id=annex.id))

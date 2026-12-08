@@ -50,7 +50,7 @@ def test_room_bulk_assignment_keeps_personal_consent_private(place):
     b = _person("Leon Berg", "leon")
     page = c.get("/signage/rooms")
     assert page.status_code == 200
-    assert "Alle Räume & Personen" in page.text
+    assert "Alle Räume &amp; Personen" in page.text
     assert 'data-person-picker="1"' in page.text
     result = _submit(c, f"/signage/rooms/{room}/people",
                      {"action": "add", "user_ids": [str(a), str(b)], "primary": "1"})

@@ -9,6 +9,23 @@ from .signage_models import (
 )
 
 
+def public_assignments(*columns):
+    """Build the shared public-office projection using only requested columns.
+
+    An active person's explicit office consent is independent of permission to
+    publish the room on a passive sign. Passive callers must further restrict
+    this query to destinations already approved for their screen.
+    """
+    return (select(*columns)
+        .select_from(SignageOffice)
+        .join(User, User.id == SignageOffice.user_id)
+        .join(SignageRoom, SignageRoom.id == SignageOffice.room_id)
+        .join(SignageFloor, SignageFloor.id == SignageRoom.floor_id)
+        .join(SignageBuilding, SignageBuilding.id == SignageFloor.building_id)
+        .where(SignageOffice.public.is_(True), User.active.is_(True),
+               SignageBuilding.active.is_(True)))
+
+
 def active_room(db, room_id):
     row = db.execute(select(SignageRoom, SignageFloor, SignageBuilding)
         .join(SignageFloor, SignageRoom.floor_id == SignageFloor.id)

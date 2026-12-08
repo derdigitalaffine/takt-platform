@@ -1,16 +1,12 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m %}
 {% block title %}Geräteübersicht · Digital Signage{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/signage.css"><link rel="stylesheet" href="/static/signage-fleet.css"><link rel="stylesheet" href="/static/signage-workspace.css">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/workspace-heading.css"><link rel="stylesheet" href="/static/signage.css"><link rel="stylesheet" href="/static/signage-fleet.css"><link rel="stylesheet" href="/static/signage-workspace.css">{% endblock %}
 {% block content %}
 <main class="sg-workspace sg-fleet">
-  <div class="sg-page-intro">
-    <div><a href="/signage" class="sg-back"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Zur Displayverwaltung</a>
-      <span class="sg-eyebrow d-block mt-2">TAKT · SIGNAGE-BETRIEB</span>
-      <h1>Geräte & Betriebszustand</h1>
-      <p>Alle gekoppelten Anzeigegeräte im Blick. Geräte melden ausschließlich technische Zustandsdaten; die Diagnose arbeitet ohne persönliche Kennungen oder IP-Adressen.</p>
-    </div>
-    <div class="sg-intro-icon" aria-hidden="true"><i class="fa-solid fa-desktop"></i></div>
-  </div>
+  {% call m.workspace_header("Geräte & Betriebszustand", "Alle gekoppelten Anzeigegeräte im Blick. Geräte melden ausschließlich technische Zustandsdaten; die Diagnose arbeitet ohne persönliche Kennungen oder IP-Adressen.", "fa-desktop", title_id="sg-workspace-title", section="TAKT · SIGNAGE-BETRIEB") %}
+    <a href="/signage" class="btn btn-outline-secondary"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Zur Displayverwaltung</a>
+  {% endcall %}
   {% set section = 'fleet' %}{% include "_signage_nav.html" %}
   <div class="sg-fleet-summary" aria-label="Geräteübersicht">
     <div><span><i class="fa-solid fa-circle-check"></i> Online</span><strong data-fleet-count="online">{{ counts.online }}</strong></div>

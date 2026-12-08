@@ -257,6 +257,20 @@
 {%- endmacro %}
 
 {# Shared components: semantics and mobile interaction, independent of module colors. #}
+{% macro workspace_header(title, lede='', icon='', title_id='', section='', actions_class='') -%}
+<header class="workspace-head"{% if title_id %} aria-labelledby="{{ title_id }}"{% endif %}>
+  <div class="workspace-head-main">
+    {% if icon %}<span class="workspace-head-mark" aria-hidden="true"><i class="fa-solid {{ icon }}"></i></span>{% endif %}
+    <div class="workspace-head-copy">
+      {% if section %}<span class="ds-eyebrow workspace-head-section">{{ section }}</span>{% endif %}
+      <h1{% if title_id %} id="{{ title_id }}"{% endif %}>{{ title }}</h1>
+      {% if lede %}<p>{{ lede }}</p>{% endif %}
+    </div>
+  </div>
+  {% set actions = caller() if caller else '' %}
+  {% if actions|trim %}<div class="workspace-head-actions{{ ' ' ~ actions_class if actions_class }}">{{ actions }}</div>{% endif %}
+</header>
+{%- endmacro %}
 {% macro page_header(title, lede='', primary_url='', primary_label='', primary_icon='fa-plus') -%}
 <header class="ds-page-header"><div class="ds-page-title"><h1>{{ title }}</h1>{% if lede %}<p>{{ lede }}</p>{% endif %}</div><div class="ds-page-actions">{% if primary_url %}<a class="btn btn-primary ds-primary" href="{{ primary_url }}"><i class="fa-solid {{ primary_icon }}" aria-hidden="true"></i> {{ primary_label }}</a>{% endif %}{{ caller() if caller else '' }}</div></header>
 {%- endmacro %}

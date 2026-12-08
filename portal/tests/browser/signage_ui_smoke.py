@@ -19,9 +19,18 @@ BASE = "http://127.0.0.1:8786"
 
 def exercise_passive_rotation(browser):
     for i, design in enumerate(("modern", "vg_classic", "civic")):
+        info = browser.new_page(viewport={"width": 1280, "height": 720})
+        info.goto(f"{BASE}/signage/view/{120 + i}")
+        expect(info.locator("body")).to_have_attribute("data-sg-design", design)
+        expect(info.get_by_role("heading", level=1)).to_have_count(1)
+        expect(info.get_by_role("heading", level=1)).to_contain_text("Bürgerservice")
+        assert info.locator(".sd-stage").evaluate("""el =>
+            parseFloat(getComputedStyle(el.querySelector('h1')).fontSize) <
+            parseFloat(getComputedStyle(el.querySelector('.sd-message h2')).fontSize)"""), design
+        info.close()
         for overlay in (False, True):
             sid = 101 + i * 2 + overlay
-            for width, height in ((1920, 1080), (1280, 720), (540, 960)):
+            for width, height in ((1920, 1080), (1280, 720), (540, 960), (420, 860)):
                 page = browser.new_page(viewport={"width": width, "height": height}, reduced_motion="reduce")
                 page.clock.install()
                 # Skip periodic re-authorization in this geometry test; it is
@@ -34,16 +43,46 @@ def exercise_passive_rotation(browser):
                 page.goto(f"{BASE}/signage/view/{sid}")
                 expect(page.locator("body")).to_have_attribute("data-sg-design", design)
                 expect(page.locator(".sd-passive-fit")).to_be_visible()
+                title = page.get_by_role("heading", level=1)
+                expect(title).to_have_count(1)
+                expect(title).to_have_text("Standort Otterberg · 3. Obergeschoss · Geschossübersicht")
+                assert title.evaluate("""el => {
+                    const destination = document.querySelector('.sd-directory-page:not([hidden]) .sd-target-name');
+                    return parseFloat(getComputedStyle(el).fontSize) <
+                        parseFloat(getComputedStyle(destination).fontSize) &&
+                        el.scrollWidth <= el.clientWidth;
+                }"""), (design, width, height)
                 expect(page.locator("input, button, select, details")).to_have_count(0)
                 count = page.locator("[data-sg-target-page]").count()
                 assert count > 1, (design, width, height, count)
                 seen = []
+                counter = page.locator("footer [data-sg-page-count]")
+                expect(counter).to_be_visible()
+                expect(page.locator("footer")).not_to_contain_text("Anzeige wird automatisch aktualisiert")
+                counter_y = counter.bounding_box()["y"]
                 first = page.locator("[data-sg-target-page]:visible .sd-target-room").first.inner_text()
                 for n in range(count):
                     current = page.locator("[data-sg-target-page]:visible")
                     expect(current).to_have_count(1)
-                    expect(page.locator("[data-sg-page-count]")).to_have_text(f"Seite {n+1} / {count}")
+                    expect(counter).to_have_text(f"Seite {n+1} / {count}")
+                    assert abs(counter.bounding_box()["y"] - counter_y) <= 1, (design, width, height, n)
+                    expect(current.get_by_role("columnheader", name="Raum", exact=True)).to_have_count(1)
+                    expect(current.get_by_role("columnheader", name="Ziel / Ansprechpersonen", exact=True)).to_be_visible()
+                    expect(current.get_by_role("rowheader").first).to_have_text(re.compile(r"^N-0[1-8]$"))
                     seen += current.locator(".sd-target-room").all_inner_texts()
+                    expect(current.locator(".sd-floor-context")).to_have_text("Standort Otterberg")
+                    expect(current.locator(".sd-target-location")).to_have_count(0)
+                    assert current.evaluate("""page => {
+                        const entries = Array.from(page.querySelectorAll('.sd-target'));
+                        const x = e => e.getBoundingClientRect().left;
+                        const offsets = entries.map(e => x(e.querySelector('.sd-target-room')) - x(e));
+                        return offsets.every(offset => Math.abs(offset - offsets[0]) <= 1) &&
+                            entries.every(e => {
+                                const arrow = e.querySelector('.sd-target-arrow');
+                                return !arrow || x(arrow) > x(e.querySelector('.sd-target-room'));
+                            });
+                    }"""), (design, width, height, n)
+
                     bounds = page.locator(".sd-stage").bounding_box()
                     assert bounds and bounds["height"] <= height + 1, (design, overlay, width, height, n, bounds)
                     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
@@ -51,13 +90,14 @@ def exercise_passive_rotation(browser):
                         expect(current.get_by_text("Links", exact=True)).to_be_visible()
                     if overlay and n < 3:
                         expect(page.locator(".sd-special")).to_be_visible()
+                        expect(page.locator(".sd-special .sd-target-location")).to_contain_text("4. Obergeschoss")
                     # Keep the independent 45-second safety timer from changing
                     # the fixture while checking every page's geometry.
                     if overlay:
                         page.locator(".sd-special").evaluate(
                             "(node) => node.dataset.sgSpecialUntil = new Date(Date.now() + 45000).toISOString()")
                     page.clock.fast_forward(15_000)
-                assert seen == [f"Raum N-{n:02d}" for n in range(1, 9)], seen
+                assert seen == [f"N-{n:02d}" for n in range(1, 9)], seen
                 expect(page.locator("[data-sg-target-page]:visible .sd-target-room").first).to_have_text(first)
                 page.set_viewport_size({"width": 720, "height": 900})
                 page.clock.run_for(200)
@@ -196,7 +236,10 @@ def exercise():
             expect(kiosk.get_by_text("Rechts", exact=True)).to_be_visible()
             expect(kiosk.get_by_text("Anja Zander", exact=True)).to_be_visible()
             expect(kiosk.get_by_text("Lars Berg", exact=True)).to_have_count(0)
-            expect(kiosk.locator(".sd-target-room")).to_contain_text("Raum 01")
+            expect(kiosk.get_by_role("columnheader", name="Raum", exact=True)).to_have_count(1)
+            expect(kiosk.get_by_role("rowheader", name="01", exact=True)).to_be_visible()
+            expect(kiosk.locator("[data-sg-target-page]:visible")).to_have_count(1)
+            expect(kiosk.locator("footer.sd-rotation-footer")).to_be_hidden()
             expect(kiosk.locator(".sd-target-people li")).to_have_count(1)
             expect(kiosk.locator("button, input, select, details")).to_have_count(0)
             assert kiosk.evaluate("document.documentElement.scrollWidth === innerWidth")
@@ -207,6 +250,10 @@ def exercise():
             expect(kiosk.locator("[data-sg-stale]")).to_be_visible()
             expect(kiosk.get_by_text("Informationen momentan nicht verfügbar")).to_be_visible()
             kiosk.close()
+
+        page.goto(f"{BASE}/signage/{screen_id}/preview")
+        expect(page.locator("footer.sd-rotation-footer")).to_contain_text("Vorschau")
+        expect(page.locator("footer [data-sg-page-count]")).to_be_hidden()
 
         # Central building action is configured once and picked up by the
         # existing passive corridor without editing its individual settings.
@@ -295,6 +342,13 @@ def exercise():
         expect(search_page.get_by_text("Neues Bürgerbüro", exact=True)).to_be_visible()
         search_page.close()
         exercise_passive_rotation(browser)
+        floor_display = browser.new_page(viewport={"width": 540, "height": 960})
+        floor_display.goto(BASE + "/signage/view/130")
+        expect(floor_display.locator(".sd-passive-fit")).to_be_visible()
+        expect(floor_display.locator(".sd-directory-page:visible .sd-scope-line")).to_have_text(
+            "3. Obergeschoss · Standort Otterberg")
+        expect(floor_display.locator(".sd-target-location")).to_have_count(0)
+        floor_display.close()
         # Re-authorizing an unchanged special extends its safety deadline
         # without restarting the slideshow and starving later pages.
         rotation = browser.new_page(viewport={"width": 540, "height": 960})
@@ -309,7 +363,8 @@ def exercise():
         expect(rotation.locator(".sd-special")).not_to_have_attribute("data-sg-special-until", prior_expiry)
         expect(indicator).to_contain_text("Seite 2 /")
         rotation.clock.fast_forward(15_000)
-        expect(indicator).to_contain_text("Seite 3 /")
+        pages_total = rotation.locator("[data-sg-target-page]").count()
+        expect(indicator).to_have_text(f"Seite {2 % pages_total + 1} / {pages_total}")
         rotation.close()
         browser.close()
 
