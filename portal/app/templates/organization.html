@@ -6,18 +6,11 @@
 {% block head %}<link rel="stylesheet" href="/static/organization.css"><link rel="stylesheet" href="/static/selection-picker.css"><link rel="stylesheet" href="/static/admin-workspace.css"><link rel="stylesheet" href="/static/workspace-heading.css">{% endblock %}
 {% block content %}
 <div class="admin-workspace admin-org-workspace">
-<header class="workspace-head" aria-labelledby="admin-org-page-title">
-  <div class="workspace-head-main">
-    <span class="workspace-head-mark"><i class="fa-solid fa-sitemap" aria-hidden="true"></i></span>
-    <div class="workspace-head-copy"><h1 id="admin-org-page-title">Organisation</h1>
-      <p>Einheiten, Zuordnungen und Bereichsrollen verwalten.</p></div>
-  </div>
-  <div class="workspace-head-actions admin-welcome-actions">
+{% call m.workspace_header("Organisation", "Einheiten, Zuordnungen und Bereichsrollen verwalten.", "fa-sitemap", title_id="admin-org-page-title", actions_class="admin-welcome-actions") %}
     {% if user.can('users') %}<a class="btn btn-outline-secondary" href="/admin/users"><i class="fa-solid fa-users me-1" aria-hidden="true"></i>Benutzer &amp; Gruppen</a>{% endif %}
     {% if selected and selected.parent_id is none and caps.settings %}<a class="btn btn-outline-secondary" href="/kalender/geburtstage/einstellungen"><i class="fa-solid fa-cake-candles me-1" aria-hidden="true"></i>Geburtstage</a>{% endif %}
     {% if user.can('orgs') %}<a class="btn btn-primary" href="/admin/organization?new=1{{'&unit=' ~ selected.id if selected else ''}}#org-new"><i class="fa-solid fa-plus me-1" aria-hidden="true"></i>Einheit anlegen</a>{% endif %}
-  </div>
-</header>
+  {% endcall %}
 <nav class="admin-subnav" aria-label="Organisation verwalten">
   <a href="#org-structure"><i class="fa-solid fa-sitemap" aria-hidden="true"></i>Struktur</a>
   {% if selected %}<a href="#org-members"><i class="fa-solid fa-users" aria-hidden="true"></i>Personen</a><a href="#org-roles"><i class="fa-solid fa-key" aria-hidden="true"></i>Bereichsrollen</a>{% if caps.settings %}<a href="#org-settings" data-org-open><i class="fa-solid fa-gear" aria-hidden="true"></i>Stammdaten</a>{% endif %}{% endif %}

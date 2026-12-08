@@ -1,6 +1,7 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m %}
 {% block title %}Gebäude & Räume · Digital Signage{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/signage.css"><link rel="stylesheet" href="/static/signage-workspace.css">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/workspace-heading.css"><link rel="stylesheet" href="/static/signage.css"><link rel="stylesheet" href="/static/signage-workspace.css">{% endblock %}
 {% block content %}
 {% macro floor_branch(entry) %}
   {% set floor = entry.floor %}
@@ -34,10 +35,7 @@
   </li>
 {% endmacro %}
 <main class="sg-workspace sg-building-workspace">
-  <div class="sg-page-intro"><div>
-    <span class="sg-eyebrow">TAKT · DIGITAL SIGNAGE</span><h1>Gebäude & Räume</h1>
-    <p>Standortstruktur visuell durchsuchen: Gebäude → Gebäudeteile → Geschosse → Räume. Wähle links ein Element und bearbeite es rechts.</p>
-  </div><div class="sg-intro-icon"><i class="fa-solid fa-building" aria-hidden="true"></i></div></div>
+  {{ m.workspace_header("Gebäude & Räume", "Standortstruktur visuell durchsuchen: Gebäude → Gebäudeteile → Geschosse → Räume. Wähle links ein Element und bearbeite es rechts.", "fa-building", title_id="sg-workspace-title", section="TAKT · DIGITAL SIGNAGE") }}
   {% set section = 'buildings' %}{% include "_signage_nav.html" %}
   <div class="sg-building-metrics">
     <span><strong>{{ buildings|length }}</strong> Gebäude</span><span><strong>{{ parts|length }}</strong> Gebäudeteile</span>

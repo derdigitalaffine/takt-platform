@@ -1,13 +1,10 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m %}
 {% block title %}Alle Räume · Digital Signage{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/signage.css"><link rel="stylesheet" href="/static/signage-workspace.css"><link rel="stylesheet" href="/static/signage-rooms.css">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/workspace-heading.css"><link rel="stylesheet" href="/static/signage.css"><link rel="stylesheet" href="/static/signage-workspace.css"><link rel="stylesheet" href="/static/signage-rooms.css">{% endblock %}
 {% block content %}
 <main class="sg-workspace sg-room-directory">
-  <div class="sg-page-intro"><div>
-    <span class="sg-eyebrow">TAKT · DIGITAL SIGNAGE</span>
-    <h1>Alle Räume & Personen</h1>
-    <p>Wähle links ein Zimmer und ordne rechts mehrere Mitarbeitende in einem Schritt zu. Die öffentliche Sichtbarkeit entscheidet jede Person selbst in ihrem Profil.</p>
-  </div><div class="sg-intro-icon" aria-hidden="true"><i class="fa-solid fa-door-open"></i></div></div>
+  {{ m.workspace_header("Alle Räume & Personen", "Wähle links ein Zimmer und ordne rechts mehrere Mitarbeitende in einem Schritt zu. Die öffentliche Sichtbarkeit entscheidet jede Person selbst in ihrem Profil.", "fa-door-open", title_id="sg-workspace-title", section="TAKT · DIGITAL SIGNAGE") }}
   {% set section = 'rooms' %}{% include "_signage_nav.html" %}
   <div class="sg-room-layout">
     <section class="sg-panel sg-room-list" aria-labelledby="sg-rooms-title">

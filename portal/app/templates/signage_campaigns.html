@@ -1,16 +1,12 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m %}
 {% block title %}Sonderbetrieb · Digital Signage{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/signage.css"><link rel="stylesheet" href="/static/signage-campaigns.css"><link rel="stylesheet" href="/static/signage-workspace.css">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/workspace-heading.css"><link rel="stylesheet" href="/static/signage.css"><link rel="stylesheet" href="/static/signage-campaigns.css"><link rel="stylesheet" href="/static/signage-workspace.css">{% endblock %}
 {% block content %}
 <main class="sg-workspace sg-campaigns">
-  <div class="sg-page-intro">
-    <div><a href="/signage" class="sg-back"><i class="fa-solid fa-arrow-left"></i> Zur Displayübersicht</a>
-      <span class="sg-eyebrow d-block mt-2">TAKT · ZENTRALER SONDERBETRIEB</span>
-      <h1>Eine Veranstaltung, alle passenden Wegweiser</h1>
-      <p>Ratssitzung, Briefwahlstelle oder Veranstaltung einmal planen. TAKT ordnet Gebäudeanzeigen selbst zu, berechnet die Richtung und zeigt nach Ablauf wieder den Normalbetrieb.</p>
-    </div>
-    <div class="sg-intro-icon" aria-hidden="true"><i class="fa-solid fa-calendar-check"></i></div>
-  </div>
+  {% call m.workspace_header("Eine Veranstaltung, alle passenden Wegweiser", "Ratssitzung, Briefwahlstelle oder Veranstaltung einmal planen. TAKT ordnet Gebäudeanzeigen selbst zu, berechnet die Richtung und zeigt nach Ablauf wieder den Normalbetrieb.", "fa-calendar-check", title_id="sg-workspace-title", section="TAKT · ZENTRALER SONDERBETRIEB") %}
+    <a href="/signage" class="btn btn-outline-secondary"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Zur Displayübersicht</a>
+  {% endcall %}
   {% if suggestions %}
   <section class="sg-panel sg-calendar-suggestions" aria-labelledby="sg-candidates-title">
     <div class="sg-panel-head"><div><span class="sg-eyebrow">VON TAKT VORGESCHLAGEN · NUR INTERN</span>
