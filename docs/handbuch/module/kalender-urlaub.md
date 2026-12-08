@@ -51,6 +51,8 @@ Unter **Kalender** können Sie die Ihnen freigegebenen persönlichen, gemeinsame
 
 Unter **Kalender → Bürgertermine** kannst du nach zugewiesener Person und nach **Organisation der Terminart** filtern. Der Organisationsfilter verwendet nur die aktuell in der Terminart hinterlegte Zuständigkeit, nicht die Organisationszugehörigkeit einzelner Mitarbeitender. Beide Filter zeigen nur bereits berechtigte Details; reine Belegungsblöcke werden keinem Filterwert zugeordnet.
 
+Im Detail eines Bürgertermins können berechtigte Bearbeitende **Termin absagen** oder **Anfrage ablehnen** wählen. Bei eingerichtetem Mailversand geht die optionale Begründung mit der Nachricht raus. Termine, die nur als Belegtzeit sichtbar sind, lassen sich hier nicht absagen.
+
 ### Urlaub eintragen und im Bereich planen
 
 1. **Urlaub → Planer** öffnen und die gewünschte, für Sie sichtbare **Organisationseinheit** auswählen. Dort sehen Sie die Personenzeitachse mit geplanten, beantragten und verbindlichen Zeiträumen und – je nach Freigabe – Besetzung und Schließzeiten.

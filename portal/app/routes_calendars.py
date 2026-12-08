@@ -586,6 +586,7 @@ def calendar_booking_detail(
         request, "calendar_booking_detail.html", user,
         booking=booking, page=page, show_details=show_details,
         can_open=level >= shares.VIEW, can_manage=level >= shares.EDIT,
+        can_cancel=level >= shares.EDIT and show_details,
         can_confirm=booking.status == "requested" and (level >= shares.EDIT or booking.provider_id == user.id),
         when=bk.label(booking.starts_at, booking.ends_at),
     )
@@ -613,6 +614,45 @@ def calendar_booking_confirm(
     db.commit()
     worker.wake()
     return redirect(f"/kalender/buchungen/{booking.id}")
+
+
+@app.post("/kalender/buchungen/{bid:int}/absagen", dependencies=[Depends(check_csrf)])
+async def calendar_booking_cancel(
+    request: Request, bid: int, user: User = Depends(current_user), db: Session = Depends(get_db),
+):
+    """Cancel through the original booking workflow, without copying the appointment."""
+    from .db import Booking
+    from . import access, bookings as bk, booking_integration, shares, worker
+    from .leave import lock
+
+    _require_booking_calendar_source(db)
+    form = await request.form()
+    lock(db)
+    booking = db.get(Booking, bid)
+    if not booking:
+        raise HTTPException(404)
+    level = shares.access_level(db, "booking", booking.page, user)
+    responsible = booking.provider_id == user.id or (
+        booking.provider_id is None and booking.page.owner_id == user.id
+    )
+    if level < shares.VIEW and not responsible:
+        raise HTTPException(404)
+    if level < shares.EDIT or booking_integration.calendar_visibility(
+        booking, can_edit=True, responsible=responsible,
+    ) != "detail":
+        raise HTTPException(403)
+    if booking.status not in ("booked", "requested"):
+        raise HTTPException(409, "Dieser Termin ist bereits abgesagt.")
+    reason = form.get("reason", "")
+    if not isinstance(reason, str) or len(reason) > 1000:
+        raise HTTPException(422, "Die Begründung darf höchstens 1.000 Zeichen lang sein.")
+    declined = booking.status == "requested"
+    bk.cancel(db, booking, "owner", " ".join(reason.split()))
+    db.commit()
+    access.sync(db)
+    worker.wake()
+    flash(request, "Anfrage abgelehnt." if declined else "Termin abgesagt.")
+    return redirect("/kalender/buchungen?scope=team")
 
 
 @app.get("/kalender/quellen/{kind}/data")
