@@ -1,10 +1,11 @@
-"""Isolated fixtures for the passive-signage browser smoke test."""
+"""Isolated fixtures for the signage browser smoke test."""
+import json
 from sqlalchemy import select
 from app.db import Organization, SessionLocal, User, init_db, set_setting
 from app.org_models import OrgMembership
 from app.main import app
 from app.security import hash_password
-from app.signage_models import SignageBuilding, SignageFloor, SignageRoom, SignageWayEdge, SignageWayNode, SignageOffice
+from app.signage_models import SignageBuilding, SignageFloor, SignageRoom, SignageWayEdge, SignageWayNode, SignageOffice, SignageScreen, SignageDisplayAnchor
 
 init_db()
 with SessionLocal() as db:
@@ -43,4 +44,19 @@ with SessionLocal() as db:
     public_user = db.scalar(select(User).where(User.email == "anja-sg@example.org"))
     db.add(SignageOffice(user_id=public_user.id, room_id=room.id,
                          public=True, is_primary=True))
+    other = SignageRoom(floor_id=floor.id, number="EG-04", name="Wohngeldstelle")
+    clerk = User(name="Marlène Müller", email="mueller-sg@example.org",
+                 password_hash=hash_password("browser-test-password"))
+    db.add_all([other, clerk])
+    db.flush()
+    db.add(SignageOffice(user_id=clerk.id, room_id=other.id, public=True, is_primary=True))
+    for screen_id, design in enumerate(("modern", "vg_classic", "civic"), 101):
+        db.add(SignageScreen(id=screen_id, name="Personenverzeichnis", kind="directory",
+                             visibility="public", layout_json='["directory"]',
+                             theme_json=json.dumps({"design": design})))
+    wayfinder = SignageScreen(id=104, name="Raumwegweiser", kind="wayfinder",
+                              visibility="public", layout_json='["wayfinder"]')
+    db.add(wayfinder)
+    db.flush()
+    db.add(SignageDisplayAnchor(screen_id=wayfinder.id, node_id=start.id))
     db.commit()

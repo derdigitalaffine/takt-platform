@@ -16,7 +16,7 @@ body.sd-design-vg-classic {--sg-bg:#fff!important;--sg-fg:#123c5c!important;--sg
 .sd-design-vg-classic .sd-directory,.sd-design-vg-classic .sd-wayfinder{padding:0;background:#fff;border:0}
 .sd-design-vg-classic .sd-directory>h2,.sd-design-vg-classic .sd-wayfinder>h2{padding:.35em 0}
 .sd-design-vg-classic .sd-search-label{margin-bottom:clamp(8px,1vh,16px)}
-.sd-design-vg-classic .sd-search{background:#fff;border:1px solid #718b9c;border-radius:0;padding:.45em;min-height:2em}
+.sd-design-vg-classic .sd-search{background:#fff;border:1px solid #718b9c;border-radius:0;padding:.45em}
 .sd-classic-table-wrap{overflow-x:auto;border:1px solid #718b9c}
 .sd-classic-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:clamp(1rem,min(2.2vw,3.4vh),2.5rem);line-height:1.2}
 .sd-classic-table th,.sd-classic-table td{text-align:left;padding:.4em .65em;overflow-wrap:anywhere;border-bottom:1px solid #8199ac}
