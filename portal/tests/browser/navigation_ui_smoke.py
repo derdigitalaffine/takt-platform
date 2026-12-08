@@ -151,7 +151,11 @@ with tempfile.TemporaryDirectory(prefix='takt-navigation-') as root:
                 assert not errors, errors
                 admin=browser.new_context(viewport={'width':1440,'height':1000})
                 a=admin.new_page()
-                a.goto(BASE+'/login');a.get_by_label('E-Mail',exact=True).fill('navigation-admin@example.org');a.get_by_label('Passwort',exact=True).fill('browser-test-password');a.get_by_role('button',name='Anmelden',exact=True).click()
+                a.goto(BASE+'/login')
+                a.get_by_label('E-Mail',exact=True).fill('navigation-admin@example.org')
+                a.get_by_label('Passwort',exact=True).fill('browser-test-password')
+                with a.expect_navigation(url=BASE+'/', wait_until='load'):
+                    a.get_by_role('button',name='Anmelden',exact=True).click()
                 admin_search = a.locator('#nav-search')
                 admin_results = a.locator('#nav-results')
                 admin_search.fill('Digital Signage')
