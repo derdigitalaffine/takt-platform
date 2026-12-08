@@ -308,7 +308,7 @@ def _notify_reassigned(db, booking: Booking, previous_provider: User,
     )
     from . import booking_integration
     att = None
-    if booking_integration.staff_attachment_enabled(booking.page, previous_provider):
+    if booking.status == "booked" and booking_integration.staff_attachment_enabled(booking.page, previous_provider):
         att = [{"filename": "buergertermin-absage.ics",
                 "content": calendar_staff(db, booking, "CANCEL",
                                           prior_start=prior_start, prior_end=prior_end),
@@ -437,6 +437,47 @@ def move(db, b: Booking, start: datetime) -> str:
             and old_responsible.id not in notified):
         _notify_reassigned(db, b, old_responsible, old_start, old_end)
     return ""
+
+
+def assignment_choices(db, booking: Booking) -> list[User]:
+    """Alternatives for the exact existing time under the current booking rules."""
+    from . import btypes
+
+    if (booking.status not in ("booked", "requested") or booking.type is None
+            or not booking.type.active or booking.meeting_id
+            or booking.starts_at <= utcnow()):
+        return []
+    day = to_local(booking.starts_at).date()
+    if day > to_local(utcnow()).date() + timedelta(days=730):
+        return []
+    same_time = next((
+        slot for slot in btypes.slots(db, booking.page, booking.type, keep=booking, only_day=day)
+        if slot["start"] == booking.starts_at and slot["end"] == booking.ends_at
+    ), None)
+    if same_time is None:
+        return []
+    current = responsible(booking)
+    return [
+        person for person in btypes.providers_for(db, booking.type)
+        if person.id in same_time["providers"] and (current is None or person.id != current.id)
+        and (not booking.type.online or person.can("video"))
+    ]
+
+
+def reassign(db, booking: Booking, provider_id: int) -> bool:
+    """Assign the exact choice. Call under the normal booking mutation lock."""
+    provider = next((p for p in assignment_choices(db, booking) if p.id == provider_id), None)
+    if provider is None:
+        return False
+    previous = responsible(booking)
+    booking.provider = provider
+    booking.provider_id = provider.id
+    booking.sequence += 1
+    db.flush()
+    notified = _notify_owner(db, booking, "Zuständigkeit geändert")
+    if previous is not None and previous.id not in notified:
+        _notify_reassigned(db, booking, previous, booking.starts_at, booking.ends_at)
+    return True
 
 
 def cancel(db, b: Booking, by: str, reason: str = "") -> None:

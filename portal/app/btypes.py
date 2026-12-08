@@ -162,7 +162,7 @@ def _busy(db, user_id: int, start: datetime, end: datetime, keep: Booking | None
 
 
 def slots(db, page: BookingPage, bt: BookingType, provider_id: int | None = None, keep: Booking | None = None,
-          until: date | None = None) -> list[dict]:
+          until: date | None = None, *, only_day: date | None = None) -> list[dict]:
     """Freie Beginnzeiten der Terminart: [{start, end, providers: [user_id …], free}] (UTC, sortiert)."""
     from . import booking_integration as integration, holidays
     providers = [p for p in providers_for(db, bt) if provider_id is None or p.id == provider_id]
@@ -170,8 +170,8 @@ def slots(db, page: BookingPage, bt: BookingType, provider_id: int | None = None
         return []
     now = utcnow()
     earliest = now + timedelta(hours=bt.min_notice_hours)
-    first = to_local(now).date()
-    last = until or (first + timedelta(days=max(1, page.days_ahead)))
+    first = only_day or to_local(now).date()
+    last = only_day or until or (first + timedelta(days=max(1, page.days_ahead)))
     length = timedelta(minutes=bt.duration_minutes)
     buffer = timedelta(minutes=bt.buffer_minutes)
     step = timedelta(minutes=max(5, page.step_minutes or 15))
