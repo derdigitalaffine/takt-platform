@@ -301,7 +301,7 @@
   });
 
   /* ---- E-Mail-Adressen als Tags (Tagify) ------------------------------ */
-  $('input.js-emails').forEach(function (input) {
+  if (typeof window.Tagify === 'function') $('input.js-emails').forEach(function (input) {
     var whitelist = [];
     try { whitelist = JSON.parse(input.dataset.suggest || '[]'); } catch (e) { whitelist = []; }
     new Tagify(input, {

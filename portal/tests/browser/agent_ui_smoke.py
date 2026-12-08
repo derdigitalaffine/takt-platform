@@ -23,6 +23,13 @@ def exercise(page):
     page.get_by_label('Passwort', exact=True).fill('browser-test-password')
     page.get_by_role('button', name='Anmelden', exact=True).click()
     expect(page).not_to_have_url(re.compile('/login'))
+    page.goto(BASE + '/meetings/plan')
+    email_entry = page.get_by_role('textbox',name='Tags input field',exact=True)
+    expect(email_entry).to_be_visible()
+    email_entry.fill('demo@example.org')
+    email_entry.press('Enter')
+    expect(page.locator('tag').filter(has_text='demo@example.org')).to_contain_text('demo@example.org')
+    expect(page.locator('#inv')).to_have_value('demo@example.org')
     page.goto(BASE + '/agent')
     page.get_by_role('button', name='Neuer Chat', exact=True).click()
     chat_url = page.url
