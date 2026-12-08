@@ -80,6 +80,16 @@ def _calendar_date(value: str) -> datetime:
     return parsed.replace(tzinfo=LOCAL_TZ) if parsed.tzinfo is None else parsed.astimezone(LOCAL_TZ)
 
 
+
+def resource_binding(screen: SignageScreen, room: SignageRoom | None) -> tuple[str, int | None]:
+    """Resolve the referenced resource without copying room assignments."""
+    if screen.resource_id:
+        return "screen", screen.resource_id
+    if room and room.resource_id:
+        return "room", room.resource_id
+    return "none", None
+
+
 def events(db, screen: SignageScreen, *, public=True, now=None, viewer=None, diagnostics=None) -> list[dict]:
     """Busy-only projection by default from canonical bookings and explicit room calendar.
 
@@ -92,7 +102,7 @@ def events(db, screen: SignageScreen, *, public=True, now=None, viewer=None, dia
     start_utc = begin.astimezone(timezone.utc).replace(tzinfo=None)
     end_utc = end.astimezone(timezone.utc).replace(tzinfo=None)
     room = db.get(SignageRoom, screen.room_id) if screen.room_id else None
-    resource_id = screen.resource_id or (room.resource_id if room else None)
+    _, resource_id = resource_binding(screen, room)
     result = []
     diagnostics = diagnostics if diagnostics is not None else {}
     diagnostics["configured"] = False

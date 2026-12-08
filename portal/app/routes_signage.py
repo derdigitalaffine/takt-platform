@@ -199,6 +199,10 @@ def signage_edit(sid: int, request: Request, user: User = Depends(manage_user), 
             linked = db.get(CalendarEvent, editing_special.event_id)
             if linked and linked not in source_events:
                 source_events.insert(0, linked)
+    resource_choices = list(db.scalars(select(Resource).where(Resource.active.is_(True)).order_by(Resource.name)))
+    room = db.get(SignageRoom, screen.room_id) if screen.room_id else None
+    binding_source, binding_id = signage.resource_binding(screen, room)
+    binding_name = next((resource.name for resource in resource_choices if resource.id == binding_id), None)
     return render(request, "signage_editor.html", user, screen=screen, widgets=signage.WIDGETS,
         passive_config=passive_config, passive_kinds=signage_passive.KINDS, facings=signage_passive.FACINGS,
         arrows=signage_passive.ARROWS, destinations=destinations, presets=signage_passive.PRESETS,
@@ -210,7 +214,7 @@ def signage_edit(sid: int, request: Request, user: User = Depends(manage_user), 
         source_calendars=source_calendars, source_id=source_id, source_events=source_events,
         kinds=signage.KINDS, theme=signage.theme(screen.theme_json), designs=signage_designs.DESIGNS,
         selected_widgets=signage.widgets(screen.layout_json, screen.kind),
-        resources=list(db.scalars(select(Resource).where(Resource.active.is_(True)).order_by(Resource.name))),
+        resources=resource_choices, binding_source=binding_source, binding_name=binding_name,
         rooms=list(db.scalars(select(SignageRoom).order_by(SignageRoom.number))),
         organizations=list(db.scalars(select(Organization).order_by(Organization.name))),
         revisions=list(db.scalars(select(SignageRevision).where(SignageRevision.screen_id == sid)
