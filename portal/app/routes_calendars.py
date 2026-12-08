@@ -404,7 +404,7 @@ def _require_booking_calendar_source(db: Session) -> None:
 @app.get("/kalender/buchungen")
 def calendar_booking_overview(
     request: Request, scope: str = "mine", status: str = "open",
-    page: int | None = None, q: str = "",
+    page: int | None = None, q: str = "", provider: int | None = None,
     user: User = Depends(current_user), db: Session = Depends(get_db)
 ):
     """Focused booking desk within TAKT calendars, never a second booking store.
@@ -454,6 +454,7 @@ def calendar_booking_overview(
     )
     cards = []
     page_options: dict[int, str] = {}
+    provider_options: dict[int, str] = {}
     for booking in db.scalars(query):
         unit = booking.page
         level = shares.access_level(db, "booking", unit, user)
@@ -477,6 +478,13 @@ def calendar_booking_overview(
         title = (booking.name if detail else "Details geschützt")
         if needle and needle not in (subject + " " + title + " " + unit.title).casefold():
             continue
+        # A filter must not reveal which staff member owns a busy-only slot.
+        # Use precisely the same name visibility as the existing cards.
+        named_provider = booking.provider if detail else None
+        if named_provider:
+            provider_options[named_provider.id] = named_provider.name
+        if provider is not None and (not named_provider or named_provider.id != provider):
+            continue
         cards.append({
             "id": booking.id,
             "page": unit.title,
@@ -485,7 +493,7 @@ def calendar_booking_overview(
             "when": bk.label(booking.starts_at, booking.ends_at),
             "status": booking.status,
             "status_label": "Bestätigung ausstehend" if booking.status == "requested" else "Bestätigt",
-            "provider": booking.provider.name if detail and booking.provider else "",
+            "provider": named_provider.name if named_provider else "",
             "can_confirm": detail and booking.status == "requested"
                            and (assigned or level >= shares.EDIT),
         })
@@ -495,6 +503,9 @@ def calendar_booking_overview(
         request, "calendar_bookings.html", user,
         entries=cards, scope=scope, status=status,
         chosen_page=page, query_text=query_text,
+        chosen_provider=provider if provider in provider_options else None,
+        provider_filter_unavailable=provider is not None and provider not in provider_options,
+        provider_options=sorted(provider_options.items(), key=lambda item: (item[1].casefold(), item[0])),
         page_options=sorted(page_options.items(), key=lambda item: item[1].casefold()),
         is_truncated=len(cards) >= 500,
     )
