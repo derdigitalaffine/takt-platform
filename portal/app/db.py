@@ -3043,6 +3043,11 @@ DEFAULT_SETTINGS = {
 
 # Spalten, die in späteren Versionen dazukamen (SQLite: ALTER TABLE ADD COLUMN)
 _NEW_COLUMNS = {
+    # Preserve the permitted label for existing subscriptions; new ones default
+    # to busy in the application form. This setting never expands source rights.
+    "calendar_devices": {"booking_busy_only": "BOOLEAN NOT NULL DEFAULT 0"},
+    "calendar_feeds": {"booking_busy_only": "BOOLEAN NOT NULL DEFAULT 0"},
+
     # Older live databases already have law_ai_drafts from the original staging
     # release. SQLAlchemy.create_all() does NOT add later ORM columns, so the
     # MarkItDown/Tesseract OCR rollout must migrate them explicitly.

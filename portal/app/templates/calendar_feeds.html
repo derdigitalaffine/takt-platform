@@ -19,6 +19,7 @@
             {% endfor %}
             </select>
         </label>
+        {{ m.booking_subscription_privacy('feed-privacy-new') }}
         <button class="btn btn-primary mt-3">Abonnement erzeugen</button>
     </form>
     {% for feed in feeds %}
@@ -26,6 +27,13 @@
             <h2 class="h6">{{ feed.name }}</h2>
             <p><span class="planning-status" data-status="{{'cancelled' if feed.revoked else 'binding'}}">{{'Widerrufen' if feed.revoked else 'Aktiv'}}</span></p>
             {% if not feed.revoked %}
+                {% if feed.calendar_id in booking_calendar_ids %}
+                <form class="mb-3" method="post" action="/kalender/abos/{{ feed.id }}/datenschutz">
+                    <input type="hidden" name="csrf" value="{{ csrf }}">
+                    {{ m.booking_subscription_privacy('feed-privacy-' ~ feed.id, feed.booking_busy_only) }}
+                    <button class="btn btn-outline-primary">Anzeige speichern</button>
+                </form>
+                {% endif %}
                 <form method="post" action="/kalender/abos/{{ feed.id }}/widerrufen">
                     <input type="hidden" name="csrf" value="{{ csrf }}">
                     <button class="btn btn-outline-danger">Abonnement widerrufen</button>

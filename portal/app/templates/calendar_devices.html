@@ -34,6 +34,7 @@
                 <p>Zuerst einen Kalender anlegen oder freigeben lassen.</p>
             {% endfor %}
         </fieldset>
+        {{ m.booking_subscription_privacy('device-privacy-new') }}
         <label class="form-label">
             Gerät<select name="platform" class="form-select">
             <option value="ios">iPhone / iPad – Profil herunterladen</option>
@@ -67,6 +68,11 @@
         <div class="planning-section-heading"><h2 class="h6">{{ device.name }}</h2><span class="planning-status" data-status="{{'cancelled' if device.revoked else 'binding' if not (device.expires_at and device.expires_at <= now) else 'cancelled'}}">{{'Widerrufen' if device.revoked else 'Abgelaufen' if device.expires_at and device.expires_at <= now else 'Aktiv'}}</span></div>
         <p>{{'Widerrufen' if device.revoked else 'Abgelaufen' if device.expires_at and device.expires_at <= now else 'Aktiv'}} · Letzter Zugriff: {{ device.last_used|local if device.last_used else 'noch keiner' }} · {{'Gültig bis ' ~ device.expires_at if device.expires_at else 'bis zum Widerruf'}}</p>
         {% if not device.revoked %}
+            <form class="mb-3" method="post" action="/kalender/geraete/{{ device.id }}/datenschutz">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                {{ m.booking_subscription_privacy('device-privacy-' ~ device.id, device.booking_busy_only) }}
+                <button class="btn btn-outline-primary">Anzeige speichern</button>
+            </form>
             <form method="post" action="/kalender/geraete/{{ device.id }}/widerrufen">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
                 <button class="btn btn-outline-danger">Zugang widerrufen</button>

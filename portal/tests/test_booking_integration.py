@@ -369,3 +369,118 @@ def test_explicit_conflict_calendars_recheck_access_and_do_not_block_by_default(
         db.commit()
         settings(module_bookings=previous.get("module_bookings", "1"),
                  module_calendars=previous.get("module_calendars", "0"))
+
+
+def test_subscription_privacy_is_per_link_and_device_and_cannot_override_page_rights(db, task_people):
+    import base64
+    import plistlib
+    import re
+
+    from icalendar import Calendar as ICalendar
+    from app.calendar_models import CalendarDevice, CalendarFeed
+    from conftest import client
+
+    owner, other = task_people[:2]
+    previous = get_settings(db)
+    settings(module_bookings="1", module_calendars="1")
+    page = BookingPage(
+        owner_id=owner.id, title="Sprechstunde", public_token=secrets.token_urlsafe(24),
+        integration_json=json.dumps({"external_calendar": "type"}),
+    )
+    cal = Calendar(owner_id=owner.id, source="bookings", title="Terminbuchungen")
+    db.add_all([page, cal])
+    db.flush()
+    kind = BookingType(page_id=page.id, name="Beratung", privacy_mode="inherit")
+    db.add(kind)
+    db.flush()
+    start = utcnow().replace(microsecond=0) + timedelta(days=1)
+    booking = Booking(
+        page_id=page.id, type_id=kind.id, starts_at=start, ends_at=start + timedelta(minutes=45),
+        name="Nicht in Abos", email="gast@example.org", token=secrets.token_urlsafe(24), status="booked",
+    )
+    db.add(booking)
+    db.commit()
+
+    owner_ui = login(owner.email, "task-passwort-123")
+    other_ui = login(other.email, "task-passwort-123")
+    anon = client()
+    feeds_url, devices_url = "/kalender/abos", "/kalender/geraete"
+    busy, permitted = "Bürgertermin (belegt)", "Bürgertermin: Beratung"
+    object_name = base64.urlsafe_b64encode(f"bookings:{booking.id}".encode()).decode().rstrip("=")
+    dav_root = f"/caldav/calendars/{cal.id}/"
+    dav_item = f"{dav_root}{object_name}.ics"
+
+    def csrf_for(c, url):
+        response = c.get(url)
+        assert response.status_code == 200
+        return csrf_of(response.text)
+
+    def label(response):
+        assert response.status_code == 200, response.text
+        assert booking.name not in response.text and booking.email not in response.text
+        events = ICalendar.from_ical(response.content).walk("VEVENT")
+        assert len(events) == 1
+        return str(events[0]["SUMMARY"]), str(events[0]["UID"])
+
+    def create_feed(name, **kwargs):
+        response = owner_ui.post(feeds_url, data={
+            "csrf": csrf_for(owner_ui, feeds_url), "name": name, "calendar_id": cal.id, **kwargs,
+        })
+        assert response.status_code == 200
+        token_url = re.search(r"/kalender/abos/[A-Za-z0-9_-]{43}\.ics", response.text).group()
+        row = db.scalar(select(CalendarFeed).where(CalendarFeed.name == name))
+        return token_url, f"{feeds_url}/{row.id}/datenschutz"
+
+    def create_device(name, **kwargs):
+        response = owner_ui.post(devices_url, data={
+            "csrf": csrf_for(owner_ui, devices_url), "name": name, "platform": "ios",
+            "calendars": cal.id, **kwargs,
+        })
+        assert response.status_code == 200
+        account = plistlib.loads(response.content)["PayloadContent"][0]
+        username, password = account["CalDAVUsername"], account["CalDAVPassword"]
+        row = db.scalar(select(CalendarDevice).where(CalendarDevice.username == username))
+        auth = {"Authorization": "Basic " + base64.b64encode(f"{username}:{password}".encode()).decode()}
+        return auth, f"{devices_url}/{row.id}/datenschutz"
+
+    def update(c, index, url, privacy):
+        return c.post(url, data={"csrf": csrf_for(c, index), "booking_privacy": privacy}).status_code
+
+    try:
+        feed_a, set_a = create_feed("Standard-Privatsphäre")
+        feed_b, set_b = create_feed("Freigegebene Terminart", booking_privacy="permitted_type")
+        auth_a, set_da = create_device("Gerät ohne Titel")
+        auth_b, set_db = create_device("Gerät mit Titel", booking_privacy="permitted_type")
+        assert label(anon.get(feed_a))[0] == busy
+        assert label(anon.get(feed_b))[0] == permitted
+        assert label(anon.get(dav_root, headers=auth_a))[0] == busy
+        original = anon.get(dav_item, headers=auth_b)
+        assert label(original)[0] == permitted
+
+        assert update(other_ui, feeds_url, set_b, "busy") == 404
+        assert update(other_ui, devices_url, set_db, "busy") == 404
+        assert update(owner_ui, feeds_url, set_a, "full") == 422
+        assert update(owner_ui, devices_url, set_da, "full") == 422
+        assert update(owner_ui, feeds_url, set_b, "busy") == 303
+        assert update(owner_ui, devices_url, set_db, "busy") == 303
+        changed = anon.get(dav_item, headers={**auth_b, "If-None-Match": original.headers["etag"]})
+        assert changed.headers["etag"] != original.headers["etag"]
+        assert label(changed) == (busy, label(original)[1])
+        assert label(anon.get(feed_b))[0] == busy
+        assert update(owner_ui, feeds_url, set_a, "permitted_type") == 303
+        assert update(owner_ui, devices_url, set_da, "permitted_type") == 303
+        assert label(anon.get(feed_a))[0] == permitted
+        assert label(anon.get(dav_item, headers=auth_a))[0] == permitted
+
+        kind.privacy_mode = "restricted"
+        db.commit()
+        assert label(anon.get(feed_a))[0] == busy
+        assert label(anon.get(dav_item, headers=auth_a))[0] == busy
+    finally:
+        db.query(CalendarFeed).filter(CalendarFeed.calendar_id == cal.id).delete()
+        db.query(CalendarDevice).filter(CalendarDevice.user_id == owner.id).delete()
+        db.delete(cal)
+        db.delete(page)
+        db.commit()
+        settings(module_bookings=previous.get("module_bookings", "1"),
+                 module_calendars=previous.get("module_calendars", "0"))

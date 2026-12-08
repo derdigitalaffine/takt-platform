@@ -111,6 +111,16 @@ def external_calendar_title(booking, *, channel):
     return EXTERNAL_BUSY_TITLE
 
 
+def subscription_busy_only(data):
+    """External clients may reduce the information allowed by the booking page."""
+    from fastapi import HTTPException
+
+    choice = data.get("booking_privacy", "busy")
+    if choice not in ("busy", "permitted_type"):
+        raise HTTPException(422, "Ungültige Datenschutz-Einstellung für Bürgertermine.")
+    return choice == "busy"
+
+
 def _utc(value):
     if isinstance(value, date) and not isinstance(value, datetime):
         value = datetime.combine(value, time(), tzinfo=LOCAL_TZ)

@@ -17,6 +17,7 @@ from .calendar_models import (
 from . import calendars, leave, organization as org
 from .config import settings
 from . import people_choices
+from .booking_integration import subscription_busy_only
 
 
 class _RedactFeed(logging.Filter):
@@ -244,18 +245,14 @@ def feed_page(
         )
     )
     from . import birthdays
+    available = [
+        c for c in db.scalars(select(Calendar).order_by(Calendar.title))
+        if calendars.access(db, user, c)
+        and (c.source != "birthdays" or birthdays.external_allowed(db, user, "ics"))
+    ]
     return render(
-        request,
-        "calendar_feeds.html",
-        user,
-        feeds=rows,
-        calendars=[
-            c
-            for c in db.scalars(select(Calendar).order_by(Calendar.title))
-            if calendars.access(db, user, c) and (
-                c.source != "birthdays" or birthdays.external_allowed(db, user, "ics")
-            )
-        ],
+        request, "calendar_feeds.html", user, feeds=rows, calendars=available,
+        booking_calendar_ids={c.id for c in available if c.source == "bookings"},
     )
 
 
@@ -286,6 +283,7 @@ async def feed_create(
             calendar_id=cid,
             name=name,
             token_hash=hashlib.sha256(secret.encode()).hexdigest(),
+            booking_busy_only=subscription_busy_only(data),
         )
     )
     db.commit()
@@ -313,6 +311,21 @@ def revoke_feed(
     return redirect("/kalender/abos")
 
 
+@app.post("/kalender/abos/{fid:int}/datenschutz", dependencies=[Depends(check_csrf)])
+async def feed_privacy(
+    request: Request, fid: int, user: User = Depends(current_user), db: Session = Depends(get_db),
+):
+    row = db.get(CalendarFeed, fid)
+    if not row or row.user_id != user.id or row.revoked:
+        raise HTTPException(404)
+    cal = db.get(Calendar, row.calendar_id)
+    if not cal or cal.source != "bookings" or not calendars.access(db, user, cal):
+        raise HTTPException(404)
+    row.booking_busy_only = subscription_busy_only(await request.form())
+    db.commit()
+    return redirect("/kalender/abos")
+
+
 @app.get("/kalender/abos/{token}.ics")
 def feed_read(token: str, db: Session = Depends(get_db)):
     if not re.fullmatch("[A-Za-z0-9_-]{43}", token):
@@ -331,7 +344,7 @@ def feed_read(token: str, db: Session = Depends(get_db)):
     if not user or not user.active or not cal or not calendars.access(db, user, cal) or (cal.source == "birthdays" and not birthdays.external_allowed(db, user, "ics")):
         raise HTTPException(404)
     return Response(
-        calendars.export(db, user, cal),
+        calendars.export(db, user, cal, booking_busy_only=feed.booking_busy_only),
         media_type="text/calendar",
         headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
     )

@@ -69,6 +69,8 @@ Unter **Kalender → Bürgertermine** kannst du nach zugewiesener Person und nac
 
 Öffnen Sie im Kalender **Kalenderoptionen → Gerät verbinden** (`/kalender/geraete`). Für ein reines Leseabo wählen Sie **Lesend abonnieren** (`/kalender/abos`). Sie können für jedes Gerät einen eigenen Zugang mit gezielt ausgewählten Kalendern erstellen und später widerrufen. Auf dem iPhone/iPad wird über HTTPS ein **einmalig herunterladbares Profil** mit eigenem Gerätepasswort angeboten; für andere Geräte werden CalDAV-Angaben angezeigt. Freie Kalender erlauben je nach Freigabe Änderungen per CalDAV; Fachkalender bleiben über die Schnittstelle lesend. Für Outlook ohne passende CalDAV-Anbindung steht ein **widerrufbares ICS-Leseabo** bereit. Dessen Aktualisierung hängt vom Kalenderprogramm ab. Buchungen erscheinen extern ohne Bürgerdaten; fehlt die Buchung im Terminbuchungskalender, bleibt eine aus ihr entstandene Besprechung im Besprechungskalender extern eine neutrale Belegtzeit. Behandeln Sie Profile und geheime Abolinks wie Zugangsdaten; bei Verlust widerrufen.
 
+Unter **Anzeige von Bürgerterminen** legen Sie je ICS-Abo oder CalDAV-Gerät fest, ob nur Belegtzeiten oder zusätzlich freigegebene Terminarten erscheinen. Neue Zugänge zeigen standardmäßig nur Belegtzeiten; vertrauliche Terminarten bleiben immer verborgen. Sie können die Anzeige nachträglich ändern, ohne einen neuen Link oder ein neues Profil anzulegen. Bereits heruntergeladene Daten können im Kalenderprogramm gespeichert bleiben.
+
 Weiterführend: [Organisationsrollen](../../organisationsverwaltung.md) und [Implementierung, Prüfungen und Geräte-Grenzen](../../kalender-urlaub-umsetzungsstand.md).
 
 ## Hilfe, Rechte und weiterführende Informationen

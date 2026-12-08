@@ -37,7 +37,7 @@ def enabled(db, kind):
     )
 
 
-def project(db, user, kind, start, end, *, channel="web"):
+def project(db, user, kind, start, end, *, channel="web", booking_busy_only=False):
     if not user or not user.active or not enabled(db, kind):
         return []
     if kind == "birthdays":
@@ -234,7 +234,10 @@ def project(db, user, kind, start, end, *, channel="web"):
                 responsible = row.provider_id == user.id or (
                     row.provider_id is None and page.owner_id == user.id)
                 if channel in ("ics", "caldav"):
-                    title = booking_integration.external_calendar_title(row, channel=channel)
+                    title = (
+                        booking_integration.EXTERNAL_BUSY_TITLE if booking_busy_only
+                        else booking_integration.external_calendar_title(row, channel=channel)
+                    )
                 elif booking_integration.calendar_visibility(
                     row, channel=channel, can_edit=level >= shares.EDIT,
                     responsible=responsible,
@@ -393,7 +396,7 @@ def to_ics(events, name):
     return ics.feed(items, name, prodid="-//TAKT//Calendar Sources//DE").decode()
 
 
-def dav_objects(db, user, calendar):
+def dav_objects(db, user, calendar, *, booking_busy_only=False):
     """Stable, read-only calendar resources projected directly from the business data."""
     import base64, hashlib
 
@@ -404,6 +407,7 @@ def dav_objects(db, user, calendar):
         datetime(1970, 1, 1, tzinfo=timezone.utc),
         datetime(2200, 12, 31, tzinfo=timezone.utc),
         channel="caldav",
+        booking_busy_only=booking_busy_only,
     )
     result = {}
     for event in events:
