@@ -189,6 +189,10 @@ def exercise(page):
     expect(page.get_by_role('group',name='Kalenderdarstellung',exact=True)).to_be_visible()
     no_horizontal_scroll(page)
     capture(page,'task-calendar-mobile')
+    page.goto(BASE+'/tasks?view=timeline')
+    expect(page.locator('.task-timeline li').first).to_be_visible()
+    expect(page.locator('.task-calendar-panel')).to_have_count(0)
+    no_horizontal_scroll(page)
 
     page.goto(BASE+'/tasks?view=list')
     page.get_by_text('Schnell erfassen', exact=True).click()

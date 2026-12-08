@@ -1,5 +1,5 @@
 """One permission-preserving view of work; each source remains responsible for actions."""
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from .db import utcnow, to_local
 
 SCOPES = {'all': 'Alle', 'personal': 'Persönlich', 'proxy': 'Vertretung', 'group': 'Gruppenaufgaben'}
@@ -299,3 +299,52 @@ def filtered(view, scope='all', source='all', *, perspective='all', priority='al
         result['pool'], result['waiting'] = [], []
     result['result_count'] = sum(len(result[k]) for k in ('ready', 'pool', 'waiting'))
     return result
+
+
+def planning_context(view, mode, chosen):
+    """Project filtered work only into the selected planning view."""
+    if mode not in {"calendar", "timeline"}:
+        return {}
+
+    items = list({item["href"]: item for key in ("ready", "pool", "waiting") for item in view[key]}.values())
+    today = to_local(view["now"]).date()
+    if mode == "timeline":
+        timeline_start = today - timedelta(days=7)
+        timeline_end = today + timedelta(days=28)
+        timeline = []
+        for item in items:
+            due = to_local(item["due"]).date() if item["due"] else None
+            start = to_local(item["starts_at"]).date() if item.get("starts_at") else due
+            finish = due or start
+            left = max(0, min(100, (start - timeline_start).days / 35 * 100)) if start else 0
+            width = max(2, min(100 - left, ((finish - start).days + 1) / 35 * 100)) if start else 0
+            timeline.append(dict(item=item, left=round(left, 2), width=round(width, 2)))
+        return dict(timeline=timeline, timeline_start=timeline_start, timeline_end=timeline_end)
+
+    from calendar import Calendar
+    calendar = {}
+    for item in items:
+        day = to_local(item["due"]).date().isoformat() if item["due"] else ""
+        calendar.setdefault(day, []).append(item)
+    try:
+        anchor = date.fromisoformat(chosen.get("date", ""))
+    except ValueError:
+        anchor = today
+    period = "week" if chosen.get("period") == "week" else "month"
+    if period == "week":
+        first = anchor - timedelta(days=anchor.weekday())
+        days = [first + timedelta(days=i) for i in range(7)]
+        previous, following = first - timedelta(days=7), first + timedelta(days=7)
+        period_label = first.strftime("%d.%m.") + " – " + days[-1].strftime("%d.%m.%Y")
+    else:
+        first = anchor.replace(day=1)
+        days = list(Calendar().itermonthdates(first.year, first.month))
+        previous = (first - timedelta(days=1)).replace(day=1)
+        following = (first + timedelta(days=32)).replace(day=1)
+        months = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August",
+                  "September", "Oktober", "November", "Dezember")
+        period_label = months[first.month - 1] + " " + str(first.year)
+    calendar_days = [dict(day=d, items=calendar.get(d.isoformat(), []), outside=d.month != anchor.month, today=d == today)
+                     for d in days]
+    return dict(calendar_days=calendar_days, undated=calendar.get("", []), period=period,
+                period_label=period_label, previous=previous.isoformat(), following=following.isoformat())

@@ -80,41 +80,7 @@ def tasks_page(request: Request, user: User = Depends(current_user), db: Session
         for item in view[key]:
             if item.get('native_id'):
                 item['href'] += '?' + urlencode({'back': back})
-    import calendar as cal
-    from datetime import date, timedelta
-    planning_items = list({item['href']: item for k in ('ready','pool','waiting') for item in view[k]}.values())
-    calendar = {}
-    for item in planning_items:
-        day = to_local(item['due']).date().isoformat() if item['due'] else ''
-        calendar.setdefault(day, []).append(item)
-    today = to_local(view['now']).date()
-    try:
-        anchor = date.fromisoformat(chosen.get('date', ''))
-    except ValueError:
-        anchor = today
-    period = 'week' if chosen.get('period') == 'week' else 'month'
-    if period == 'week':
-        first = anchor - timedelta(days=anchor.weekday())
-        days = [first + timedelta(days=i) for i in range(7)]
-        previous, following = first - timedelta(days=7), first + timedelta(days=7)
-        period_label = first.strftime('%d.%m.') + ' – ' + days[-1].strftime('%d.%m.%Y')
-    else:
-        first = anchor.replace(day=1)
-        days = list(cal.Calendar().itermonthdates(first.year, first.month))
-        previous = (first - timedelta(days=1)).replace(day=1)
-        following = (first + timedelta(days=32)).replace(day=1)
-        months = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember']
-        period_label = months[first.month-1] + ' ' + str(first.year)
-    calendar_days = [dict(day=d, items=calendar.get(d.isoformat(), []), outside=d.month != anchor.month, today=d == today) for d in days]
-    timeline_start = today - timedelta(days=7)
-    timeline_end = today + timedelta(days=28)
-    timeline = []
-    for item in planning_items:
-        start = to_local(item.get('starts_at')).date() if item.get('starts_at') else to_local(item['due']).date() if item['due'] else None
-        finish = to_local(item['due']).date() if item['due'] else start
-        left = max(0, min(100, (start-timeline_start).days / 35 * 100)) if start else 0
-        width = max(2, min(100-left, ((finish-start).days+1) / 35 * 100)) if start else 0
-        timeline.append(dict(item=item, left=round(left,2), width=round(width,2)))
+    planning = task_overview.planning_context(view, mode, chosen)
     deadline_groups = (task_overview.deadline_groups(view['ready'], view['now'])
                        if mode == 'list' and view['perspective'] == 'all' and view['sort'] == 'due' else [])
     capture = getattr(request.state, 'task_capture', {})
@@ -123,9 +89,8 @@ def tasks_page(request: Request, user: User = Depends(current_user), db: Session
                   native_on='tasks' in mods, may_create=native.may_create(user),
                   anliegen_on=('anliegen' in mods),
                   priorities=native.PRIORITIES, deadline_groups=deadline_groups,
-                  statuses=native.STATUSES, mode=mode, task_url=task_url, back=back, calendar_days=calendar_days, undated=calendar.get('',[]), period=period, period_label=period_label,
-                  previous=previous.isoformat(), following=following.isoformat(), planning_items=planning_items,
-                  timeline=timeline, timeline_start=timeline_start, timeline_end=timeline_end, capture=capture, people=native.users(db) if capture else [])
+                  statuses=native.STATUSES, mode=mode, task_url=task_url, back=back,
+                  capture=capture, people=native.users(db) if capture else [], **planning)
     if capture.get('error'):
         response.status_code = 422
     return response
