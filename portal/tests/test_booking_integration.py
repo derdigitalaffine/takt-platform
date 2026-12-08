@@ -144,3 +144,135 @@ def test_booking_html_mail_styled_and_user_data_escaped():
     assert "<img src=x onerror=" not in html
     assert "&lt;img src=x" in html
     assert "TERMINÜBERSICHT" in text
+
+
+def test_external_booking_and_linked_meeting_feeds_never_emit_guest_details(db, task_people):
+    import base64
+    import hashlib
+
+    from icalendar import Calendar as ICalendar
+    from app import calendar_devices
+    from app.calendar_models import CalendarFeed
+    from app.db import Invitee, Meeting
+    from conftest import client
+
+    owner, attendee = task_people[:2]
+    previous = get_settings(db)
+    settings(module_bookings="1", module_calendars="1")
+    owner.permissions = "tasks,video,bookings"
+    start = utcnow().replace(microsecond=0) + timedelta(days=2)
+    end = start + timedelta(minutes=45)
+    secret_feed = secrets.token_urlsafe(24)
+    page = BookingPage(
+        owner_id=owner.id, title="Vertraulicher Seitentitel", location="Interner Ort",
+        public_token=secrets.token_urlsafe(24), feed_token=secret_feed,
+    )
+    meeting = Meeting(
+        owner_id=owner.id, title="Erika Vertraulich in der Sprechstunde",
+        room=secrets.token_hex(12), starts_at=start, duration_minutes=45,
+    )
+    meeting_cal = Calendar(owner_id=attendee.id, source="meetings", title="Besprechungen")
+    db.add_all([page, meeting, meeting_cal])
+    db.flush()
+    kind = BookingType(page_id=page.id, name="Bauberatung", privacy_mode="inherit")
+    invite = Invitee(meeting_id=meeting.id, email=attendee.email, join_token=secrets.token_hex(16))
+    link = secrets.token_urlsafe(32)
+    user_feed = CalendarFeed(
+        user_id=attendee.id, calendar_id=meeting_cal.id, name="Privater Test",
+        token_hash=hashlib.sha256(link.encode()).hexdigest(),
+    )
+    db.add_all([kind, invite, user_feed])
+    db.flush()
+    booking = Booking(
+        page_id=page.id, type_id=kind.id, meeting_id=meeting.id,
+        starts_at=start, ends_at=end, name="Erika Vertraulich", email="gast@example.org",
+        phone="123-Testtelefon", note="Sensible Bemerkung", token=secrets.token_urlsafe(24),
+        status="booked",
+    )
+    db.add(booking)
+    db.commit()
+    device, password = calendar_devices.create(db, attendee, "Testgerät", [(meeting_cal.id, False)])
+    db.commit()
+
+    browser = client()
+    page_url = f"/b/feed/{secret_feed}.ics"
+    user_url = f"/kalender/abos/{link}.ics"
+    dav_url = f"/caldav/calendars/{meeting_cal.id}/"
+    dav_headers = {"Authorization": "Basic " + base64.b64encode(
+        (device.username + ":" + password).encode()
+    ).decode()}
+    boundaries = (start.replace(tzinfo=timezone.utc) - timedelta(days=1),
+                  end.replace(tzinfo=timezone.utc) + timedelta(days=1))
+
+    def event(url, headers=None, label="Bürgertermin (belegt)"):
+        response = browser.get(url, headers=headers)
+        assert response.status_code == 200, response.text
+        assert "no-store" in response.headers["cache-control"]
+        for private in (booking.name, booking.email, booking.phone, booking.note,
+                        page.title, page.location, invite.join_token, booking.token):
+            assert private not in response.text
+        matches = ICalendar.from_ical(response.content).walk("VEVENT")
+        assert len(matches) == 1
+        entry = matches[0]
+        assert str(entry["SUMMARY"]) == label
+        assert entry.decoded("DTSTART") == start.replace(tzinfo=timezone.utc)
+        assert entry.decoded("DTEND") == end.replace(tzinfo=timezone.utc)
+        assert not any(key in entry for key in ("URL", "LOCATION", "ATTENDEE", "ORGANIZER"))
+        return entry
+
+    try:
+        # The invited attendee can still find the meeting internally, but the
+        # linked meeting cannot bypass the booking privacy policy in ICS/CalDAV.
+        assert calendar_sources.project(db, attendee, "meetings", *boundaries)[0]["title"] == meeting.title
+        assert not calendar_sources.project(db, attendee, "bookings", *boundaries)
+        event(user_url)
+        event(dav_url, dav_headers)
+
+        # The owner sees the booking only once when both sources are enabled.
+        for channel in ("web", "ics", "caldav"):
+            assert not calendar_sources.project(db, owner, "meetings", *boundaries, channel=channel)
+            assert len(calendar_sources.project(db, owner, "bookings", *boundaries, channel=channel)) == 1
+        settings(module_bookings="0")
+        fallback = calendar_sources.project(db, owner, "meetings", *boundaries, channel="ics")
+        assert [row["title"] for row in fallback] == ["Bürgertermin (belegt)"]
+        settings(module_bookings="1")
+
+        entry = event(page_url)
+        original_uid = str(entry["UID"])
+        assert original_uid == bookings._uid(booking)
+        export_url = f"/bookings/{page.id}/export.ics"
+        authenticated = login(owner.email, "task-passwort-123").get(export_url)
+        assert authenticated.status_code == 200
+        assert booking.name in authenticated.text and booking.email in authenticated.text
+        assert login(attendee.email, "task-passwort-123").get(export_url).status_code == 404
+
+        page.integration_json = json.dumps({"external_calendar": "type"})
+        booking.sequence += 1
+        db.commit()
+        changed = event(page_url, label="Bürgertermin: Bauberatung")
+        assert str(changed["UID"]) == original_uid and int(changed["SEQUENCE"]) == 1
+        event(user_url)
+        kind.privacy_mode = "restricted"
+        db.commit()
+        event(page_url)
+
+        page.feed_token = secrets.token_urlsafe(24)
+        user_feed.revoked = True
+        device.revoked = True
+        db.commit()
+        assert browser.get(page_url).status_code == 404
+        assert browser.get(user_url).status_code == 404
+        assert browser.get(dav_url, headers=dav_headers).status_code == 401
+    finally:
+        db.delete(user_feed)
+        db.delete(device)
+        db.delete(booking)
+        db.flush()
+        db.expire(page, ["bookings"])
+        db.delete(meeting_cal)
+        db.delete(kind)
+        db.delete(meeting)
+        db.delete(page)
+        db.commit()
+        settings(module_bookings=previous.get("module_bookings", "1"),
+                 module_calendars=previous.get("module_calendars", "0"))

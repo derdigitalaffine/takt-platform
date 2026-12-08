@@ -751,7 +751,7 @@ def to_markdown(page: BookingPage, items: list[Booking]) -> str:
 
 
 def to_ics(page: BookingPage, items: list[Booking], name: str = "") -> str:
-    """Mehrere Termine als Kalenderdatei (zum Importieren oder Abonnieren)."""
+    """Authentifizierter Export der ausgewählten Termine mit Buchungsdetails."""
     events = []
     for b in items:
         text = ics.build(method="PUBLISH", uid=_uid(b), sequence=b.sequence, start=b.starts_at,
@@ -767,6 +767,28 @@ def to_ics(page: BookingPage, items: list[Booking], name: str = "") -> str:
     head = ["BEGIN:VCALENDAR", f"PRODID:{ics.PRODID}", "VERSION:2.0", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
             f"X-WR-CALNAME:{name or page.title}", "X-PUBLISHED-TTL:PT15M", "REFRESH-INTERVAL;VALUE=DURATION:PT15M"]
     return "\r\n".join(head + events + ["END:VCALENDAR"]) + "\r\n"
+
+
+def subscription_ics(items: list[Booking]) -> bytes:
+    """External feed: only time, permitted label and stable event metadata."""
+    from .booking_integration import external_calendar_title
+
+    return ics.feed(
+        ({
+            "uid": _uid(b),
+            "sequence": b.sequence,
+            "dtstamp": b.created_at.replace(tzinfo=timezone.utc),
+            "dtstart": b.starts_at.replace(tzinfo=timezone.utc),
+            "dtend": b.ends_at.replace(tzinfo=timezone.utc),
+            "summary": external_calendar_title(b, channel="ics"),
+            "status": "CONFIRMED",
+            "transp": "OPAQUE",
+            "class": "PRIVATE",
+        } for b in items),
+        "Bürgertermine",
+        refresh=timedelta(minutes=15),
+        method="PUBLISH",
+    )
 
 
 def feed_link(page: BookingPage) -> str:

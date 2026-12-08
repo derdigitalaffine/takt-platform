@@ -160,10 +160,10 @@
     <form method="post" action="/bookings/{{ page.id }}/feed" class="d-flex gap-1"><input type="hidden" name="csrf" value="{{ csrf }}">
       <button class="btn btn-sm btn-outline-secondary" name="action" value="renew" title="Neuer Link"><i class="fa-solid fa-rotate"></i></button>
       <button class="btn btn-sm btn-outline-danger" name="action" value="disable" title="Abschalten"><i class="fa-solid fa-ban"></i></button></form>
-    <div class="form-text w-100 mt-0">Outlook: Kalender hinzufügen › Aus dem Internet; Thunderbird/Apple/Google: Kalender per URL abonnieren. Der Kalender aktualisiert sich selbst. Der Link ist geheim und enthält Namen und Kontaktdaten – nicht weitergeben.</div>
+    <div class="form-text w-100 mt-0">Outlook: Kalender hinzufügen › Aus dem Internet; Thunderbird/Apple/Google: Kalender per URL abonnieren. Der Kalender aktualisiert sich selbst. Das Abo zeigt Belegtzeiten und optional die Terminart. Namen und Kontaktdaten bleiben in TAKT. Den geheimen Link nicht weitergeben.</div>
     {% else %}
     <form method="post" action="/bookings/{{ page.id }}/feed"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn btn-sm btn-outline-primary" name="action" value="enable"><i class="fa-solid fa-link me-1"></i>Abo-Link erzeugen</button></form>
-    <span class="form-text mt-0">Alle Buchungen erscheinen dann automatisch in Outlook oder einem anderen Kalender.</span>
+    <span class="form-text mt-0">Bestätigte Termine erscheinen als Belegtzeiten in Outlook oder einem anderen Kalender.</span>
     {% endif %}
   </div>
 </div></div>
