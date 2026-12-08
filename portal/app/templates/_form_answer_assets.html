@@ -1,0 +1,20 @@
+{# Shared by initial form submission and supplemental application answers. #}
+{% macro styles(geo_bundle) -%}
+{% if geo_bundle %}<link rel="stylesheet" href="/static/vendor/maplibre/maplibre-gl.css"><link rel="stylesheet" href="/static/map.css">{% endif %}
+{%- endmacro %}
+
+{% macro scripts(field_types, geo_bundle) -%}
+{% if geo_bundle %}
+<script type="application/json" id="geo-bundle">{{ geo_bundle | tojson }}</script>
+<script type="module" src="/static/maplibre-global.js"></script>
+<script type="module" src="/static/map-core.js"></script>
+<script type="module" src="/static/map-draw.js"></script>
+{% if 'geo' in field_types %}<script type="module" src="/static/form-geo.js"></script>{% endif %}
+{% endif %}
+{% if 'address' in field_types or 'route' in field_types %}<script src="/static/geo-search.js"></script>{% endif %}
+{% if 'address' in field_types %}<script src="/static/form-address.js"></script>{% endif %}
+{% set structured_types = ('period', 'table', 'calculation', 'declaration', 'signature', 'expense_accounting') %}
+{% if field_types | select('in', structured_types) | list %}<script src="/static/form-structured.js"></script>{% endif %}
+{% if 'route' in field_types %}<script type="module" src="/static/form-route.js"></script>{% endif %}
+<script src="/static/form-fill.js"></script>
+{%- endmacro %}

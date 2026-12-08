@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{% import "_form_answer_assets.html" as answer_assets %}
+{% set answer_fields = extra + reopen %}
 {% block title %}{{ req.title }} – {{ resp.ref_no }}{% endblock %}
 {% block content %}
 <div class="form-fill">
@@ -12,7 +14,7 @@
 
 
   <form method="post" enctype="multipart/form-data" class="js-fill" id="fill-form" data-original-dates="{{ original_dates | tojson | forceescape }}" novalidate>
-    {% set error_items = extra + reopen %}{% include '_form_error_summary.html' %}
+    {% set error_items = answer_fields %}{% include '_form_error_summary.html' %}
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <section class="fill-page row g-3" data-page="0">
       {% for item in extra %}{% include "_form_field.html" %}{% endfor %}
@@ -31,18 +33,5 @@
   </form>
 </div>
 {% endblock %}
-{% block head %}{% if geo_bundle %}<link rel="stylesheet" href="/static/vendor/maplibre/maplibre-gl.css"><link rel="stylesheet" href="/static/map.css">{% endif %}{% endblock %}
-{% block scripts %}
-{% if geo_bundle %}
-<script type="application/json" id="geo-bundle">{{ geo_bundle | tojson }}</script>
-<script type="module" src="/static/maplibre-global.js"></script>
-<script type="module" src="/static/map-core.js"></script>
-<script type="module" src="/static/map-draw.js"></script>
-<script type="module" src="/static/form-geo.js"></script>
-{% endif %}
-<script src="/static/geo-search.js"></script>
-<script src="/static/form-address.js"></script>
-<script src="/static/form-structured.js"></script>
-<script type="module" src="/static/form-route.js"></script>
-<script src="/static/form-fill.js"></script>
-{% endblock %}
+{% block head %}{{ answer_assets.styles(geo_bundle) }}{% endblock %}
+{% block scripts %}{{ answer_assets.scripts(answer_fields | map(attribute='type') | list, geo_bundle) }}{% endblock %}

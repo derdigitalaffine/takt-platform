@@ -1,5 +1,7 @@
 """Isolated survey browser fixture; reuses the mail-free task test account."""
+import json
 from task_ui_app import app
+from app.forms import clean_schema
 from app import live as lv
 from app.db import Form, LivePoll, LiveQuestion, SessionLocal, User, set_setting
 from sqlalchemy import select
@@ -15,4 +17,8 @@ with SessionLocal() as db:
     assert not lv.apply_question(question,{'kind':'single','title':'Was ist Ihnen wichtig?','options':'Mobilität\nZusammenleben\nNatur'})
     db.add(question)
     db.add(Form(owner_id=user.id,title='Eigenständiges Formular',schema_json='[]',active=False))
+    for kind, title in [('short', 'Kurze Rückmeldung'), ('address', 'Postanschrift')]:
+        schema = clean_schema([{'id':'field', 'type':kind, 'title':title}])
+        db.add(Form(owner_id=user.id, title=title, schema_json=json.dumps(schema),
+                    public_token='browser-form-assets-'+kind, active=True))
     db.commit()

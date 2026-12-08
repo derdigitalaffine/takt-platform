@@ -195,6 +195,18 @@ def exercise(page):
     capture(page,'surveys-mobile')
     page.goto(BASE+'/forms')
     expect(page.locator('main')).to_contain_text('Eigenständiges Formular')
+    # Text forms have no address fields and must not ask the server
+    # for geodata. An actual address field still initializes both helpers.
+    guest=guest_context.new_page()
+    geo_calls=[]
+    guest.on('request', lambda request: geo_calls.append(request.url) if '/geo/' in request.url else None)
+    guest.goto(BASE+'/f/browser-form-assets-short')
+    expect(guest.get_by_role('heading',name='Kurze Rückmeldung',exact=True)).to_be_visible()
+    assert not geo_calls,geo_calls
+    guest.goto(BASE+'/f/browser-form-assets-address')
+    expect(guest.locator('.js-address').first).to_be_visible()
+    guest.wait_for_function("performance.getEntriesByType('resource').some(e => e.name.endsWith('/geo/info'))")
+    assert set(geo_calls)=={BASE+'/geo/info',BASE+'/geo/locations'},geo_calls
     assert not errors, '\n'.join(errors)
     guest_context.close()
 
