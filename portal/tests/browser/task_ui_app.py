@@ -32,5 +32,10 @@ with SessionLocal() as db:
                                  'due_date':to_local(utcnow()+timedelta(days=offset)).date().isoformat(), **extra})
             if 'checklist' in extra:
                 tasks.add_initial_checks(db, user, task, tasks.initial_checklist(extra['checklist']))
+        predecessor = tasks.create(db, user, {'title': 'Vorlage vorbereiten', 'assignee_id': user.id})
+        blocked = tasks.create(db, user, {'title': 'Ergebnis veröffentlichen', 'assignee_id': user.id})
+        tasks.add_dependency(db, user, blocked, predecessor.id)
+        decision = tasks.create(db, user, {'title': 'Entwurf freigeben', 'assignee_id': reviewer.id, 'requires_review': '1'})
+        tasks.transition(db, reviewer, decision, 'done')
     db.commit()
 app=main.app

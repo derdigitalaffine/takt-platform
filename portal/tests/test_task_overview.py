@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta
 from types import SimpleNamespace as NS
 from test_circulations import actors  # noqa: F401
+from test_native_tasks import task_people  # noqa: F401
 from app import task_overview as work, workflow, circulations, resources
 
 
@@ -128,3 +129,49 @@ def test_deadline_windows_use_local_days_and_preserve_order():
         ('overdue', ['heute schon abgelaufen']), ('today', ['heute offen']),
         ('week', ['morgen', 'am siebten Tag']), ('later', ['am achten Tag']), ('undated', ['ohne Datum'])]
     assert work.deadline_groups([], utc(current)) == []
+
+
+def test_next_steps_hide_unavailable_predecessors_and_keep_review_queue_personal(db, task_people):
+    from app import tasks
+    from app.db import utcnow
+    from app.task_models import TaskCheck
+    from test_native_tasks import client_for
+    owner, worker, colleague, _ = task_people
+
+    def add(title, assignee, **options):
+        return tasks.create(db, owner, dict(title=title, assignee_id=assignee.id, **options))
+
+    private = add('Nicht sichtbarer Vorgänger', colleague)
+    visible = add('Sichtbarer Vorgänger', worker)
+    blocked = add('Blockierte Arbeit', worker)
+    tasks.add_dependency(db, owner, blocked, private.id)
+    tasks.add_dependency(db, owner, blocked, visible.id)
+    checklist = add('Nachweise prüfen', worker)
+    tasks.add_initial_checks(db, owner, checklist, ['Erster Nachweis', 'Zweiter Nachweis'])
+    waiting_review = add('Freigabe angefordert', worker, requires_review='1')
+    tasks.transition(db, worker, waiting_review, 'done')
+    db.commit()
+
+    overview = work.collect(db, worker, {'tasks'}, now=utcnow())
+    waiting = next(item for item in overview['waiting'] if item['native_id'] == blocked.id)
+    assert waiting['blocked'] and waiting['dependencies'] == [{'id': visible.id, 'title': visible.title}]
+    assert 'done' not in waiting['status_choices']
+    check = next(item for item in overview['ready'] if item['native_id'] == checklist.id)
+    assert (check['check_done'], check['check_total']) == (0, 2)
+    assert 'done' not in check['status_choices']
+    worker_client, _ = client_for(worker)
+    html = worker_client.get('/tasks?view=list').text
+    assert private.title not in html and f'/aufgaben/{private.id}?' not in html
+    assert f'/aufgaben/{visible.id}?back=' in html and '#checks-title' in html
+    assert '0 von 2 erledigt' in html
+    assert 'Freigaben prüfen (1)' not in html
+    assert work.filtered(overview, perspective='review')['result_count'] == 0
+
+    owner_overview = work.filtered(work.collect(db, owner, {'tasks'}), perspective='review')
+    assert [item['native_id'] for item in owner_overview['ready']] == [waiting_review.id]
+
+    db.query(TaskCheck).filter(TaskCheck.task_id == checklist.id).update({TaskCheck.done: True})
+    db.commit()
+    check = next(item for item in work.collect(db, worker, {'tasks'})['ready'] if item['native_id'] == checklist.id)
+    assert (check['check_done'], check['check_total']) == (2, 2)
+    assert 'done' in check['status_choices']

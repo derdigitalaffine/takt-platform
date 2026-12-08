@@ -68,18 +68,21 @@ def collect(db, user, modules, *, now=None):
     if 'tasks' in modules:
         from . import tasks as native
         from .task_models import Task, TaskCheck
-        from sqlalchemy import select
+        from sqlalchemy import func, select
         from sqlalchemy.orm import joinedload
         from .kita_be_tasks import represented as kita_represented, eligible as kita_eligible
         proxy_ids = kita_represented(db, user) if "kita_be" in modules and kita_eligible(user) else set()
         rows = db.scalars(native.visible_query(user).options(joinedload(Task.assignee))).all()
         visible_ids = {task.id for task in rows}
         predecessors_by_task = native.blockers_by_task(db, visible_ids)
-        unfinished = set()
+        check_counts = {}
         ids = list(visible_ids)
         for offset in range(0, len(ids), 500):
-            unfinished.update(db.scalars(select(TaskCheck.task_id).where(
-                TaskCheck.task_id.in_(ids[offset:offset + 500]), TaskCheck.done.is_(False)).distinct()))
+            for task_id, total, done in db.execute(
+                select(TaskCheck.task_id, func.count(), func.count().filter(TaskCheck.done.is_(True)))
+                .where(TaskCheck.task_id.in_(ids[offset:offset + 500])).group_by(TaskCheck.task_id)
+            ):
+                check_counts[task_id] = (total, done)
         for task in rows:
             # A parent Anliegen task remains stored and retains its history,
             # but the actual open process step is the single actionable item
@@ -93,18 +96,19 @@ def collect(db, user, modules, *, now=None):
             proxy = task.source_type == "kita_be" and task.assignee_id in proxy_ids
             own = task.assignee_id == user.id or proxy
             review = task.status == 'review' and task.creator_id == user.id
+            check_total, check_done = check_counts.get(task.id, (0, 0))
+            may_plan = native.may_edit(user, task)
             detail = native.STATUSES[task.status] + ' · ' + task.responsible_name
             if task.creator_id == user.id and not own:
                 detail += ' · ' + ('noch nicht geöffnet' if not task.seen_at else 'geöffnet')
-            if blocked:
-                detail += ' · wartet auf Vorgänger'
-            elif task.starts_at and task.starts_at > now:
+            if task.starts_at and task.starts_at > now:
                 detail += f' · Start am {to_local(task.starts_at):%d.%m.%Y}'
             item = entry(task.source_type if task.source_type in {'anliegen', 'kita_be'} else 'native', task.title, f'/aufgaben/{task.id}', 'Freigabe prüfen' if review else 'Öffnen', task.due_at,
                          scope="proxy" if proxy else "personal", detail=detail + (" · Vertretung" if proxy else ""), native_id=task.id, status=task.status, priority=task.priority, tags=task.tags,
                          assignee=task.responsible_name, due_has_time=task.due_has_time, updated_at=task.updated_at, seen_at=task.seen_at,
-                         starts_at=task.starts_at, blocked=blocked, version=task.version, may_work=native.may_work(user,task), may_plan=(not task.archived_at and task.status not in {'done','cancelled'} and native.may_edit(user,task)),
-                         status_choices=native.status_choices(user,task,blocked=blocked,unfinished=task.id in unfinished),
+                         starts_at=task.starts_at, blocked=blocked, version=task.version, may_work=native.may_work(user,task), may_plan=(not task.archived_at and task.status not in {'done','cancelled'} and may_plan),
+                         check_total=check_total, check_done=check_done, review_for_me=review and may_plan,
+                         status_choices=native.status_choices(user,task,blocked=blocked,unfinished=check_done < check_total),
                          dependencies=[dict(id=b.id, title=b.title) for b in predecessors if b.id in visible_ids])
             if task.archived_at:
                 item['late'] = False
@@ -215,7 +219,7 @@ def collect(db, user, modules, *, now=None):
 
 
 PERSPECTIVES = {'all': 'Jetzt bearbeiten', 'today': 'Heute', 'upcoming': 'Demnächst', 'overdue': 'Überfällig',
-                'in_progress': 'In Bearbeitung', 'delegated': 'Delegiert von mir', 'group': 'Für meine Gruppen',
+                'in_progress': 'In Bearbeitung', 'review': 'Freigaben prüfen', 'delegated': 'Delegiert von mir', 'group': 'Für meine Gruppen',
                 'proxy': 'Vertretung', 'waiting': 'Wartet / geplant', 'history': 'Abgeschlossen', 'archive': 'Archiv', 'managed': 'Alle Aufgaben verwalten'}
 
 
@@ -273,6 +277,7 @@ def filtered(view, scope='all', source='all', *, perspective='all', priority='al
         'all': len(result['ready']), 'overdue': sum(bool(item['late']) for item in result['ready']),
         'today': sum(bool(item['due'] and to_local(item['due']).date() == today) for item in result['ready']),
         'group': len(result['pool']), 'waiting': len(result['waiting']),
+        'review': sum(bool(item.get('review_for_me')) for item in result['ready']),
     }
     if perspective == 'group':
         result['ready'], result['pool'], result['waiting'] = result['pool'], [], []
@@ -287,6 +292,7 @@ def filtered(view, scope='all', source='all', *, perspective='all', priority='al
             if perspective == 'upcoming': return bool(due and due > today)
             if perspective == 'overdue': return t['late']
             if perspective == 'in_progress': return t.get('status') == 'in_progress'
+            if perspective == 'review': return t.get('review_for_me', False)
             if perspective == 'proxy': return t['scope'] == 'proxy'
             return True
         result['ready'] = [t for t in result['ready'] if matches(t)]

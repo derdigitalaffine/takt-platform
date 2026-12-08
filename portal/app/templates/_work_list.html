@@ -2,6 +2,9 @@
 {% macro work_list(items, now, csrf, waiting=false, quiet=false, task_back="", priorities=none, plan_back="") %}
 <ul class="list-group list-group-flush">
 {% for item in items %}
+{% set check_total = item.get('check_total', 0) %}
+{% set check_done = item.get('check_done', 0) %}
+{% set checks_next = plan_back and check_total > check_done and item.get('may_work') and not item.blocked and not (item.starts_at and item.starts_at > now) and item.status not in ['done','cancelled'] %}
 {% set finish = item.get('status_choices', {}).get('done') if task_back and item.source=='native' and item.get('native_id') and not item.blocked else none %}
 <li class="list-group-item task-work-row d-flex flex-wrap align-items-center gap-2 py-3 {{'border-start border-danger border-3' if item.late}}">
   <i class="fa-solid {{item.icon}} fa-fw text-{{'danger' if item.late else 'secondary'}}" aria-hidden="true"></i>
@@ -9,6 +12,19 @@
     <div class="small text-secondary">{{item.source_label}} · {{'Gruppenaufgabe' if item.scope=='group' else 'Vertretung' if item.scope=='proxy' else 'Persönlich'}}{% if priorities and item.get('priority') in ['high','urgent'] %} <span class="task-priority {{'task-priority-urgent' if item.priority=='urgent'}}">{{priorities[item.priority]}}</span>{% endif %}</div>
     <a class="fw-semibold text-break" href="{{item.href}}">{{item.title}}</a>
     <div class="small text-secondary text-break">{{item.detail}}</div>
+    {% if plan_back and item.get('native_id') %}
+      {% if item.blocked %}
+        <div class="task-work-next small"><i class="fa-solid fa-lock" aria-hidden="true"></i> <strong>Wartet auf Vorgänger{% if item.dependencies %}:{% endif %}</strong>
+          {% for dependency in item.dependencies[:2] %}<a href="/aufgaben/{{dependency.id}}?back={{plan_back|urlencode}}">{{dependency.title}}</a>{% if not loop.last %}<span aria-hidden="true"> · </span>{% endif %}{% endfor %}
+          {% if item.dependencies|length > 2 %}<a href="{{item.href}}#task-blockers">Weitere Vorgänger</a>{% endif %}
+        </div>
+      {% endif %}
+      {% if check_total and item.status not in ['done','cancelled'] %}
+        <div class="task-work-next small"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Checkliste: <strong>{{check_done}} von {{check_total}} erledigt</strong></div>
+      {% endif %}
+    {% elif item.get('blocked') %}
+      <div class="small text-secondary">Wartet auf Vorgänger</div>
+    {% endif %}
   </div>
   {% if item.due %}<time datetime="{{item.due|local('%Y-%m-%d')}}" class="task-work-due small {{'text-danger fw-semibold' if item.late else 'text-secondary'}}">{{'überfällig seit ' if item.late else 'Frist ' if waiting else 'bis '}}{{item.due|local('%d.%m.%Y · %H:%M' if item.get('due_has_time') else '%d.%m.%Y')}}</time>{% else %}<span class="small text-secondary">ohne Frist</span>{% endif %}
   {% if quiet %}<div class="task-work-actions d-flex flex-wrap align-items-center gap-2">{% endif %}
@@ -23,6 +39,7 @@
       <input type="hidden" name="back" value="{{task_back}}">
       <button class="btn btn-sm btn-outline-primary" type="submit" aria-label="{{finish_label}}: {{item.title}}"><i class="fa-solid fa-check me-1" aria-hidden="true"></i>{{finish_label}}</button>
     </form>
+  {% elif checks_next %}<a class="btn btn-sm btn-outline-secondary" href="{{item.href}}#checks-title">Checkliste öffnen<i class="fa-solid fa-arrow-right ms-1" aria-hidden="true"></i></a>
   {% elif item.get('claim_url') %}<form method="post" action="{{item.claim_url}}"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="action" value="claim"><input type="hidden" name="back" value="tasks"><button class="btn btn-sm {{'btn-outline-primary' if quiet else 'btn-primary'}}"><i class="fa-solid fa-hand me-1" aria-hidden="true"></i>Übernehmen</button></form>
   <a class="btn btn-sm btn-outline-secondary" href="{{item.href}}">Ansehen</a>
   {% else %}<a class="btn btn-sm {{'btn-outline-secondary' if waiting or quiet else 'btn-primary'}}" href="{{item.href}}">{{item.action}}<i class="fa-solid fa-arrow-right ms-1" aria-hidden="true"></i></a>
