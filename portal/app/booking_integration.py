@@ -40,6 +40,7 @@ OWNER_MAIL_EVENTS = {
     "request": "Neue Anfrage zur Bestätigung",
     "confirm": "Anfrage bestätigt",
     "move": "Terminverschiebung",
+    "reassign": "Zuständigkeit geändert",
     "cancel": "Absage eines Termins",
     "decline": "Anfrage abgelehnt",
 }
@@ -48,6 +49,7 @@ _EVENT_BY_LABEL = {
     "Neue Anfrage – bitte bestätigen": "request",
     "Termin bestätigt": "confirm",
     "Termin verschoben": "move",
+    "Zuständigkeit geändert": "reassign",
     "Absage": "cancel",
     "Anfrage abgelehnt": "decline",
 }

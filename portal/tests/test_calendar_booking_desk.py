@@ -285,3 +285,99 @@ def test_calendar_cancellation_reuses_booking_and_obeys_live_rights(db, task_peo
         settings(module_bookings=old.get("module_bookings", "1"),
                  module_calendars=old.get("module_calendars", "0"),
                  smtp_host=old.get("smtp_host", ""), mail_from=old.get("mail_from", ""))
+
+
+def test_calendar_assignment_checks_exact_person_and_current_availability(db, task_people):
+    from datetime import time
+    from sqlalchemy import select
+    from app import bookings
+    from app.db import BookingHours, BookingType, Notification, to_local
+
+    owner, previous, target, unauthorized = task_people
+    old = get_settings(db)
+    settings(module_bookings="1", module_calendars="1", smtp_host="smtp.example.org",
+             mail_from="portal@example.org")
+    page = BookingPage(owner_id=owner.id, title="Team-Sprechstunde", public_token=secrets.token_urlsafe(24),
+                       step_minutes=30, holidays_closed=False, notify_owner=False)
+    db.add(page)
+    db.flush()
+    kind = BookingType(page_id=page.id, name="Beratung", duration_minutes=30, min_notice_hours=0)
+    kind.providers = [previous, target]
+    db.add(kind)
+    db.flush()
+    day = to_local(utcnow()).date() + timedelta(days=3)
+    start = bookings.to_utc(datetime.combine(day, time(9)))
+    end = start + timedelta(minutes=30)
+    for person in (previous, target):
+        db.add(BookingHours(page_id=page.id, user_id=person.id, weekday=day.weekday(),
+                            start="09:00", end="10:00"))
+    booking = Booking(page_id=page.id, type_id=kind.id, provider_id=previous.id,
+                      starts_at=start, ends_at=end, status="booked",
+                      name="Testgast A", email="test-assign@example.org", token=secrets.token_urlsafe(24))
+    db.add(booking)
+    db.commit()
+
+    def ui(person):
+        c = login(person.email, "task-passwort-123")
+        return c, csrf_of(c.get("/kalender/buchungen").text)
+
+    try:
+        detail = f"/kalender/buchungen/{booking.id}"
+        assign = detail + "/zuweisen"
+        manager, csrf = ui(owner)
+        former, former_csrf = ui(previous)
+        stranger, stranger_csrf = ui(unauthorized)
+
+        def post(c, token, provider_id, sequence="0"):
+            return c.post(assign, data={"csrf": token, "provider_id": provider_id,
+                                       "sequence": sequence, "status": "booked"})
+
+        initial = manager.get(detail)
+        assert f'action="{assign}"' in initial.text and target.name in initial.text
+        assert f'action="{assign}"' not in former.get(detail).text
+        assert post(former, former_csrf, target.id).status_code == 403
+        assert post(stranger, stranger_csrf, target.id).status_code == 404
+
+        # A caller cannot select anyone outside the eligible list or let the
+        # service fall back to another person when their chosen slot is taken.
+        assert post(manager, csrf, unauthorized.id).status_code == 303
+        concurrent = Booking(page_id=page.id, type_id=kind.id, provider_id=target.id,
+                             starts_at=start, ends_at=end, status="booked",
+                             name="Testgast B", email="test-conflict@example.org",
+                             token=secrets.token_urlsafe(24))
+        db.add(concurrent)
+        db.commit()
+        assert post(manager, csrf, target.id).status_code == 303
+        db.refresh(booking)
+        assert (booking.provider_id, booking.sequence) == (previous.id, 0)
+        db.delete(concurrent)
+        db.commit()
+
+        page.integration_json = json.dumps({"calendar_privacy": "busy"})
+        db.commit()
+        assert post(manager, csrf, target.id).status_code == 403
+        page.integration_json = "{}"
+        db.commit()
+
+        saved = post(manager, csrf, target.id)
+        assert saved.status_code == 303 and saved.headers["location"] == detail
+        db.refresh(booking)
+        assert (booking.provider_id, booking.starts_at, booking.ends_at, booking.sequence) == (
+            target.id, start, end, 1)
+        assert former.get(detail).status_code == 404
+        assert ui(target)[0].get(detail).status_code == 200
+        assert post(manager, csrf, previous.id).status_code == 303  # stale sequence
+        db.refresh(booking)
+        assert booking.provider_id == target.id and booking.sequence == 1
+        mail = {row.to_addr: row for row in db.scalars(select(Notification).where(
+            Notification.to_addr.in_([previous.email, target.email, booking.email])))}
+        assert set(mail) == {previous.email, target.email}
+        assert json.loads(mail[previous.email].attachments_json)[0]["calendar_method"] == "CANCEL"
+        assert json.loads(mail[target.email].attachments_json)[0]["calendar_method"] == "PUBLISH"
+    finally:
+        db.query(Notification).filter(Notification.to_addr.in_([previous.email, target.email])).delete()
+        db.delete(page)
+        db.commit()
+        settings(module_bookings=old.get("module_bookings", "1"),
+                 module_calendars=old.get("module_calendars", "0"),
+                 smtp_host=old.get("smtp_host", ""), mail_from=old.get("mail_from", ""))

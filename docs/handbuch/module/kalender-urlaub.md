@@ -53,6 +53,8 @@ Unter **Kalender → Bürgertermine** kannst du nach zugewiesener Person und nac
 
 Im Detail eines Bürgertermins können berechtigte Bearbeitende **Termin absagen** oder **Anfrage ablehnen** wählen. Bei eingerichtetem Mailversand geht die optionale Begründung mit der Nachricht raus. Termine, die nur als Belegtzeit sichtbar sind, lassen sich hier nicht absagen.
 
+Bei passenden Terminarten können berechtigte Bearbeitende außerdem die **Zuständigkeit ändern**. TAKT prüft die Verfügbarkeit für dieselbe Zeit beim Speichern erneut; Datum und Uhrzeit bleiben gleich. Für bereits erstellte Videoräume ist die direkte Zuweisung nicht verfügbar.
+
 ### Urlaub eintragen und im Bereich planen
 
 1. **Urlaub → Planer** öffnen und die gewünschte, für Sie sichtbare **Organisationseinheit** auswählen. Dort sehen Sie die Personenzeitachse mit geplanten, beantragten und verbindlichen Zeiträumen und – je nach Freigabe – Besetzung und Schließzeiten.

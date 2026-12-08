@@ -587,6 +587,7 @@ def calendar_booking_detail(
         booking=booking, page=page, show_details=show_details,
         can_open=level >= shares.VIEW, can_manage=level >= shares.EDIT,
         can_cancel=level >= shares.EDIT and show_details,
+        assignment_choices=bk.assignment_choices(db, booking) if level >= shares.EDIT and show_details else [],
         can_confirm=booking.status == "requested" and (level >= shares.EDIT or booking.provider_id == user.id),
         when=bk.label(booking.starts_at, booking.ends_at),
     )
@@ -616,18 +617,10 @@ def calendar_booking_confirm(
     return redirect(f"/kalender/buchungen/{booking.id}")
 
 
-@app.post("/kalender/buchungen/{bid:int}/absagen", dependencies=[Depends(check_csrf)])
-async def calendar_booking_cancel(
-    request: Request, bid: int, user: User = Depends(current_user), db: Session = Depends(get_db),
-):
-    """Cancel through the original booking workflow, without copying the appointment."""
+def _editable_booking_from_calendar(db, user, bid):
     from .db import Booking
-    from . import access, bookings as bk, booking_integration, shares, worker
-    from .leave import lock
+    from . import booking_integration, shares
 
-    _require_booking_calendar_source(db)
-    form = await request.form()
-    lock(db)
     booking = db.get(Booking, bid)
     if not booking:
         raise HTTPException(404)
@@ -641,6 +634,47 @@ async def calendar_booking_cancel(
         booking, can_edit=True, responsible=responsible,
     ) != "detail":
         raise HTTPException(403)
+    return booking
+
+
+@app.post("/kalender/buchungen/{bid:int}/zuweisen", dependencies=[Depends(check_csrf)])
+async def calendar_booking_assign(
+    request: Request, bid: int, user: User = Depends(current_user), db: Session = Depends(get_db),
+):
+    from . import bookings as bk, worker
+    from .leave import lock
+
+    _require_booking_calendar_source(db)
+    form = await request.form()
+    lock(db)
+    booking = _editable_booking_from_calendar(db, user, bid)
+    provider = form.get("provider_id", "")
+    if not isinstance(provider, str) or not provider.isascii() or not provider.isdigit() or len(provider) > 18:
+        raise HTTPException(422, "Bitte eine zuständige Person auswählen.")
+    if (str(booking.sequence) != form.get("sequence")
+            or booking.status != form.get("status")
+            or not bk.reassign(db, booking, int(provider))):
+        db.rollback()
+        flash(request, "Die Zuweisung ist nicht mehr verfügbar. Bitte prüfe die aktuelle Auswahl.", "error")
+        return redirect(f"/kalender/buchungen/{bid}")
+    db.commit()
+    worker.wake()
+    flash(request, "Zuständigkeit geändert. Datum und Uhrzeit bleiben gleich.")
+    return redirect(f"/kalender/buchungen/{bid}")
+
+
+@app.post("/kalender/buchungen/{bid:int}/absagen", dependencies=[Depends(check_csrf)])
+async def calendar_booking_cancel(
+    request: Request, bid: int, user: User = Depends(current_user), db: Session = Depends(get_db),
+):
+    """Cancel through the original booking workflow, without copying the appointment."""
+    from . import access, bookings as bk, worker
+    from .leave import lock
+
+    _require_booking_calendar_source(db)
+    form = await request.form()
+    lock(db)
+    booking = _editable_booking_from_calendar(db, user, bid)
     if booking.status not in ("booked", "requested"):
         raise HTTPException(409, "Dieser Termin ist bereits abgesagt.")
     reason = form.get("reason", "")
