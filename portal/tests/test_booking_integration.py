@@ -276,3 +276,96 @@ def test_external_booking_and_linked_meeting_feeds_never_emit_guest_details(db, 
         db.commit()
         settings(module_bookings=previous.get("module_bookings", "1"),
                  module_calendars=previous.get("module_calendars", "0"))
+
+
+def test_explicit_conflict_calendars_recheck_access_and_do_not_block_by_default(db, task_people):
+    from app import btypes
+    from app.calendar_models import CalendarGrant
+    from app.db import BookingHours
+
+    page_owner, staff, calendar_owner = task_people[:3]
+    previous = get_settings(db)
+    settings(module_bookings="1", module_calendars="1")
+    page_owner.permissions = "tasks,bookings"
+    staff.permissions = "tasks,bookings"
+    day = to_local(utcnow()).date() + timedelta(days=3)
+    begin = bookings.to_utc(datetime.combine(day, time(9)))
+    end = begin + timedelta(hours=1)
+    page = BookingPage(
+        owner_id=page_owner.id, title="Team-Sprechstunde", public_token=secrets.token_urlsafe(24),
+        slot_minutes=30, min_notice_hours=0, step_minutes=30, holidays_closed=False,
+        integration_json=json.dumps({"calendar_conflicts": True, "conflict_sources": []}),
+    )
+    shared = Calendar(owner_id=calendar_owner.id, title="Team-Belegung")
+    info = Calendar(owner_id=page_owner.id, title="Öffentliche Information", visibility="public")
+    hidden = Calendar(owner_id=calendar_owner.id, title="Nicht freigegebener Kalender")
+    db.add_all([page, shared, info, hidden])
+    db.flush()
+    grant_owner = CalendarGrant(calendar_id=shared.id, user_id=page_owner.id, can_write=True)
+    grant_staff = CalendarGrant(calendar_id=shared.id, user_id=staff.id)
+    previous_options = page.integration_json
+    selected_key = "conflict_calendar_ids"
+    bt = BookingType(page_id=page.id, name="Beratung", duration_minutes=30, min_notice_hours=0)
+    bt.providers = [staff]
+    db.add_all([
+        grant_owner, grant_staff, bt,
+        BookingWindow(page_id=page.id, starts_at=begin, ends_at=end),
+        BookingHours(page_id=page.id, user_id=staff.id, weekday=day.weekday(), start="09:00", end="10:00"),
+    ])
+    for cal in (shared, info, hidden):
+        db.add(CalendarEvent(
+            calendar_id=cal.id, uid=secrets.token_hex(12), title="Interner Termintext",
+            starts_at=begin.replace(tzinfo=timezone.utc).isoformat(),
+            ends_at=(begin + timedelta(minutes=30)).replace(tzinfo=timezone.utc).isoformat(),
+        ))
+    db.commit()
+
+    def simple():
+        return [s["start"] for s in bookings.bookable(page, db=db)]
+
+    def extended():
+        return [s["start"] for s in btypes.slots(db, page, bt, until=day) if to_local(s["start"]).date() == day]
+
+    try:
+        later = begin + timedelta(minutes=30)
+        assert simple() == extended() == [begin, later]
+        user = login(page_owner.email, "task-passwort-123")
+        url = f"/bookings/{page.id}/settings"
+        form = user.get(url)
+        assert form.status_code == 200 and shared.title in form.text
+        assert info.title not in form.text and hidden.title not in form.text
+
+        def save(cal):
+            return user.post(url, data={
+                "csrf": csrf_of(form.text), "integration_form": "1",
+                "title": page.title, "calendar_conflicts": "1", "slot_minutes": "30",
+                "min_notice_hours": "0", "conflict_calendar_selection": "1",
+                selected_key: str(cal.id),
+            })
+
+        assert save(info).status_code == 403
+        assert save(hidden).status_code == 403
+        db.refresh(page)
+        assert page.integration_json == previous_options
+        assert save(shared).status_code == 303
+        db.refresh(page)
+        assert booking_integration.conflict_calendar_ids(page) == [shared.id]
+        assert simple() == extended() == [later]
+        assert bookings.check(page, begin, "test@example.org", db=db)[0] is None
+
+        # Removing the routed person's access unblocks only that person's schedule.
+        db.delete(grant_staff)
+        db.commit()
+        assert extended() == [begin, later]
+        assert simple() == [later]
+        # Removing edit access from the page owner revokes the selection live.
+        grant_owner.can_write = False
+        db.commit()
+        assert simple() == extended() == [begin, later]
+    finally:
+        db.delete(page)
+        for cal in (shared, info, hidden):
+            db.delete(cal)
+        db.commit()
+        settings(module_bookings=previous.get("module_bookings", "1"),
+                 module_calendars=previous.get("module_calendars", "0"))

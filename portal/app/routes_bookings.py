@@ -82,12 +82,37 @@ def _apply(page: BookingPage, data) -> None:
 
 
 
-def _settings_ctx(page: BookingPage | None, user: User) -> dict:
+def _apply_conflict_calendar_selection(db, page, actor, data):
+    if "integration_form" not in data or "conflict_calendar_selection" not in data:
+        return
+    if actor.id != page.owner_id:
+        return
+    import json
+    from . import booking_integration
+
+    raw = data.getlist("conflict_calendar_ids")
+    if len(raw) > 40 or any(not item.isascii() or not item.isdigit() or len(item) > 18 for item in raw):
+        raise HTTPException(422, "Bitte höchstens 40 gültige Kalender auswählen.")
+    requested = set(map(int, raw))
+    allowed = {cal.id for cal in booking_integration.conflict_calendars(db, actor, sorted(requested))}
+    if requested != allowed:
+        raise HTTPException(403, "Mindestens ein Kalender ist nicht mehr für die Konfliktprüfung verfügbar.")
+    page.integration_json = json.dumps(
+        {**booking_integration.options(page), "conflict_calendar_ids": sorted(allowed)},
+        ensure_ascii=False,
+    )
+
+
+def _settings_ctx(db: Session, page: BookingPage | None, user: User) -> dict:
     from . import booking_integration
     integration = booking_integration.options(page) if page else {
         "calendar_conflicts": True, "conflict_sources": ["personal", "meetings"],
         "staff_calendar_attachment": False, "mail_digest": False}
+    can_select = page is None or user.id == page.owner_id
     return {"page": page, "slot_choices": SLOT_CHOICES, "pause_choices": PAUSE_CHOICES, "durations": DURATIONS,
+            "can_select_conflict_calendars": can_select,
+            "conflict_calendar_choices": booking_integration.conflict_calendars(db, user) if can_select else [],
+            "conflict_calendar_ids": booking_integration.conflict_calendar_ids(page) if page else [],
             "can_video": user.can("video"), "integration": integration,
             "owner_mail_choices": booking_integration.OWNER_MAIL_EVENTS}
 
@@ -115,8 +140,8 @@ def bookings_list(request: Request, all: str = "", user: User = Depends(current_
 
 
 @app.get("/bookings/new")
-def booking_new(request: Request, user: User = Depends(booking_user)):
-    return render(request, "booking_settings.html", user, **_settings_ctx(None, user))
+def booking_new(request: Request, user: User = Depends(booking_user), db: Session = Depends(get_db)):
+    return render(request, "booking_settings.html", user, **_settings_ctx(db, None, user))
 
 
 @app.post("/bookings/new", dependencies=[Depends(check_csrf)])
@@ -124,6 +149,7 @@ async def booking_create(request: Request, user: User = Depends(booking_user), d
     data = await request.form()
     page = BookingPage(owner_id=user.id, title="", public_token=new_link_token())
     _apply(page, data)
+    _apply_conflict_calendar_selection(db, page, user, data)
     if page.online and not user.can("video"):
         page.online = False
     db.add(page)
@@ -167,7 +193,7 @@ def booking_detail(request: Request, page_id: int, user: User = Depends(current_
 
 @app.get("/bookings/{page_id}/settings")
 def booking_settings(request: Request, page_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    return render(request, "booking_settings.html", user, **_settings_ctx(_bpage(db, page_id, user, sh.EDIT)[0], user))
+    return render(request, "booking_settings.html", user, **_settings_ctx(db, _bpage(db, page_id, user, sh.EDIT)[0], user))
 
 
 @app.post("/bookings/{page_id}/settings", dependencies=[Depends(check_csrf)])
@@ -177,6 +203,7 @@ async def booking_settings_save(request: Request, page_id: int, user: User = Dep
     data = await request.form()
     before = (page.slot_minutes, page.pause_minutes)
     _apply(page, data)
+    _apply_conflict_calendar_selection(db, page, user, data)
     if page.online and not user.can("video"):
         page.online = False
     db.commit()

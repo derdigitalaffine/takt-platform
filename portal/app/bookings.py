@@ -114,14 +114,10 @@ def bookable(page: BookingPage, keep: Booking | None = None, *, db=None) -> list
             result.append({**s, "own": own})
     if db is not None and page.owner_id and result:
         from . import booking_integration as integration
-        if integration.configured(page, "calendar_conflicts"):
-            sources = integration.options(page).get("conflict_sources", ["personal", "meetings"])
-            if not isinstance(sources, list):
-                sources = ["personal", "meetings"]
-            busy = integration.internal_busy(
-                db, page.owner_id, result[0]["start"],
-                result[-1]["end"] + timedelta(days=1), scopes=sources,
-                exclude_meeting_id=keep.meeting_id if keep else None)
+        busy = integration.page_busy(
+            db, page, page.owner_id, result[0]["start"], result[-1]["end"], keep=keep,
+        )
+        if busy:
             result = [slot for slot in result if not any(
                 slot["start"] < end and slot["end"] > start for start, end in busy)]
     return result

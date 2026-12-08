@@ -164,7 +164,7 @@ def _busy(db, user_id: int, start: datetime, end: datetime, keep: Booking | None
 def slots(db, page: BookingPage, bt: BookingType, provider_id: int | None = None, keep: Booking | None = None,
           until: date | None = None) -> list[dict]:
     """Freie Beginnzeiten der Terminart: [{start, end, providers: [user_id …], free}] (UTC, sortiert)."""
-    from . import holidays
+    from . import booking_integration as integration, holidays
     providers = [p for p in providers_for(db, bt) if provider_id is None or p.id == provider_id]
     if not providers:
         return []
@@ -180,6 +180,7 @@ def slots(db, page: BookingPage, bt: BookingType, provider_id: int | None = None
         for year in range(first.year, last.year + 1):
             specials |= {d for d in holidays.special_days(db, year)}
     found: dict[datetime, dict] = {}
+    conflict_policy = integration.conflict_policy(db, page)
     for p in providers:
         hours = [h for h in page.hours if h.user_id == p.id]
         if not hours:
@@ -188,14 +189,11 @@ def slots(db, page: BookingPage, bt: BookingType, provider_id: int | None = None
         range_start = _to_utc(datetime.combine(first, time()))
         range_end = _to_utc(datetime.combine(last + timedelta(days=1), time()))
         busy = _busy(db, p.id, range_start, range_end, keep)
-        from . import booking_integration as integration
-        if integration.configured(page, "calendar_conflicts"):
-            sources = integration.options(page).get("conflict_sources", ["personal", "meetings"])
-            if not isinstance(sources, list):
-                sources = ["personal", "meetings"]
+        if conflict_policy is not None:
             busy += integration.internal_busy(
-                db, p.id, range_start, range_end, scopes=sources,
-                exclude_meeting_id=keep.meeting_id if keep else None)
+                db, p.id, range_start, range_end, **conflict_policy,
+                exclude_meeting_id=keep.meeting_id if keep else None,
+            )
         d = first
         while d <= last:
             if d not in blocked and d not in specials:

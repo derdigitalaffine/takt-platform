@@ -121,20 +121,82 @@ def _utc(value):
     raise ValueError("Ungültige Kalenderzeit")
 
 
-def internal_busy(db, user_id: int, start: datetime, end: datetime, *, scopes=None, exclude_meeting_id=None):
+def conflict_calendars(db, owner, ids=None):
+    """Eligible free calendars; public information calendars are never used."""
+    from . import calendars
+    from .calendar_models import Calendar, CalendarGrant
+    from .db import GroupMember
+
+    if not owner or not owner.active or ids == []:
+        return []
+    query = select(Calendar).where(Calendar.source == "free", Calendar.visibility != "public")
+    if ids is not None:
+        query = query.where(Calendar.id.in_(ids))
+    if owner.is_admin:
+        # Administrative visibility alone is not consent to use another
+        # person's private schedule as a public booking availability signal.
+        groups = select(GroupMember.group_id).where(GroupMember.user_id == owner.id)
+        delegated = select(CalendarGrant.calendar_id).where(
+            CalendarGrant.can_write.is_(True),
+            (CalendarGrant.user_id == owner.id) | CalendarGrant.group_id.in_(groups),
+        )
+        query = query.where(
+            (Calendar.visibility != "private") | (Calendar.owner_id == owner.id)
+            | Calendar.id.in_(delegated)
+        )
+    return [
+        cal for cal in db.scalars(query.order_by(Calendar.title, Calendar.id))
+        if calendars.access(db, owner, cal, write=True)
+    ]
+
+
+def conflict_calendar_ids(page):
+    raw = options(page).get("conflict_calendar_ids", [])
+    if not isinstance(raw, list):
+        return []
+    return list(dict.fromkeys(i for i in raw[:40] if type(i) is int and i > 0))
+
+
+def conflict_policy(db, page):
+    """Resolve the current selections once for a batch of booking providers."""
+    from .db import User
+
+    opts = options(page)
+    if opts.get("calendar_conflicts") is not True:
+        return None
+    scopes = opts.get("conflict_sources", list(SCOPES))
+    if not isinstance(scopes, list):
+        scopes = list(SCOPES)
+    ids = conflict_calendar_ids(page)
+    selected = conflict_calendars(db, db.get(User, page.owner_id), ids) if ids and page.owner_id else []
+    return {"scopes": scopes, "explicit_calendars": selected}
+
+
+def page_busy(db, page, user_id, start, end, *, keep=None):
+    policy = conflict_policy(db, page) if user_id else None
+    if policy is None:
+        return []
+    return internal_busy(
+        db, user_id, start, end, **policy,
+        exclude_meeting_id=keep.meeting_id if keep else None,
+    )
+
+
+def internal_busy(db, user_id: int, start: datetime, end: datetime, *, scopes=None, explicit_calendars=(), exclude_meeting_id=None):
     """Relevant occupied intervals (UTC, naive), without copying personal event data.
 
-    Only free calendars *owned by this user* count, never arbitrary organization
-    calendars shared for information. Transparent/cancelled events do not block.
+    By default only own private calendars count. Explicit selections are limited
+    to readable calendars and events. Transparent/cancelled events do not block.
     Recurrence expansion is bounded to 180-day chunks as required by the calendar core.
     """
+    from . import calendars
     from .calendar_models import Calendar, CalendarEvent
     from .calendar_recurrence import occurrences
-    from .db import Meeting
+    from .db import Meeting, User
 
-    selected = set(SCOPES if scopes is None else scopes).intersection(SCOPES)
+    selected = set(SCOPES if scopes is None else (key for key in SCOPES if key in scopes))
     busy = []
-    if start >= end or not selected:
+    if start >= end or not (selected or explicit_calendars):
         return busy
 
     if "meetings" in selected:
@@ -151,15 +213,22 @@ def internal_busy(db, user_id: int, start: datetime, end: datetime, *, scopes=No
             if finish > start:
                 busy.append((row.starts_at, finish))
 
-    if "personal" not in selected:
-        return busy
-    calendar_ids = list(db.scalars(select(Calendar.id).where(
+    personal_ids = set(db.scalars(select(Calendar.id).where(
         Calendar.owner_id == user_id, Calendar.source == "free",
-        Calendar.visibility == "private"
-    )))
-    if not calendar_ids:
+        Calendar.visibility == "private",
+    ))) if "personal" in selected else set()
+    explicit = {}
+    actor = db.get(User, user_id) if explicit_calendars else None
+    if actor is not None and actor.active:
+        explicit = {cal.id: cal for cal in explicit_calendars if calendars.access(db, actor, cal)}
+    ids = personal_ids | explicit.keys()
+    if not ids:
         return busy
-    events = list(db.scalars(select(CalendarEvent).where(CalendarEvent.calendar_id.in_(calendar_ids))))
+    events = [
+        event for event in db.scalars(select(CalendarEvent).where(CalendarEvent.calendar_id.in_(ids)))
+        if event.calendar_id in personal_ids
+        or calendars.event_access(db, actor, explicit[event.calendar_id], event)
+    ]
     cursor = start.replace(tzinfo=timezone.utc)
     stop = end.replace(tzinfo=timezone.utc)
     while cursor < stop:
@@ -191,13 +260,7 @@ def internal_busy(db, user_id: int, start: datetime, end: datetime, *, scopes=No
 
 
 def conflicts(db, page, user_id: int | None, start: datetime, end: datetime, *, keep=None) -> bool:
-    if not user_id or not configured(page, "calendar_conflicts"):
-        return False
-    sources = options(page).get("conflict_sources", list(SCOPES))
-    if not isinstance(sources, list):
-        sources = list(SCOPES)
-    # Bookings are canonical, so the meeting created for the booking being
-    # rescheduled must not conflict with its own new interval.
-    return any(a < end and start < b for a, b in internal_busy(
-        db, user_id, start, end, scopes=sources,
-        exclude_meeting_id=keep.meeting_id if keep else None))
+    # The meeting created for the booking being moved must not conflict with itself.
+    return any(a < end and start < b for a, b in page_busy(
+        db, page, user_id, start, end, keep=keep,
+    ))
