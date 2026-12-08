@@ -2,4 +2,4 @@
   <div class="sd-civic-brand">{% if org_logo or ui.logo %}<img src="{{ org_logo or ui.logo }}" alt="">{% endif %}<span>{{ org_name or ui.name }}</span></div>
   <div class="sd-civic-time"><strong data-sg-time>{{ now.strftime('%H:%M') }}</strong><span data-sg-date>{{ now.strftime('%d.%m.%Y') }}</span></div>
 </header>
-<div class="sd-civic-title"><span>{{ kind_label }}</span><h1>{{ (room.number ~ ' · ' if room else '') ~ screen.name }}</h1>{% if screen.subtitle %}<p>{{ screen.subtitle }}</p>{% endif %}</div>
+<div class="sd-civic-title"><h1 class="sd-context-name">{{ (room.number ~ ' · ' if room else '') ~ screen.name }}</h1>{% if screen.subtitle %}<p class="sd-context-subtitle">{{ screen.subtitle }}</p>{% endif %}</div>

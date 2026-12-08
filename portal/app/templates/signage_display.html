@@ -13,23 +13,29 @@
   {% if design.stylesheet %}<link rel="stylesheet" href="{{ design.stylesheet }}">{% endif %}
 </head>
 <body class="{{ design.css_class }}" data-sg-design="{{ design_key }}" data-sg-screen-version="{{ screen.version }}" data-sg-auto-refresh="{{ (30 if passive or special else 60) if refresh else 0 }}" style="--sg-bg:{{ theme.background }};--sg-fg:{{ theme.foreground }};--sg-accent:{{ theme.accent }}">
+  {% set show_directory = passive and destinations and (not special or special.mode == 'overlay') %}
   <main class="sd-stage{{ ' sd-passive' if passive else '' }}" aria-label="Digitale Anzeige {{ screen.name }}">
-    {% if design.header_template %}{% include design.header_template %}{% endif %}
+    {% if design.header_template %}
+      {% include design.header_template %}
+    {% else %}
     <header class="sd-header">
       <div class="sd-brand">
         {% if org_logo %}<img src="{{ org_logo }}" alt="Organisationswappen" class="sd-logo">
         {% elif ui.logo %}<img src="{{ ui.logo }}" alt="" class="sd-logo">{% endif %}
         <span class="sd-brand-name">{{ ui.name }}</span>
       </div>
-      {% if not passive %}<span class="sd-header-meta"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> {{ screen.name }}</span>{% endif %}
     </header>
+    {% endif %}
     <section class="sd-content">
+      {% if not design.header_template %}
       <div class="sd-title-row">
-        <div><span class="sd-overline">TAKT · {{ kind_label }}</span>
-        <h1>{{ (room.number ~ ' · ' if room else '') ~ screen.name }}</h1>
-        {% if screen.subtitle %}<p class="sd-subtitle">{{ screen.subtitle }}</p>{% endif %}</div>
+        <div>
+          <h1 class="sd-context-name">{{ (room.number ~ ' · ' if room else '') ~ screen.name }}</h1>
+          {% if screen.subtitle %}<p class="sd-context-subtitle">{{ screen.subtitle }}</p>{% endif %}
+        </div>
         <div class="sd-time-wrap"><strong data-sg-time>{{ now.strftime('%H:%M') }}</strong><span data-sg-date>{{ now.strftime('%d.%m.%Y') }}</span></div>
       </div>
+      {% endif %}
       {% if special %}
       <section class="sd-special" data-sg-special-until="{{ special.valid_until }}" aria-labelledby="sd-special-title">
         <h2 id="sd-special-title">{{ special.title }}</h2>
@@ -47,16 +53,20 @@
         <div class="sd-target-pages" aria-label="Zielverzeichnis">
           {% for heading, points in destination_groups.items() %}
           {% set group_index = loop.index0 %}
+          {% set buildings = points|map(attribute='building')|unique|list %}
+          {% set floors = points|map(attribute='floor')|unique|list %}
+          {% set shared_location = (heading or points|length > 1) and buildings|length == 1 and buildings[0] and floors|length == 1 and floors[0] %}
           {% for page in points|batch(3 if special or manual_direction else 4) %}
             <section class="sd-directory-page" data-sg-target-page data-sg-target-group="{{ group_index }}">
               {% if heading %}
-              <div class="sd-floor-bar"><span class="sd-floor-mark"><i class="fa-solid fa-layer-group" aria-hidden="true"></i></span><h2 class="sd-floor-heading">{{ heading }}</h2><span class="sd-floor-hint">Räume & Ansprechpersonen</span></div>
+              <div class="sd-floor-bar"><span class="sd-floor-mark"><i class="fa-solid fa-layer-group" aria-hidden="true"></i></span><h2 class="sd-floor-heading">{{ heading }}</h2>{% if shared_location %}<span class="sd-floor-context">{{ buildings[0] }}</span>{% endif %}</div>
+              {% elif shared_location %}
+              <p class="sd-scope-line">{{ floors[0] }} · {{ buildings[0] }}</p>
               {% endif %}
-              <ul class="sd-targets">{% for point in page %}{{ target(point) }}{% endfor %}</ul>
+              <ul class="sd-targets">{% for point in page %}{{ target(point, location_shown=shared_location) }}{% endfor %}</ul>
             </section>
           {% endfor %}
           {% endfor %}
-          <span class="sd-page-count" data-sg-page-count aria-live="off"></span>
         </div>
         {% elif not manual_direction %}
         <p class="sd-empty">Für diesen Bereich sind derzeit keine Ziele verfügbar.</p>
@@ -124,7 +134,16 @@
       {% endif %}
       {% endif %}
     </section>
+    {% if passive %}
+      {% if show_directory or not refresh %}
+      <footer class="sd-rotation-footer"{% if refresh %} data-sg-pagination-only hidden{% endif %}>
+        {% if not refresh %}<span>Vorschau · keine automatische Aktualisierung</span>{% endif %}
+        {% if show_directory %}<span class="sd-page-count" data-sg-page-count aria-live="off" hidden></span>{% endif %}
+      </footer>
+      {% endif %}
+    {% else %}
     <footer class="sd-footer"><span>{{ ui.product }} · Digitale Informationen</span><span>{{ 'Anzeige wird automatisch aktualisiert' if refresh else 'Vorschau · keine automatische Aktualisierung' }}</span></footer>
+    {% endif %}
   </main>
   <section class="sd-stale-overlay" data-sg-stale hidden role="alert" aria-live="assertive">
     <div class="sd-stale-message">
