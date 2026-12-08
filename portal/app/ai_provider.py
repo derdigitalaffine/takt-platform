@@ -29,6 +29,26 @@ class AIContextLimit(AIProviderError):
     """Provider explicitly rejected the submitted input context length."""
 
 
+class AIUnsupportedReasoning(AIProviderError):
+    """The endpoint explicitly rejected the optional reasoning parameter."""
+
+
+class AIProviderTimeout(AIProviderError):
+    """The provider did not respond within the allotted time."""
+
+
+class AIProviderUnavailable(AIProviderError):
+    """The server could not reach the configured provider."""
+
+
+class AIProviderHTTPError(AIProviderError):
+    """The upstream status is safe to report; its response body is not."""
+
+    def __init__(self, status_code: int, message: str):
+        super().__init__(message)
+        self.status_code = status_code
+
+
 def _host_check(url: str, allow_private: bool = False) -> None:
     try:
         p = urlsplit(url)
@@ -63,32 +83,50 @@ def endpoint(base_url: str, operation: str) -> str:
 
 
 
-async def _known_context_error(response) -> bool:
-    """Inspect only bounded error *codes*, never echo provider diagnostics.
-
-    Some OpenAI-compatible gateways report prompt/context overflow as HTTP
-    400 instead of 413. Do not retry all 400s or parse arbitrary error prose.
-    """
-    if response.status_code == 413:
-        return True
-    if response.status_code != 400 or "json" not in response.headers.get("content-type", "").lower():
-        return False
+async def _error_object(response):
+    """Read only a bounded JSON error body; never expose or log it."""
+    if "json" not in response.headers.get("content-type", "").lower():
+        return {}
     pieces = bytearray()
     async for part in response.aiter_bytes():
         if len(pieces) + len(part) > 8192:
-            return False
+            return {}
         pieces.extend(part)
     try:
         parsed = json.loads(pieces)
-    except (ValueError, UnicodeDecodeError):
-        return False
-    error = parsed.get("error") if isinstance(parsed, dict) else None
-    if not isinstance(error, dict):
-        return False
-    return any(error.get(name) in {
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _context_error(data):
+    error = data.get("error")
+    return isinstance(error, dict) and any(isinstance(error.get(name), str) and error[name] in {
         "context_length_exceeded", "context_window_exceeded",
         "max_context_length_exceeded", "input_too_long",
     } for name in ("code", "type"))
+
+
+async def _known_context_error(response) -> bool:
+    # Some gateways use 400 instead of 413 for a known context-limit code.
+    return response.status_code == 413 or (response.status_code == 400
+                                            and _context_error(await _error_object(response)))
+
+
+def _unsupported_reasoning(data):
+    error = data.get("error")
+    codes = {"unsupported_parameter", "unsupported_value", "unknown_parameter",
+             "unrecognized_request_argument", "extra_forbidden"}
+    if isinstance(error, dict) and error.get("param") == "reasoning_effort":
+        if any(isinstance(error.get(k), str) and error[k] in codes for k in ("code", "type")):
+            return True
+    # OpenAI-compatible endpoints backed by Pydantic may use a 422 detail list.
+    details = data.get("detail")
+    return isinstance(details, list) and any(
+        isinstance(item, dict) and item.get("type") == "extra_forbidden"
+        and item.get("loc") == ["body", "reasoning_effort"] for item in details
+    )
+
 
 async def _request(provider, operation: str, key_enc: str, *, payload: dict | None = None,
                    timeout_seconds: int | None = None) -> dict:
@@ -114,15 +152,22 @@ async def _request(provider, operation: str, key_enc: str, *, payload: dict | No
                 if response.status_code in (301, 302, 303, 307, 308):
                     raise AIProviderError("Der Provider hat eine nicht zugelassene Weiterleitung gesendet.")
                 if response.status_code == 401:
-                    raise AIProviderError("Der KI-Provider hat den API-Schlüssel abgelehnt (401).")
+                    raise AIProviderHTTPError(401, "Der KI-Provider hat den API-Schlüssel abgelehnt (401).")
                 if response.status_code == 403:
-                    raise AIProviderError("Der KI-Provider hat den Zugriff verweigert (403).")
+                    raise AIProviderHTTPError(403, "Der KI-Provider hat den Zugriff verweigert (403).")
                 if response.status_code == 429:
-                    raise AIProviderError("Das Anfragelimit des KI-Providers ist erreicht (429).")
-                if response.status_code in (400, 413) and await _known_context_error(response):
+                    raise AIProviderHTTPError(429, "Das Anfragelimit des KI-Providers ist erreicht (429).")
+                if response.status_code == 413:
                     raise AIContextLimit("Das KI-Modell hat das Eingabekontextlimit überschritten.")
+                if response.status_code in (400, 422):
+                    details = await _error_object(response)
+                    if _context_error(details):
+                        raise AIContextLimit("Das KI-Modell hat das Eingabekontextlimit überschritten.")
+                    if payload and "reasoning_effort" in payload and _unsupported_reasoning(details):
+                        raise AIUnsupportedReasoning("Der KI-Provider unterstützt die angeforderte Thinking-Option nicht.")
                 if response.status_code >= 400:
-                    raise AIProviderError(f"Der KI-Provider meldet einen Fehler (HTTP {response.status_code}).")
+                    raise AIProviderHTTPError(response.status_code,
+                                              f"Der KI-Provider meldet einen Fehler (HTTP {response.status_code}).")
                 if "json" not in response.headers.get("content-type", "").lower():
                     raise AIProviderError("Der KI-Provider hat kein JSON geliefert (API-Pfad prüfen).")
                 chunks = bytearray()
@@ -139,8 +184,10 @@ async def _request(provider, operation: str, key_enc: str, *, payload: dict | No
                 return result
     except AIProviderError:
         raise
-    except (httpx.TimeoutException, httpx.TransportError) as exc:
-        raise AIProviderError("Der KI-Provider ist nicht erreichbar oder antwortet zu langsam.") from exc
+    except httpx.TimeoutException as exc:
+        raise AIProviderTimeout("Der KI-Provider hat nicht rechtzeitig geantwortet.") from exc
+    except httpx.TransportError as exc:
+        raise AIProviderUnavailable("Der KI-Provider ist nicht erreichbar.") from exc
 
 
 async def list_models(provider, *, image: bool = False) -> list[str]:
@@ -240,6 +287,10 @@ async def complete(provider, messages: list[dict], *, image: bool = False,
         raise AIOutputTruncated("Das KI-Modell hat die Antwort am Tokenlimit abgeschnitten.")
     msg = choices[0].get("message") if isinstance(choices[0], dict) else None
     content = msg.get("content") if isinstance(msg, dict) else None
+    if reasoning_effort is not None and isinstance(msg, dict) and (content is None or content == "") and any(
+            isinstance(msg.get(key), str) and msg[key] for key in ("reasoning", "reasoning_content", "thinking")
+    ):
+        raise AIOutputTruncated("Der Provider hat nur Denktext und keine fertige Antwort geliefert.")
     if not isinstance(content, str):
         raise AIProviderError("Der KI-Provider hat kein lesbares Nachrichtenfeld geliefert.")
     if len(content) > 40_000:

@@ -1,6 +1,7 @@
 """Private, resumable in-app interviews that feed the existing draft workflow."""
 import asyncio
 import json
+from time import monotonic
 
 from fastapi import Depends, Form, HTTPException, Request
 from sqlalchemy import delete, select, update
@@ -28,7 +29,8 @@ def _url(row):
 
 
 def _page(request, db, user, row, space, *, answer="", error="", code=200,
-          decision_after=-1, decision_values=None, decision_error="", view="interview"):
+          decision_after=-1, decision_values=None, decision_error="", view="interview", ai_error=False,
+          submitted_role_context=None):
     state = json.loads(row.state_json)
     status = interview_provider_status(db, user, space) if not row.finished else None
     provider = status.provider if status else None
@@ -51,6 +53,9 @@ def _page(request, db, user, row, space, *, answer="", error="", code=200,
                       ai_status_message=status.message if status else "",
                       ai_admin_href=status.admin_href if status else None,
                       role_context=role_context(db, user, space) if provider and not row.finished else {},
+                      use_role_context=state.get("include_role_context", False) if submitted_role_context is None
+                      else submitted_role_context,
+                      ai_error=ai_error, manual_answer_limit=interview.MAX_FACT,
                       step_action=step_action, answer=answer, error=error,
                       decision_steps=decision_steps, selected_after=selected_after,
                       decision_values=decision_values or model_decisions.get(selected_after, {}),
@@ -117,6 +122,67 @@ def show_interview(request: Request, interview_id: int, decision_after: int = -1
                  view="review" if decision_after >= 0 else view)
 
 
+def _provider_identity(provider):
+    return provider.id, provider.model_id, provider.base_url, provider.text_key_enc, provider.allow_private
+
+
+def _failure_message(exc):
+    if isinstance(exc, (TimeoutError, ai_provider.AIProviderTimeout)):
+        return ("Das Modell hat nicht rechtzeitig geantwortet. Versuche es erneut, nachdem das Modell "
+                "gestartet ist, oder sende einen kürzeren Abschnitt.")
+    if isinstance(exc, ai_provider.AIOutputTruncated):
+        return "Das Modell hat seine Ausgabe abgebrochen, bevor die fertige Antwort vorlag. Versuche einen kürzeren Abschnitt."
+    if isinstance(exc, ai_provider.AIContextLimit):
+        return "Das Modell meldet ein Kontextlimit. Versuche einen kürzeren Abschnitt oder prüfe das Kontextfenster des Modells."
+    if isinstance(exc, ai_provider.AIProviderUnavailable):
+        return "TAKT konnte den Modellanbieter nicht erreichen. Prüfe, ob er läuft und vom Portal aus erreichbar ist."
+    if isinstance(exc, ai_provider.AIProviderHTTPError):
+        code = exc.status_code
+        if code in {401, 403}:
+            return f"Der Modellanbieter verweigert den Zugriff (HTTP {code}). Prüfe den API-Zugang und die Modellfreigabe."
+        if code == 404:
+            return "Der Modellanbieter findet das Modell oder den API-Pfad nicht (HTTP 404). Prüfe beides in der KI-Konfiguration."
+        if code == 429:
+            return "Der Modellanbieter hat sein Anfragelimit erreicht (HTTP 429). Warte kurz und versuche es erneut."
+        if code in {400, 422}:
+            return f"Der Modellanbieter lehnt das Anfrageformat ab (HTTP {code}). Prüfe Modell und OpenAI-kompatiblen API-Endpunkt."
+        return f"Der Modellanbieter meldet HTTP {code}. Prüfe seinen Status und versuche es erneut."
+    return "TAKT hat keine nutzbare Antwort vom Modellanbieter erhalten. Prüfe den Provider mit dem Test in der KI-Konfiguration."
+
+
+async def _complete_turn(provider, messages, refresh_provider):
+    options = interview.request_options(provider.model_id)
+    gemma = interview.gemma4(provider.model_id)
+    # A cold local Gemma may need more time than a normal chat request.
+    # Respect the configured timeout and cap the entire turn including retry.
+    budget = min(120 if gemma else options["timeout_seconds"],
+                 max(5, provider.timeout_seconds or options["timeout_seconds"]))
+    deadline = monotonic() + budget
+
+    async def once(target, call_options):
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise TimeoutError
+        return await asyncio.wait_for(ai_provider.complete(
+            target, messages, **{**call_options, "timeout_seconds": max(5, int(remaining))},
+        ), timeout=remaining)
+
+    try:
+        return await once(provider, options), False
+    except ai_provider.AIUnsupportedReasoning:
+        if "reasoning_effort" not in options:
+            raise
+        # Same approved model and endpoint, same data; do not silently select
+        # another provider and do not retry an ambiguous 400/422.
+        options.pop("reasoning_effort")
+        return await once(refresh_provider(), options), True
+    except ai_provider.AIOutputTruncated:
+        if not gemma or options["max_tokens"] >= 4096 or deadline - monotonic() < 12:
+            raise
+        options["max_tokens"] = 4096
+        return await once(refresh_provider(), options), False
+
+
 @app.post("/wissen/interviews/{interview_id:int}/antwort", dependencies=[Depends(check_csrf)])
 async def answer_interview(request: Request, interview_id: int, version: int = Form(...),
                            command: str = Form(...), answer: str = Form(""),
@@ -160,7 +226,7 @@ async def answer_interview(request: Request, interview_id: int, version: int = F
             rate_limit(request, "wissen-interview-ai", limit=10, window=60, key=str(user.id))
             allowed, filled = interview.model_context(state, question)
             candidates = interview.question_candidates(state, question)
-            options = interview.request_options(provider.model_id)
+            identity = _provider_identity(provider)
             # Only this interview, bounded stage context, and no tools.
             model_data = {"titel": row.title, "frage": question["id"], "bisher": filled,
                           "antwort": answer if command == "ai" else "", "fragefelder": candidates}
@@ -168,29 +234,46 @@ async def answer_interview(request: Request, interview_id: int, version: int = F
                 model_data["rollenhinweise"] = role_context(db, user, space)
             state["include_role_context"] = include_role_context
             model_input = json.dumps(model_data, ensure_ascii=False)
+            def current():
+                row, space = _owned(db, user, interview_id)
+                if row.finished or row.version != version:
+                    raise HTTPException(409, "Das Interview wurde inzwischen geändert.")
+                approved = interview_provider_status(db, user, space).provider
+                if approved is None:
+                    raise HTTPException(403, "Die KI-Berechtigung für diesen Wissensraum wurde geändert.")
+                if _provider_identity(approved) != identity:
+                    raise HTTPException(409, "Die Modellzuweisung wurde inzwischen geändert. Bitte versuche es erneut.")
+                return row, space, approved
+
+            def refresh_provider():
+                _, _, approved = current()
+                db.rollback()
+                return approved
+
             db.rollback()
             try:
-                raw = await asyncio.wait_for(ai_provider.complete(provider, [
+                raw, compatible = await _complete_turn(provider, [
                     {"role": "system", "content": interview.prompt(allowed)},
                     {"role": "user", "content": model_input},
-                ], **options), timeout=options["timeout_seconds"] + 2)
-            except (ai_provider.AIProviderError, TimeoutError):
-                row, space = _owned(db, user, interview_id)
-                return _page(request, db, user, row, space, answer=answer, code=503,
-                             error="Die KI konnte die Antwort nicht auswerten. Du kannst sie manuell übernehmen.")
-            # Permissions and optimistic locking are rechecked after the wait.
-            row, space = _owned(db, user, interview_id)
-            if row.finished or row.version != version:
-                raise HTTPException(409, "Das Interview wurde inzwischen geändert.")
-            if interview_provider_status(db, user, space).provider is None:
-                raise HTTPException(403, "Die KI-Berechtigung für diesen Wissensraum wurde geändert.")
+                ], refresh_provider)
+            except (ai_provider.AIProviderError, TimeoutError) as exc:
+                row, space, _ = current()
+                return _page(request, db, user, row, space, answer=answer, code=503, ai_error=command,
+                             submitted_role_context=include_role_context, error=_failure_message(exc))
+            row, space, _ = current()
             result = interview.parse(raw)
+            if not result:
+                return _page(request, db, user, row, space, answer=answer, code=502, ai_error=command,
+                             submitted_role_context=include_role_context,
+                             error="Das Modell hat keine nutzbare strukturierte Endantwort geliefert. Versuche es erneut oder fahre ohne KI fort.")
             applied = interview.apply_turn(state, result, answer, allowed, filled) if command == "ai" else 0
             if command == "ai" and interview.add_decision_hint(state, result, answer, question):
                 applied += 1
             next_selected = interview.set_agent_question(state, result, candidates)
             if applied or next_selected:
                 state["answer_mode"] = "ai"
+                if compatible:
+                    flash(request, "Das Modell wurde ohne zusätzliche Thinking-Vorgabe angefragt, weil der Anbieter sie nicht unterstützt.")
             if not applied and next_selected and command == "ai":
                 flash(request, "Aus der Antwort wurde noch keine eindeutige Angabe übernommen. Der Agent fragt nach.")
         else:

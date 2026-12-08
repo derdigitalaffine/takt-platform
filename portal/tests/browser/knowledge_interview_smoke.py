@@ -129,6 +129,7 @@ with tempfile.TemporaryDirectory(prefix="takt-interview-") as root, open(Path(ro
             expect(ai_page.get_by_label("Deine Antwort", exact=True)).to_have_count(0)
             ai_page.get_by_role("button", name=re.compile("KI-Interview starten|Interviewfrage von der KI stellen lassen")).click()
             expect(ai_page.get_by_role("heading", name="Über welchen Kanal erreicht euch der Antrag?")).to_be_visible()
+            expect(ai_page.get_by_text("Das Modell wurde ohne zusätzliche Thinking-Vorgabe angefragt", exact=False)).to_be_visible()
             ai_page.get_by_label("Deine Antwort", exact=True).fill("Der Antrag geht über das Onlineformular ein.")
             ai_page.get_by_role("button", name="Antwort mit KI auswerten", exact=True).click()
             expect(ai_page.get_by_role("heading", name="Wer trägt die Verantwortung für diesen Antragseingang?")).to_be_visible()
@@ -138,6 +139,14 @@ with tempfile.TemporaryDirectory(prefix="takt-interview-") as root, open(Path(ro
             expect(ai_page.get_by_text("per Post", exact=True)).to_be_visible()
             ai_page.get_by_role("button", name="Erste durch neue Aussage ersetzen", exact=True).click()
             expect(ai_page.get_by_role("heading", name="Woran erkennt ihr, dass der Eingang bearbeitet ist?")).to_be_visible()
+            entered = "Dieser Text bleibt nach einer Störung erhalten."
+            ai_page.get_by_label("Deine Antwort", exact=True).fill(entered)
+            ai_page.get_by_role("button", name="Antwort mit KI auswerten", exact=True).click()
+            expect(ai_page.get_by_role("alert").filter(has_text="Das Modell hat nicht rechtzeitig geantwortet")).to_be_visible()
+            expect(ai_page.get_by_label("Deine Antwort", exact=True)).to_have_value(entered)
+            expect(ai_page.get_by_role("button", name="KI-Auswertung erneut versuchen", exact=True)).to_be_visible()
+            ai_page.get_by_role("button", name="Diese Antwort ohne KI speichern", exact=True).click()
+            expect(ai_page.get_by_role("button", name="Antwort speichern und weiter", exact=True)).to_be_visible()
             browser.close()
     finally:
         server.terminate()
