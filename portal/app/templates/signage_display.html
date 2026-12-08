@@ -14,22 +14,27 @@
 </head>
 <body class="{{ design.css_class }}" data-sg-design="{{ design_key }}" data-sg-screen-version="{{ screen.version }}" data-sg-auto-refresh="{{ (30 if passive or special else 60) if refresh else 0 }}" style="--sg-bg:{{ theme.background }};--sg-fg:{{ theme.foreground }};--sg-accent:{{ theme.accent }}">
   <main class="sd-stage{{ ' sd-passive' if passive else '' }}" aria-label="Digitale Anzeige {{ screen.name }}">
-    {% if design.header_template %}{% include design.header_template %}{% endif %}
+    {% if design.header_template %}
+      {% include design.header_template %}
+    {% else %}
     <header class="sd-header">
       <div class="sd-brand">
         {% if org_logo %}<img src="{{ org_logo }}" alt="Organisationswappen" class="sd-logo">
         {% elif ui.logo %}<img src="{{ ui.logo }}" alt="" class="sd-logo">{% endif %}
         <span class="sd-brand-name">{{ ui.name }}</span>
       </div>
-      {% if not passive %}<span class="sd-header-meta"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> {{ screen.name }}</span>{% endif %}
     </header>
+    {% endif %}
     <section class="sd-content">
+      {% if not design.header_template %}
       <div class="sd-title-row">
-        <div><span class="sd-overline">TAKT · {{ kind_label }}</span>
-        <h1>{{ (room.number ~ ' · ' if room else '') ~ screen.name }}</h1>
-        {% if screen.subtitle %}<p class="sd-subtitle">{{ screen.subtitle }}</p>{% endif %}</div>
+        <div>
+          <h1 class="sd-context-name">{{ (room.number ~ ' · ' if room else '') ~ screen.name }}</h1>
+          {% if screen.subtitle %}<p class="sd-context-subtitle">{{ screen.subtitle }}</p>{% endif %}
+        </div>
         <div class="sd-time-wrap"><strong data-sg-time>{{ now.strftime('%H:%M') }}</strong><span data-sg-date>{{ now.strftime('%d.%m.%Y') }}</span></div>
       </div>
+      {% endif %}
       {% if special %}
       <section class="sd-special" data-sg-special-until="{{ special.valid_until }}" aria-labelledby="sd-special-title">
         <h2 id="sd-special-title">{{ special.title }}</h2>

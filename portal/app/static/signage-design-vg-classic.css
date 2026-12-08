@@ -1,15 +1,14 @@
 /* VG wayfinding: presentation only, all existing display projections and controls retained. */
 body.sd-design-vg-classic {--sg-bg:#fff!important;--sg-fg:#123c5c!important;--sg-accent:#245b7f!important;color-scheme:light;font-family:Arial,Helvetica,sans-serif;background:#fff;color:#123c5c;}
-.sd-design-vg-classic .sd-stage {background:#fff url('/static/signage-vg-waves.svg') center top/100% clamp(90px,18vh,210px) no-repeat;padding:clamp(16px,2.4vw,48px) clamp(20px,7.8vw,130px);gap:clamp(10px,1.8vh,22px);}
-.sd-design-vg-classic .sd-header,.sd-design-vg-classic .sd-title-row {display:none;}
-.sd-classic-heading{display:flex;align-items:center;justify-content:space-between;gap:clamp(12px,3vw,48px);min-height:clamp(76px,15vh,160px);padding-bottom:clamp(8px,1vh,18px);}
+.sd-design-vg-classic .sd-stage {background:#fff url('/static/signage-vg-waves.svg') center top/100% clamp(44px,9vh,104px) no-repeat;padding:clamp(16px,2.4vw,48px) clamp(20px,7.8vw,130px);gap:clamp(10px,1.8vh,22px);}
+.sd-classic-heading{display:flex;align-items:center;justify-content:space-between;gap:clamp(12px,3vw,48px);min-height:clamp(32px,5vh,68px);padding-bottom:clamp(3px,.5vh,8px);}
 .sd-classic-title{min-width:0;flex:1}
-.sd-classic-title h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(2rem,min(5.2vw,8vh),6.5rem);line-height:1.04;margin:0;font-weight:700;letter-spacing:-.025em;overflow-wrap:anywhere;color:#103d5f;}
-.sd-classic-title p{font-family:Georgia,"Times New Roman",serif;font-size:clamp(1rem,min(3vw,4.7vh),3rem);font-weight:700;line-height:1.15;margin:.25em 0 0;overflow-wrap:anywhere;}
+.sd-classic-title .sd-context-name{font-family:Georgia,"Times New Roman",serif;color:#103d5f;}
+
 .sd-classic-brand{flex:0 1 32%;display:flex;align-items:center;justify-content:flex-end;gap:clamp(8px,1.5vw,24px);min-width:0}
-.sd-classic-brand img{max-width:100%;max-height:clamp(48px,12vh,115px);object-fit:contain}
+.sd-classic-brand img{max-width:100%;max-height:clamp(24px,5vh,60px);object-fit:contain}
 .sd-classic-brand img+span{display:none}
-.sd-classic-brand span{font-size:clamp(.8rem,1.6vw,1.65rem);letter-spacing:.13em;text-transform:uppercase;overflow-wrap:anywhere;text-align:right;font-weight:600;}
+.sd-classic-brand span{font-size:clamp(.72rem,1.04vw,1.2rem);letter-spacing:.08em;text-transform:uppercase;overflow-wrap:anywhere;text-align:right;font-weight:600;}
 .sd-design-vg-classic .sd-widgets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(8px,1.4vh,20px)}
 .sd-design-vg-classic .sd-tile{background:#e5edf0;border:1px solid #718b9c;border-radius:0;padding:clamp(12px,1.6vw,28px)}
 .sd-design-vg-classic .sd-tile h2{color:#315a79;margin-bottom:.5em;letter-spacing:0;font-size:clamp(1.05rem,min(2.4vw,3.8vh),2.6rem)}

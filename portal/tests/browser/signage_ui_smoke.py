@@ -19,6 +19,15 @@ BASE = "http://127.0.0.1:8786"
 
 def exercise_passive_rotation(browser):
     for i, design in enumerate(("modern", "vg_classic", "civic")):
+        info = browser.new_page(viewport={"width": 1280, "height": 720})
+        info.goto(f"{BASE}/signage/view/{120 + i}")
+        expect(info.locator("body")).to_have_attribute("data-sg-design", design)
+        expect(info.get_by_role("heading", level=1)).to_have_count(1)
+        expect(info.get_by_role("heading", level=1)).to_contain_text("Bürgerservice")
+        assert info.locator(".sd-stage").evaluate("""el =>
+            parseFloat(getComputedStyle(el.querySelector('h1')).fontSize) <
+            parseFloat(getComputedStyle(el.querySelector('.sd-message h2')).fontSize)"""), design
+        info.close()
         for overlay in (False, True):
             sid = 101 + i * 2 + overlay
             for width, height in ((1920, 1080), (1280, 720), (540, 960)):
@@ -34,6 +43,15 @@ def exercise_passive_rotation(browser):
                 page.goto(f"{BASE}/signage/view/{sid}")
                 expect(page.locator("body")).to_have_attribute("data-sg-design", design)
                 expect(page.locator(".sd-passive-fit")).to_be_visible()
+                title = page.get_by_role("heading", level=1)
+                expect(title).to_have_count(1)
+                expect(title).to_have_text("Standort Otterberg · 3. Obergeschoss · Geschossübersicht")
+                assert title.evaluate("""el => {
+                    const destination = document.querySelector('.sd-directory-page:not([hidden]) .sd-target-name');
+                    return parseFloat(getComputedStyle(el).fontSize) <
+                        parseFloat(getComputedStyle(destination).fontSize) &&
+                        el.scrollWidth <= el.clientWidth;
+                }"""), (design, width, height)
                 expect(page.locator("input, button, select, details")).to_have_count(0)
                 count = page.locator("[data-sg-target-page]").count()
                 assert count > 1, (design, width, height, count)
