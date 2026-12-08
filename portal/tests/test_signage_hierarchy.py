@@ -31,7 +31,7 @@ def test_signage_navigation_has_focused_pages_without_old_overload(place):
     c = _admin()
     overview = c.get("/signage")
     assert overview.status_code == 200
-    assert "Besucherinformationen. Einfach organisiert." in overview.text
+    assert "Übersicht · Anzeigen" in overview.text
     assert 'action="/signage/structure"' not in overview.text
     assert 'action="/signage/route/node"' not in overview.text
     assert 'action="/signage/new"' in overview.text
@@ -46,7 +46,6 @@ def test_signage_navigation_has_focused_pages_without_old_overload(place):
         assert res.status_code == 200, (path, res.text[:500])
         assert text in unescape(res.text)
         assert 'aria-label="Digital-Signage-Bereiche"' in res.text
-    assert "Wegenetz & Büros" not in overview.text or "Wegenetz" in overview.text
     assert client().get("/signage/buildings").status_code in (303, 401, 403)
 
 

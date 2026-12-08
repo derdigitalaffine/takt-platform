@@ -1,5 +1,5 @@
 """Navigation discovery, preferences, responsive layout and no-JS fallback."""
-import os, subprocess, sys, tempfile, time
+import os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 import httpx
 from playwright.sync_api import sync_playwright, expect
@@ -17,7 +17,8 @@ with tempfile.TemporaryDirectory(prefix='takt-navigation-') as root:
                 time.sleep(.25)
             else:raise AssertionError((OUTPUT/'server.log').read_text())
             with sync_playwright() as pw:
-                browser=pw.chromium.launch()
+                executable = os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH")
+                browser = pw.chromium.launch(**({"executable_path": executable} if executable else {}))
                 ctx=browser.new_context(viewport={'width':1440,'height':1000})
                 p=ctx.new_page();errors=[];p.on('pageerror',lambda error:errors.append(str(error)))
                 p.goto(BASE+'/login');p.get_by_label('E-Mail',exact=True).fill('planner@example.org');p.get_by_label('Passwort',exact=True).fill('browser-test-password');p.get_by_role('button',name='Anmelden',exact=True).click()
@@ -43,9 +44,15 @@ with tempfile.TemporaryDirectory(prefix='takt-navigation-') as root:
                 p.get_by_role('button',name='Suchen',exact=True).click()
                 expect(p.locator('#module-sort')).to_have_value('az')
                 p.goto(BASE+'/profile/menu');p.locator('#pm-g-schedule').uncheck();p.get_by_role('button',name='Speichern',exact=True).click()
-                p.goto(BASE+'/');p.locator('#nav-search').fill('Besprechung')
-                expect(p.locator('#app-nav a[href="/meetings/plan"]')).to_be_visible()
-                p.locator('#app-nav a[href="/meetings/plan"]').click()
+                p.goto(BASE+'/')
+                nav_search = p.locator('#nav-search')
+                result = p.locator('#nav-results')
+                nav_search.fill('Planen Besprechung')
+                expect(result.get_by_role('link', name='Besprechung planen Meetings')).to_have_count(1)
+                expect(result.locator('a').first).to_have_attribute('href', '/meetings/plan')
+                nav_search.press('ArrowDown')
+                expect(result.locator('a').first).to_be_focused()
+                result.locator('a').first.press('Enter')
                 expect(p.get_by_label('Ende',exact=True)).to_be_visible()
                 p.goto(BASE+'/')
                 # This fixture has the KI module disabled; the shortcut must be hidden.
@@ -68,6 +75,16 @@ with tempfile.TemporaryDirectory(prefix='takt-navigation-') as root:
                     assert navbar.locator(".navbar-brand").is_visible()
                     assert navbar.get_by_role("button", name="Farbschema").is_visible()
                     assert navbar.locator('[aria-label^="Benutzermenü für"]').is_visible()
+                    if width < 992:
+                        p.keyboard.press("Control+k")
+                        expect(nav_search).to_be_focused()
+                        nav_search.fill("besprechung")
+                        expect(result).to_be_visible()
+                        nav_search.press("Escape")
+                        expect(result).to_be_hidden()
+                        expect(nav_search).to_be_focused()
+                        p.locator('#sidebar').get_by_role('button', name='Schließen').click()
+                        expect(p.locator('#sidebar')).not_to_have_class(re.compile(r"\bshow\b"))
                     if width >= 992:
                         sidebar_top = p.locator(".app-sidebar").evaluate(
                             "el => parseFloat(getComputedStyle(el).top)"
@@ -75,11 +92,15 @@ with tempfile.TemporaryDirectory(prefix='takt-navigation-') as root:
                         assert head_height <= sidebar_top <= head_height + 16, (head_height, sidebar_top)
                     assert p.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
                     assert p.locator('.module-hub-card-open').first.bounding_box()['height'] >= 40
+                    p.keyboard.press('Tab')  # Test keyboard, not pointer, focus styling.
                     p.locator('.module-hub-card-open').first.focus()
                     assert p.locator('.module-hub-card-open').first.evaluate("el=>getComputedStyle(el).outlineStyle") != 'none'
                     p.screenshot(path=str(OUTPUT/f'modules-{width}-{theme}.png'),full_page=True)
                 fallback=browser.new_context(storage_state=ctx.storage_state(),java_script_enabled=False,viewport={'width':390,'height':844})
-                f=fallback.new_page();f.goto(BASE+'/module');f.get_by_label('Modul oder Tätigkeit suchen').fill('DMS');f.get_by_role('button',name='Suchen',exact=True).click()
+                f=fallback.new_page();f.goto(BASE+'/module')
+                fallback_search = f.get_by_label('Modul oder Tätigkeit suchen')
+                fallback_search.fill('DMS')
+                fallback_search.press('Enter')
                 expect(f.get_by_role('heading',name='Dokumentenablage')).not_to_be_visible() # planner has no DMS access
                 expect(f.get_by_text('Keine passenden Module gefunden')).to_be_visible()
                 assert not errors, errors

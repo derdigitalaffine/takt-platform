@@ -9,7 +9,8 @@
   var aside = document.querySelector('.app-aside');
   var main = document.getElementById('inhalt');
   var search = document.getElementById('nav-search');
-  var empty = document.querySelector('.app-nav-empty');
+  var results = document.getElementById('nav-results');
+  var searchIndex = document.getElementById('nav-search-index');
   var YEAR = 365 * 86400;
 
   function setCookie(name, value) {
@@ -44,22 +45,14 @@
       return fetch('/nav/expand', {method:'POST', body:body, credentials:'same-origin'});
     });
   }
-  document.querySelectorAll('[data-nav-expand]').forEach(function (button) {
-    button.addEventListener('click', function () {
-      var open = button.dataset.navExpand === '1';
-      nav.querySelectorAll('.nav-group[data-group]:not(.nav-favs)').forEach(function (group) {
-        group.classList.toggle('is-open', open);
-        group.querySelector('.nav-group-toggle').setAttribute('aria-expanded', String(open));
-      });
-      nav.querySelectorAll('.nav-admin-section details').forEach(function (d) { d.open = open; });
-      saveGroups();
-    });
-  });
   nav.querySelectorAll('.nav-group-toggle').forEach(function (btn) {
+    var group = btn.closest('.nav-group');
+    var panel = document.getElementById(btn.getAttribute('aria-controls'));
+    if (panel) panel.inert = !group.classList.contains('is-open');
     btn.addEventListener('click', function () {
-      var g = btn.closest('.nav-group'), open = !g.classList.contains('is-open');
-      g.classList.toggle('is-open', open);
+      var open = group.classList.toggle('is-open');
       btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (panel) panel.inert = !open;
       saveGroups();
     });
   });
@@ -87,38 +80,80 @@
     });
   }
 
-  // --- Suche -------------------------------------------------------------------------------------------
-  function norm(t) { return (t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss'); }
+  // Search a permission-filtered index rather than rearranging the menu.
+  // Search results share one URL each and never toggle the saved groups.
+  function norm(value, transliterate) {
+    var text = (value || '').normalize('NFC').toLocaleLowerCase('de-DE').replace(/ß/g, 'ss');
+    if (transliterate) text = text.replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue');
+    return text.normalize('NFD').replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  }
+  function variants(text) { return [norm(text, false), norm(text, true)]; }
+  var records = searchIndex ? Array.from(searchIndex.content.querySelectorAll('[data-search-label]'), function (row) {
+    return {
+      row: row, href: row.querySelector('a').getAttribute('href'),
+      label: variants(row.dataset.searchLabel), trail: variants(row.dataset.searchTrail),
+      keywords: variants(row.dataset.searchKeywords)
+    };
+  }) : [];
+  var menuScroll = 0;
   function filter() {
-    var q = norm(search.value.trim()), any = false;
-    nav.classList.toggle('is-searching', !!q);
-    nav.querySelectorAll('.nav-admin-section details').forEach(function (d) { if (q) { if (!d.dataset.searchOpen) d.dataset.searchOpen = d.open ? '1' : '0'; d.open = true; } else if (d.dataset.searchOpen) { d.open = d.dataset.searchOpen === '1'; delete d.dataset.searchOpen; } });
-    nav.querySelectorAll(':scope > .nav-item, .nav-group').forEach(function (node) {
-      if (node.classList.contains('nav-group')) {
-        var head = node.querySelector('.nav-group-toggle, .nav-group-title');
-        var groupHit = q && head && norm(head.textContent).indexOf(q) >= 0, shown = 0;
-        node.querySelectorAll('.nav-item').forEach(function (it) {
-          var ok = !q || groupHit || norm(it.textContent + ' ' + (it.dataset.keywords || '')).indexOf(q) >= 0;
-          it.hidden = !ok; if (ok) shown++;
-        });
-        node.hidden = (q && !shown) || (node.classList.contains('nav-favs') && !node.querySelector('.nav-item'));
-        if (shown && q) any = true;
-      } else {
-        var ok = !q || norm(node.textContent).indexOf(q) >= 0;
-        node.hidden = !ok; if (ok && q) any = true;
+    var query = variants(search.value);
+    var searching = Boolean(query[0]);
+    if (!results) return;
+    var wasSearching = nav.classList.contains('is-searching');
+    if (searching && !wasSearching) menuScroll = scroller.scrollTop;
+    nav.classList.toggle('is-searching', searching);
+    results.hidden = !searching;
+    var list = results.querySelector('ul');
+    var status = results.querySelector('[role=status]');
+    if (!searching) {
+      list.replaceChildren();
+      status.textContent = '';
+      if (wasSearching) scroller.scrollTop = menuScroll;
+      return;
+    }
+    var terms = query[0].split(' ');
+    var alternate = query[1].split(' ');
+    function has(field, term, other) {
+      return field.some(function (value) { return value.includes(term) || value.includes(other); });
+    }
+    var matches = [];
+    records.forEach(function (record, index) {
+      var score = record.label.some(function (label) { return query.includes(label); }) ? 100 : 0;
+      for (var i = 0; i < terms.length; i++) {
+        if (has(record.label, terms[i], alternate[i])) score += 12;
+        else if (has(record.trail, terms[i], alternate[i])) score += 5;
+        else if (has(record.keywords, terms[i], alternate[i])) score += 2;
+        else return;
       }
+      matches.push({ record: record, score: score, index: index });
     });
-    if (empty) empty.hidden = !q || any;
+    matches.sort(function (a, b) { return b.score - a.score || a.index - b.index; });
+    var seen = new Set(), fragment = document.createDocumentFragment();
+    matches.forEach(function (match) {
+      var record = match.record;
+      if (seen.has(record.href)) return;
+      seen.add(record.href);
+      fragment.append(record.row.cloneNode(true));
+    });
+    list.replaceChildren(fragment);
+    scroller.scrollTop = 0;
+    status.textContent = seen.size === 1 ? '1 Treffer' : seen.size
+      ? seen.size + ' Treffer' : 'Keine Treffer. Versuche es mit einem kürzeren Begriff.';
   }
   function visibleLinks() {
-    return Array.prototype.filter.call(nav.querySelectorAll('.nav-link'), function (l) { return l.offsetParent !== null; });
+    var scope = results && !results.hidden ? results : nav;
+    return Array.from(scope.querySelectorAll('.nav-link')).filter(function (link) {
+      return !link.closest('[inert]') && link.getClientRects().length > 0
+        && getComputedStyle(link).visibility !== 'hidden';
+    });
   }
   if (search) {
     search.addEventListener('input', filter);
     search.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') { var first = visibleLinks()[0]; if (first) { e.preventDefault(); first.click(); } }
+      if (e.key === 'Enter' && results && !results.hidden) { e.preventDefault(); var first = visibleLinks()[0]; if (first) first.click(); }
       else if (e.key === 'ArrowDown') { var l = visibleLinks()[0]; if (l) { e.preventDefault(); l.focus(); } }
-      else if (e.key === 'Escape') { search.value = ''; filter(); search.blur(); }
+      else if (e.key === 'Escape' && search.value) { e.preventDefault(); e.stopPropagation(); search.value = ''; filter(); }
     });
   }
   document.addEventListener('keydown', function (e) {
@@ -126,11 +161,15 @@
     if (!search) return;
     if ((e.key === '/' && !typing) || (e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey))) {
       e.preventDefault();
-      if (window.matchMedia('(max-width: 991.98px)').matches && window.bootstrap) {
-        bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('sidebar')).show();
-      }
       if (aside && aside.classList.contains('is-rail')) applyRail(false);
-      search.focus(); search.select();
+      var sidebar = document.getElementById('sidebar');
+      var focusSearch = function () { search.focus(); search.select(); };
+      if (window.matchMedia('(max-width: 991.98px)').matches && window.bootstrap && !sidebar.classList.contains('show')) {
+        sidebar.addEventListener('shown.bs.offcanvas', focusSearch, { once: true });
+        bootstrap.Offcanvas.getOrCreateInstance(sidebar).show();
+      } else {
+        focusSearch();
+      }
     }
   });
 
@@ -149,7 +188,7 @@
     favList.innerHTML = '';
     ids.forEach(function (id) {
       var src = nav.querySelector('.nav-group:not(.nav-favs) [data-nav-id="' + id + '"]');
-      if (!src) return;
+      if (!src || id === 'tasks') return;
       var copy = src.cloneNode(true), link = copy.querySelector('.nav-link');
       copy.hidden = false; link.classList.remove('active'); link.removeAttribute('aria-current');
       favList.appendChild(copy);
@@ -176,8 +215,17 @@
 
   // --- Pfeiltasten im Menü ----------------------------------------------------------------------------
   nav.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && results && !results.hidden && results.contains(e.target)) {
+      e.preventDefault();
+      e.stopPropagation();
+      search.value = ''; filter(); search.focus();
+      return;
+    }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
-    var items = Array.prototype.filter.call(nav.querySelectorAll('.nav-link, .nav-group-toggle'), function (l) { return l.offsetParent !== null; });
+    var items = Array.from(nav.querySelectorAll('.nav-link, .nav-group-toggle')).filter(function (item) {
+      return !item.closest('[inert]') && item.getClientRects().length > 0
+        && getComputedStyle(item).visibility !== 'hidden';
+    });
     var i = items.indexOf(document.activeElement);
     if (i < 0) return;
     e.preventDefault();

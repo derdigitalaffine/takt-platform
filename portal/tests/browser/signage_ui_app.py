@@ -91,4 +91,6 @@ with SessionLocal() as db:
                                       title="Heute: zusätzliche Beratung", message="Termine bitte am Empfang bestätigen lassen.",
                                       priority=50, starts_at=now-timedelta(hours=1),
                                       ends_at=now+timedelta(hours=1), published=True, mode="overlay"))
+    db.add(SignageScreen(id=107, name="Deaktivierte Testanzeige", kind="info",
+                         visibility="public", enabled=False))
     db.commit()

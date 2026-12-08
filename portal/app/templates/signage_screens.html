@@ -4,14 +4,15 @@
 {% block head %}<link rel="stylesheet" href="/static/workspace-heading.css"><link rel="stylesheet" href="/static/signage.css"><link rel="stylesheet" href="/static/signage-workspace.css">{% endblock %}
 {% block content %}
 <main class="sg-workspace">
-  {{ m.workspace_header("Anzeigen verwalten", "Bildschirme erstellen, gestalten, freigeben und sicher löschen. Alle Gebäude- und Wegeinstellungen liegen in eigenen Bereichen.", "fa-display", title_id="sg-workspace-title", section="TAKT · DIGITAL SIGNAGE") }}
+  {{ m.workspace_header("Anzeigen verwalten", "Bildschirme erstellen, gestalten, freigeben und sicher löschen. Standorte und Wegenetze verwaltest du getrennt von deinen Anzeigen.", "fa-display", title_id="sg-workspace-title", section="TAKT · DIGITAL SIGNAGE") }}
   {% set section = 'screens' %}{% include "_signage_nav.html" %}
   <div class="sg-screens-toolbar"><span><strong>{{ screens|length }}</strong> Anzeigen eingerichtet</span>
     <label for="sg-screen-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-    <input id="sg-screen-search" class="form-control" type="search" placeholder="Anzeigen durchsuchen" data-sg-screen-search></label>
+    <input id="sg-screen-search" class="form-control" type="search" placeholder="Suchen …" data-sg-screen-search></label>
     <label class="sg-filter-label">Zugriff<select class="form-select form-select-sm" data-sg-screen-visibility><option value="">Alle</option><option value="private">Intern</option><option value="public">Öffentlich</option><option value="link">Sicherer Link</option></select></label>
     <label class="sg-filter-label">Status<select class="form-select form-select-sm" data-sg-screen-enabled><option value="">Alle</option><option value="1">Aktiv</option><option value="0">Deaktiviert</option></select></label>
     <label class="sg-filter-label">Typ<select class="form-select form-select-sm" data-sg-screen-kind><option value="">Alle</option>{% for key,label in kinds.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></label>
+    <a href="/signage" class="btn btn-outline-secondary">Übersicht</a>
     <a class="btn btn-primary" href="#sg-new"><i class="fa-solid fa-plus me-1"></i>Neue Anzeige</a>
   </div>
   <p class="sg-muted" data-sg-screen-count role="status" aria-live="polite"></p>
@@ -30,8 +31,8 @@
         <span class="sg-pill {{ 'sg-pill-success' if screen.visibility == 'public' else 'sg-pill-neutral' }}">{{ {'private':'Intern','public':'Öffentlich','link':'Sicherer Link'}[screen.visibility] }}</span></div>
     </a>
     <div class="sg-screen-controls">
-      <a href="/signage/{{ screen.id }}/edit" class="btn btn-sm btn-outline-primary">Bearbeiten</a>
-      {% if screen.enabled %}<a href="/signage/{{ screen.id }}/preview" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary">Vorschau</a>{% endif %}
+      <a href="/signage/{{ screen.id }}/preview" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary" aria-label="Vorschau: {{ screen.name }} (neuer Tab)"><i class="fa-regular fa-eye me-1" aria-hidden="true"></i>Vorschau</a>
+      <a href="/signage/{{ screen.id }}/edit" class="btn btn-sm btn-outline-secondary">Bearbeiten</a>
       <a href="/signage/{{ screen.id }}/delete" class="btn btn-sm btn-outline-danger">Löschen</a>
     </div></div>
   {% endfor %}

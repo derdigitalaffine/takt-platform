@@ -28,9 +28,7 @@
   flex-direction: column;
   gap: .1rem;
 }
-.app-sidebar-heading .eyebrow { font-size: .68rem; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; color: var(--bs-primary); }
 .app-sidebar-heading strong { font-size: 1.25rem; font-weight: 750; letter-spacing: -.035em; line-height: 1.25; }
-.app-sidebar-heading small { font-size: .76rem; color: var(--bs-secondary-color); line-height: 1.45; }
 .app-sidebar .app-nav-tools { padding: .65rem .85rem .7rem; gap: .5rem; border-bottom: 0; }
 .app-sidebar .app-nav-search input {
   min-height: 2.6rem;
@@ -47,9 +45,6 @@
   background: var(--bs-body-bg);
   border-radius: .7rem;
 }
-.app-sidebar .nav-expand-tools { padding: 0 .95rem .55rem !important; gap: 1rem !important; }
-.app-sidebar .nav-expand-tools .btn { font-size: .72rem; color: var(--bs-secondary-color); text-decoration: none; }
-.app-sidebar .nav-expand-tools .btn:hover { color: var(--bs-primary); }
 .app-sidebar .app-nav { padding: .3rem .7rem 1.8rem; gap: .15rem; }
 .app-sidebar .app-nav .nav-link {
   min-height: 2.9rem;
@@ -116,7 +111,7 @@
 .app-sidebar .nav-pin:focus-visible { opacity: 1; outline: 2px solid var(--bs-primary); }
 .app-sidebar .nav-admin-section summary { border-radius: .65rem; }
 .app-sidebar .nav-admin-section summary:hover { background: var(--bs-tertiary-bg); }
-.app-sidebar .app-nav-custom { margin-top: .9rem; padding-top: .6rem; border-top: 1px solid var(--bs-border-color-translucent); }
+.app-sidebar .nav-menu-divider { margin: .85rem .65rem .5rem; border-top: 1px solid var(--bs-border-color-translucent); }
 .app-sidebar .app-nav-empty { margin: .5rem .8rem; border: 1px dashed var(--bs-border-color); border-radius: .75rem; }
 .app-sidebar .app-nav-scroll { scrollbar-color: var(--bs-border-color) transparent; }
 .app-sidebar :is(a,button,input,summary):focus-visible { outline: 3px solid var(--bs-primary); outline-offset: 2px; }
@@ -147,9 +142,7 @@
   }
   .app-aside.is-rail .app-nav .nav-link.active::before { left: -.28rem; }
   .app-aside.is-rail .nav-group { margin-top: .4rem; }
-  .app-aside.is-rail .app-nav-custom { margin-top: .5rem; }
   .app-aside.is-rail .app-nav .nav-item[data-nav-id] > .nav-link .badge { top: 0; right: .03rem; }
-  .app-aside.is-rail .nav-expand-tools { display: none !important; }
 }
 @media (max-width: 991.98px) {
   .app-sidebar { --bs-offcanvas-width: min(21rem, 90vw); background: var(--bs-body-bg); }
@@ -172,4 +165,23 @@
 @media (forced-colors: active) {
   .app-sidebar .app-nav .nav-link.active,
   .app-sidebar .app-nav .nav-link.active > i { outline: 2px solid Highlight; }
+}
+
+
+/* Results temporarily replace the tree without changing its open groups. */
+.app-nav.is-searching > :not(.nav-results), .app-nav .nav-results[hidden] { display: none !important; }
+.nav-results-status { padding: .3rem .65rem; margin: 0 0 .3rem; font-size: .75rem; color: var(--bs-secondary-color); }
+.app-sidebar .nav-results .nav-link { min-height: 44px; height: auto; align-items: center; }
+.nav-result-copy { min-width: 0; display: grid; gap: .12rem; }
+.app-sidebar .nav-result-copy .nav-label, .nav-result-copy small { white-space: normal; overflow-wrap: anywhere; }
+.nav-result-copy small { color: var(--bs-secondary-color); font-size: .72rem; line-height: 1.25; }
+.app-sidebar .app-nav > .nav-item[data-nav-id="tasks"] > .nav-link { padding-right: .75rem; }
+
+
+/* Keep complete destination names visible, even with a narrow desktop
+   sidebar. The fixed task counter retains its one-line shortcut. */
+.app-sidebar .app-nav .nav-group-toggle > span { white-space: normal; overflow-wrap: anywhere; }
+.app-sidebar .app-nav .nav-item:not([data-nav-id="tasks"]) > .nav-link > .nav-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

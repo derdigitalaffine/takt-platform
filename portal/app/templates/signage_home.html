@@ -4,7 +4,7 @@
 {% block head %}<link rel="stylesheet" href="/static/workspace-heading.css"><link rel="stylesheet" href="/static/signage.css"><link rel="stylesheet" href="/static/signage-workspace.css">{% endblock %}
 {% block content %}
 <main class="sg-workspace">
-  {{ m.workspace_header("Besucherinformationen. Einfach organisiert.", "Ein zentraler Einstieg – Anzeigen, Gebäudestruktur und Sonderbetrieb haben jeweils ihren eigenen Arbeitsbereich.", "fa-signs-post", title_id="sg-workspace-title", section="TAKT · DIGITAL SIGNAGE") }}
+  {{ m.workspace_header("Übersicht · Anzeigen & Wegweiser", "Kennzahlen und zuletzt angelegte Anzeigen auf einen Blick.", "fa-signs-post", title_id="sg-workspace-title", section="TAKT · DIGITAL SIGNAGE") }}
   {% set section = 'home' %}{% include "_signage_nav.html" %}
   <section class="sg-home-quickstart sg-panel" aria-label="Erste Anzeige erstellen">
     <div class="sg-panel-head"><div><span class="sg-eyebrow">SCHNELLSTART</span><h2>Neue Anzeige in wenigen Sekunden</h2>
@@ -23,26 +23,7 @@
     <div class="sg-metric"><span>Räume</span><strong>{{ rooms|length }}</strong></div>
     <div class="sg-metric"><span>Öffentliche Displays</span><strong>{{ screens|selectattr('visibility','equalto','public')|list|length }}</strong></div>
   </div>
-  <div class="sg-home-grid">
-    <a class="sg-home-tile sg-home-primary" href="/signage/screens"><i class="fa-solid fa-display" aria-hidden="true"></i>
-      <span class="sg-eyebrow">01 · ERSTER SCHRITT</span><h2>Anzeigen erstellen</h2><p>Bildschirm auswählen, professionelle Vorlage verwenden und anschließend im Studio gestalten.</p>
-      <strong>Anzeigen öffnen <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></strong></a>
-    <a class="sg-home-tile" href="/signage/buildings"><i class="fa-solid fa-building" aria-hidden="true"></i>
-      <span class="sg-eyebrow">02 · STAMMDATEN</span><h2>Gebäude & Räume</h2><p>Interaktiver Hierarchiebrowser mit Gebäudeteilen, Geschossen, Räumen, Bearbeitung und Freigaben.</p>
-      <strong>Gebäude öffnen <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></strong></a>
-    <a class="sg-home-tile" href="/signage/campaigns"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i>
-      <span class="sg-eyebrow">03 · SONDERBETRIEB</span><h2>Veranstaltungen</h2><p>Ratssitzungen, Wahlen und Briefwahlstellen einmal planen und auf passende Displays verteilen.</p>
-      <strong>Sonderbetrieb öffnen <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></strong></a>
-    <a class="sg-home-tile" href="/signage/rooms"><i class="fa-solid fa-user-group" aria-hidden="true"></i>
-      <span class="sg-eyebrow">04 · PERSONEN & RÄUME</span><h2>Büros schnell zuordnen</h2><p>Alle Räume durchsuchen, mehrere Mitarbeitende auf einmal zuweisen und Freigaben prüfen.</p>
-      <strong>Alle Räume öffnen <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></strong></a>
-    <a class="sg-home-tile" href="/signage/wayfinding"><i class="fa-solid fa-route" aria-hidden="true"></i>
-      <span class="sg-eyebrow">05 · WEGWEISER</span><h2>Wege & Büros</h2><p>Wegenetz und barrierefreie Routen verwalten. Büros und Freigaben sauber zuordnen.</p>
-      <strong>Wegenetz öffnen <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></strong></a>
-    <a class="sg-home-tile" href="/signage/fleet"><i class="fa-solid fa-desktop" aria-hidden="true"></i>
-      <span class="sg-eyebrow">06 · BETRIEB</span><h2>Geräte überwachen</h2><p>Playerstatus, Ausfälle, Schlüsselrotation und Versionsstände zentral prüfen.</p>
-      <strong>Geräte öffnen <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></strong></a>
-  </div>
+
   <section class="sg-panel sg-home-recent">
     <div class="sg-panel-head"><div><span class="sg-eyebrow">SCHNELLZUGRIFF</span><h2>Zuletzt angelegte Anzeigen</h2></div>
       <a class="btn btn-sm btn-outline-primary" href="/signage/screens">Alle Anzeigen</a></div>

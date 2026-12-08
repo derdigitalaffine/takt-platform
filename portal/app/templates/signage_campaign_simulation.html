@@ -1,11 +1,12 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m %}
 {% block title %}Simulation · Signage Sonderbetrieb{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/workspace-heading.css"><link rel="stylesheet" href="/static/signage.css"><link rel="stylesheet" href="/static/signage-campaigns.css">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/workspace-heading.css"><link rel="stylesheet" href="/static/signage.css"><link rel="stylesheet" href="/static/signage-campaigns.css"><link rel="stylesheet" href="/static/signage-workspace.css">{% endblock %}
 {% block content %}
 <main class="sg-workspace sg-campaigns">
   {% set workspace_lede %}Simulierte Anzeige am {{ at.strftime('%d.%m.%Y') }} um {{ at.strftime('%H:%M') }} UTC. Die wirkliche öffentliche Anzeige wird nicht verändert.{% endset %}
   {{ m.workspace_header(building.name, workspace_lede, "fa-eye", title_id="sg-workspace-title", section="VORSCHAU · ZEITSIMULATION") }}
+  {% set section = "campaigns" %}{% include "_signage_nav.html" %}
   <div class="sg-panel">
     <h2>Was zeigt jeder Wegweiser?</h2>
     {% if preview %}

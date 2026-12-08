@@ -43,7 +43,9 @@ Die genaue Wirkung eines Status steht immer in der jeweiligen Modulanleitung. Ei
 
 ### Navigation und Favoriten
 
-- **Menüsuche** oder **Module entdecken** verwenden, statt alle Menükategorien durchzublättern. Favoriten und Menüeinträge lassen sich persönlich anpassen.
+- **Mein Überblick** und, sofern verfügbar, **Meine Aufgaben** stehen oben im Menü. Darunter erscheinen deine Favoriten.
+- Mit **Strg+K** (auf dem Mac **⌘+K**) öffnest du die **Menüsuche**. Treffer zeigen ihren Bereich an, auch wenn dieser eingeklappt oder im Menü ausgeblendet ist. **Module entdecken** bleibt der vollständige Katalog der für dich freigegebenen Module. Unter deinem Namen findest du **Menü anpassen**.
+- **Räume & Betrieb** bündelt Räume, interne Ressourcen sowie **Anzeigen & Wegweiser**. Die Fachbereiche und ihre Reihenfolge sind auf dem Smartphone dieselben.
 - In Tabellen nach Begriffen suchen und je nach Ansicht filtern, sortieren oder Spalten aufklappen.
 - Bei Kalender- und Datumseingaben die angebotenen Datumsformate beachten; Pflichtfelder werden geprüft.
 - **Speichern** und **Veröffentlichen** sind unterschiedliche Schritte: Eine Vorschau oder ein Entwurf macht Daten noch nicht öffentlich.
