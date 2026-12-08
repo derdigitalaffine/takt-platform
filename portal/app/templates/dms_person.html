@@ -14,7 +14,7 @@
         {% for r in records %}
         <a class="list-group-item list-group-item-action py-2" href="/dms/r/{{ r.id }}">
           <div class="d-flex flex-wrap gap-2 align-items-center"><span class="font-monospace fw-semibold">{{ r.ref_no or '—' }}</span><span>{{ r.title }}</span>
-            {% if r.kind == 'manuell' %}<span class="badge text-bg-light border">abgelegt</span>{% else %}{% set st = statuses.get(r.status, (r.status, 'secondary', 'fa-circle')) %}<span class="badge text-bg-{{ st[1] }}">{{ st[0] }}</span>{% endif %}
+            {% if r.kind == 'manuell' %}<span class="badge text-bg-light border">abgelegt</span>{% else %}{{ m.workflow_status(statuses, r.status) }}{% endif %}
             <span class="small text-secondary ms-auto">{{ r.received_at | local('%d.%m.%Y') }}</span></div>
           <div class="small text-secondary"><i class="fa-solid fa-folder me-1"></i>{{ label(r.area, by_id) }}</div>
         </a>

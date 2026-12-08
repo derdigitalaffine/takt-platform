@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m with context %}
 {% block title %}{{ resp.ref_no }} · {{ form.title }}{% endblock %}
-{% macro status_badge(key) -%}{% set st = statuses.get(key, (key, 'secondary', 'fa-circle')) %}<span class="badge text-bg-{{ st[1] }}"><i class="fa-solid {{ st[2] }} me-1"></i>{{ st[0] }}</span>{%- endmacro %}
 {% macro file_links(files, base) -%}{% for f in files %}<a href="{{ base }}{{ f.file }}"><i class="fa-solid fa-paperclip me-1"></i>{{ f.name }}</a> <span class="small text-secondary">({{ f.size | filesize }})</span><br>{% endfor %}{%- endmacro %}
 {% macro value(q, v, base) -%}
 {% if q.type == 'file' and v %}{{ file_links(v, base) }}{% elif q.type == 'geo' and v %}{{ display(q, v) }} · <a href="/forms/{{ form.id }}/responses/{{ resp.id }}/map/{{ q.id }}">In Karte anzeigen</a>{% else %}{{ display(q, v) or '–' }}{% endif %}
@@ -21,8 +20,8 @@
 {% endcall %}
 
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  {{ status_badge(resp.status) }}
-  {% if overdue %}<span class="badge text-bg-danger"><i class="fa-solid fa-triangle-exclamation me-1"></i>Frist überschritten</span>{% endif %}
+  {{ m.workflow_status(statuses, resp.status) }}
+  {% if overdue %}{{ m.status_chip('Frist überschritten', 'error', 'fa-triangle-exclamation') }}{% endif %}
   <span class="small text-secondary">Eingang {{ resp.created_at | local }} Uhr{% if resp.due_at %} · Frist {{ resp.due_at | local('%d.%m.%Y') }}{% endif %}</span>
   <span class="small text-secondary">· Vorgang: {{ resp.assignee.name if resp.assignee else '' }}{% if resp.group %} Gruppe {{ resp.group.name }}{% endif %}{% if resp.responsible_org %} · {{ resp.responsible_org.name }}{% endif %}{% if not resp.assignee and not resp.group and not resp.responsible_org %}{{ resp.route_email or 'niemand' }}{% endif %}</span>
   {% if resp.process_version %}<span class="small text-secondary">· Prozess „{{ resp.process_version.process.name }}“ v{{ resp.process_version.version }}</span>{% endif %}
@@ -228,7 +227,7 @@
         <li class="list-group-item">
           <div class="d-flex flex-wrap gap-2 align-items-center small">
             <strong>{{ {'created': 'Eingang', 'status': 'Status', 'message': 'Nachricht an Antragsteller:in', 'reply': 'Antragsteller:in', 'note': 'Interne Notiz', 'assign': 'Zuständigkeit', 'due': 'Frist', 'process': 'Prozess', 'task': 'Arbeitsschritt', 'request': 'Nachforderung', 'document': 'Dokument'}.get(e.kind, e.kind) }}</strong>
-            {% if e.status %}{{ status_badge(e.status) }}{% endif %}
+            {% if e.status %}{{ m.workflow_status(statuses, e.status) }}{% endif %}
             {% if not e.public %}<span class="badge text-bg-light border"><i class="fa-solid fa-lock me-1"></i>intern</span>{% endif %}
             <span class="text-secondary ms-auto">{{ e.at | local }} · {{ e.actor_name or '–' }}</span>
           </div>

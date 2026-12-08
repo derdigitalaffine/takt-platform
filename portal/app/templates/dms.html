@@ -2,7 +2,7 @@
 {% import "_macros.html" as m with context %}
 {% block title %}Ablage{% endblock %}
 {% macro status_badge(r) -%}
-{% if r.kind=='kita_be' %}{{ m.status_chip('Kita-Fachnachweis','info','fa-school') }}{% elif r.kind=='manuell' %}{{ m.status_chip('Abgelegt','neutral','fa-box-archive') }}{% elif r.kind=='buchung' %}{{ m.status_chip('Buchung · ' ~ r.status,'info','fa-building') }}{% else %}{% set st=statuses.get(r.status,(r.status,'secondary','fa-circle')) %}{{ m.status_chip(st[0], {'success':'success','danger':'error','warning':'warning','info':'info','primary':'info'}.get(st[1],'neutral'), st[2]) }}{% endif %}
+{% if r.kind=='kita_be' %}{{ m.status_chip('Kita-Fachnachweis','info','fa-school') }}{% elif r.kind=='manuell' %}{{ m.status_chip('Abgelegt','neutral','fa-box-archive') }}{% elif r.kind=='buchung' %}{{ m.status_chip('Buchung · ' ~ r.status,'info','fa-building') }}{% else %}{{ m.workflow_status(statuses, r.status) }}{% endif %}
 {%- endmacro %}
 {% block head %}<link rel="stylesheet" href="/static/dms-browser.css">{% endblock %}
 {% block content %}

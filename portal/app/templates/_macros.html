@@ -281,6 +281,13 @@
 {% macro status_chip(label, tone='neutral', icon='') -%}
 {% set icons={'neutral':'fa-pencil','info':'fa-circle-info','success':'fa-circle-check','warning':'fa-triangle-exclamation','error':'fa-circle-xmark'} %}<span class="ds-status ds-status-{{ tone if tone in icons else 'neutral' }}"><i class="fa-solid {{ icon or icons.get(tone, 'fa-circle-info') }}" aria-hidden="true"></i> {{ label }}</span>
 {%- endmacro %}
+{% macro workflow_status(statuses, key) -%}
+{# Domain labels and icons come from the workflow catalogue. Only its older
+   Bootstrap presentation tokens are mapped to the common semantic tones. #}
+{% set status = statuses.get(key, (key or '–', 'secondary', 'fa-circle')) %}
+{% set tones = {'primary':'info','info':'info','success':'success','warning':'warning','danger':'error'} %}
+{{ status_chip(status[0], tones.get(status[1], 'neutral'), status[2]) }}
+{%- endmacro %}
 {% macro empty_state(title, description='', action_url='', action_label='', icon='fa-folder-open') -%}<div class="ds-empty"><i class="fa-solid {{ icon }}" aria-hidden="true"></i><h2 class="h5">{{ title }}</h2>{% if description %}<p>{{ description }}</p>{% endif %}{% if action_url %}<a class="btn btn-outline-primary" href="{{ action_url }}">{{ action_label }}</a>{% endif %}</div>{%- endmacro %}
 {% macro detail_meta(items) -%}<dl class="ds-detail-meta">{% for label,value in items %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>{%- endmacro %}
 
