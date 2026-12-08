@@ -128,7 +128,7 @@ def vote_detail(request: Request, vote_id: int, user: User = Depends(current_use
         from . import dms
         lv = dms.levels(db, user)
         dms_areas = [(a, d) for a, d in dms.tree(db) if lv.get(a.id, 0) >= dms.WRITE]
-    return render(request, "vote.html", user, tab=tab, vote=vote, level=sh.VIEW if vote.archived_at else level, lifecycle_owner=lifecycle.owner(vote,user), removable=lifecycle.removable(db,"vote",vote), results=vt.frozen(vote) or vt.tally(db, vote),
+    return render(request, "vote.html", user, tab=tab, vote=vote, level=sh.VIEW if vote.archived_at else level, lifecycle_owner=lifecycle.owner(vote,user), removable=lifecycle.removable(db,"vote",vote), results=vt.frozen(vote) or vt.tally(db, vote, ballot_rows=ballots),
                   turnout=vt.turnout(vote, len(ballots)), statuses=vt.STATUSES, secrecy=vt.SECRECY, access=vt.ACCESS,
                   results_modes=vt.RESULTS, kinds=vt.KINDS, modes=vt.access_modes(vote), public_link=vt.public_link(vote),
                   personal_link=vt.personal_link, format_code=vt.format_code, named=named, options=vt.options,
@@ -296,11 +296,9 @@ def vote_live(request: Request, vote_id: int, user: User = Depends(current_user)
 
 
 def _results_json(db, vote: Vote) -> dict:
-    ballots = vt.ballots(db, vote)
-    t = vt.turnout(vote, len(ballots))
-    if vote.secrecy == "anonymous":
-        t = {"ballots": t["ballots"]}
-    return {"status": vote.status, "turnout": t, "results": vt.frozen(vote) or vt.tally(db, vote)}
+    results, count = vt.result_snapshot(db, vote)
+    t = {"ballots": count} if vote.secrecy == "anonymous" else vt.turnout(vote, count)
+    return {"status": vote.status, "turnout": t, "results": results}
 
 
 @app.get("/votes/{vote_id:int}/results.json")
@@ -431,14 +429,17 @@ def _session_voter(request: Request, db, vote: Vote) -> VoteVoter | None:
 
 def _ballot_page(request: Request, db, vote: Vote, voter: VoteVoter | None, **extra):
     show = vt.results_visible_to_voter(vote, voter)
-    results = (vt.frozen(vote) or vt.tally(db, vote)) if show else None
-    return render(request, "vote_ballot.html", session_user(request, db), vote=vote, voter=voter, results=results,
-                  options=vt.options, kinds=vt.KINDS, secrecy=vt.SECRECY, modes=vt.access_modes(vote),
-                  is_open=vt.is_open(vote), can_vote=bool(voter and vt.can_vote(vote, voter)),
-                  turnout=vt.turnout(vote, len(vt.ballots(db, vote))) if show and vote.secrecy != "anonymous" else None,
-                  previous=json.loads(vt.existing_ballot(db, vote, voter).answers_json) if voter and vote.allow_change
-                  and vt.existing_ballot(db, vote, voter) else {}, **extra)
-
+    with_turnout = show and vote.secrecy != "anonymous"
+    results, count = vt.result_snapshot(db, vote, with_count=with_turnout) if show else (None, 0)
+    previous = vt.existing_ballot(db, vote, voter) if voter and vote.allow_change else None
+    response = render(request, "vote_ballot.html", session_user(request, db), vote=vote, voter=voter, results=results,
+                      options=vt.options, kinds=vt.KINDS, secrecy=vt.SECRECY, modes=vt.access_modes(vote),
+                      is_open=vt.is_open(vote), can_vote=bool(voter and vt.can_vote(vote, voter)),
+                      turnout=vt.turnout(vote, count) if with_turnout else None,
+                      previous=json.loads(previous.answers_json) if previous else {}, **extra)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
 
 @app.get("/v/{token}")
 def vote_public(request: Request, token: str, db: Session = Depends(get_db)):
