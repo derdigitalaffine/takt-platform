@@ -137,14 +137,30 @@
     return text.normalize('NFD').replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   }
   function variants(text) { return [norm(text, false), norm(text, true)]; }
+  function words(phrases) {
+    return Array.from(new Set(phrases.flatMap(function (phrase) { return phrase.split(' '); }).filter(Boolean)));
+  }
   var records = searchIndex ? Array.from(searchIndex.content.querySelectorAll('[data-search-label]'), function (row) {
+    var label = variants(row.dataset.searchLabel);
     return {
       row: row, href: row.querySelector('a').getAttribute('href'),
-      label: variants(row.dataset.searchLabel), trail: variants(row.dataset.searchTrail),
-      keywords: variants(row.dataset.searchKeywords)
+      label: label, labelWords: words(label), trail: words(variants(row.dataset.searchTrail)),
+      keywords: words(variants(row.dataset.searchKeywords)), scope: words(variants(row.dataset.searchScope))
     };
   }) : [];
   var menuScroll = 0;
+  var status = results && results.querySelector('.nav-results-status');
+  var announcement = document.getElementById('nav-search-status');
+  var resetSearch = results && results.querySelector('.nav-results-reset');
+  function clearSearch() {
+    search.value = '';
+    filter();
+    search.focus();
+  }
+  function report(message) {
+    status.textContent = message;
+    if (announcement) announcement.textContent = message;
+  }
   function filter() {
     var query = variants(search.value);
     var searching = Boolean(query[0]);
@@ -154,30 +170,41 @@
     nav.classList.toggle('is-searching', searching);
     results.hidden = !searching;
     var list = results.querySelector('ul');
-    var status = results.querySelector('[role=status]');
     if (!searching) {
       list.replaceChildren();
-      status.textContent = '';
+      report('');
+      resetSearch.hidden = true;
       if (wasSearching) scroller.scrollTop = menuScroll;
       return;
     }
     var terms = query[0].split(' ');
     var alternate = query[1].split(' ');
-    function has(field, term, other) {
-      return field.some(function (value) { return value.includes(term) || value.includes(other); });
+    function strength(word, term, other) {
+      if (word === term || word === other) return 3;
+      if (word.startsWith(term) || word.startsWith(other)) return 2;
+      if (word.includes(term) || word.includes(other)) return 1;
+      return 0;
+    }
+    function match(field, term, other) {
+      return field.reduce(function (best, word) { return Math.max(best, strength(word, term, other)); }, 0);
     }
     var matches = [];
     records.forEach(function (record, index) {
-      var score = record.label.some(function (label) { return query.includes(label); }) ? 100 : 0;
+      var exact = record.label.some(function (label) { return query.includes(label); });
+      var score = 0, scoped = false, specific = false;
       for (var i = 0; i < terms.length; i++) {
-        if (has(record.label, terms[i], alternate[i])) score += 12;
-        else if (has(record.trail, terms[i], alternate[i])) score += 5;
-        else if (has(record.keywords, terms[i], alternate[i])) score += 2;
+        var term = terms[i], other = alternate[i];
+        var label = match(record.labelWords, term, other);
+        var keywords = match(record.keywords, term, other);
+        if (label) { score += 12 + label * 4; specific = true; }
+        else if (keywords) { score += 5 + keywords; specific = true; }
+        else if (match(record.trail, term, other)) score += 4;
+        else if (match(record.scope, term, other)) { score += 1; scoped = true; }
         else return;
       }
-      matches.push({ record: record, score: score, index: index });
+      if (!scoped || specific) matches.push({ record: record, exact: exact, score: score, index: index });
     });
-    matches.sort(function (a, b) { return b.score - a.score || a.index - b.index; });
+    matches.sort(function (a, b) { return b.exact - a.exact || b.score - a.score || a.index - b.index; });
     var seen = new Set(), fragment = document.createDocumentFragment();
     matches.forEach(function (match) {
       var record = match.record;
@@ -187,8 +214,9 @@
     });
     list.replaceChildren(fragment);
     scroller.scrollTop = 0;
-    status.textContent = seen.size === 1 ? '1 Treffer' : seen.size
-      ? seen.size + ' Treffer' : 'Keine Treffer. Versuche es mit einem kürzeren Begriff.';
+    resetSearch.hidden = seen.size > 0;
+    report(seen.size === 1 ? '1 Treffer' : seen.size
+      ? seen.size + ' Treffer' : 'Keine Treffer. Versuche es mit einem anderen Begriff.');
   }
   function visibleLinks() {
     var scope = results && !results.hidden ? results : nav;
@@ -198,11 +226,13 @@
     });
   }
   if (search) {
+    if (resetSearch) resetSearch.addEventListener('click', clearSearch);
     search.addEventListener('input', filter);
     search.addEventListener('keydown', function (e) {
+      if (e.isComposing) return;
       if (e.key === 'Enter' && results && !results.hidden) { e.preventDefault(); var first = visibleLinks()[0]; if (first) first.click(); }
       else if (e.key === 'ArrowDown') { var l = visibleLinks()[0]; if (l) { e.preventDefault(); l.focus(); } }
-      else if (e.key === 'Escape' && search.value) { e.preventDefault(); e.stopPropagation(); search.value = ''; filter(); }
+      else if (e.key === 'Escape' && search.value) { e.preventDefault(); e.stopPropagation(); clearSearch(); }
     });
   }
   function openSearch() {
@@ -288,7 +318,7 @@
     if (e.key === 'Escape' && results && !results.hidden && results.contains(e.target)) {
       e.preventDefault();
       e.stopPropagation();
-      search.value = ''; filter(); search.focus();
+      clearSearch();
       return;
     }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;

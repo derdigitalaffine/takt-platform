@@ -6,7 +6,7 @@ from playwright.sync_api import sync_playwright, expect
 BASE='http://127.0.0.1:8766'
 OUTPUT=Path('/tmp/takt-navigation-browser');OUTPUT.mkdir(exist_ok=True)
 with tempfile.TemporaryDirectory(prefix='takt-navigation-') as root:
-    env={**os.environ,'DATA_DIR':root+'/data','RECORDINGS_DIR':root+'/recordings','CADDY_CONF_DIR':root+'/caddy','PORTAL_ROOMS_FILE':root+'/rooms.json','PORTAL_CHAT_DIR':root+'/chat'}
+    env={**os.environ,'TAKT_NAVIGATION_BROWSER_TEST':'1','DATA_DIR':root+'/data','RECORDINGS_DIR':root+'/recordings','CADDY_CONF_DIR':root+'/caddy','PORTAL_ROOMS_FILE':root+'/rooms.json','PORTAL_CHAT_DIR':root+'/chat'}
     with open(OUTPUT/'server.log','w') as log:
         server=subprocess.Popen([sys.executable,'-m','uvicorn','seminar_ui_app:app','--app-dir','tests/browser','--host','127.0.0.1','--port','8766','--lifespan','off'],env=env,stdout=log,stderr=subprocess.STDOUT)
         try:
@@ -75,6 +75,17 @@ with tempfile.TemporaryDirectory(prefix='takt-navigation-') as root:
                 p.goto(BASE+'/')
                 nav_search = p.locator('#nav-search')
                 result = p.locator('#nav-results')
+                nav_search.fill('Videokonferenz planen')
+                expect(result.locator('a').first).to_have_attribute('href', '/meetings/plan')
+                nav_search.fill('digital signage')
+                expect(result.get_by_role('link')).to_have_count(0)  # No Signage permission.
+                expect(p.locator('#nav-search-status')).to_have_text(re.compile(r'^Keine Treffer'))
+                reset_search = result.get_by_role('button', name='Suche zurücksetzen')
+                expect(reset_search).to_be_visible()
+                reset_search.press('Enter')
+                expect(nav_search).to_be_focused()
+                expect(nav_search).to_have_value('')
+                expect(result).to_be_hidden()
                 nav_search.fill('Planen Besprechung')
                 expect(result.get_by_role('link', name='Besprechung planen Meetings')).to_have_count(1)
                 expect(result.locator('a').first).to_have_attribute('href', '/meetings/plan')
@@ -138,7 +149,29 @@ with tempfile.TemporaryDirectory(prefix='takt-navigation-') as root:
                 expect(f.get_by_role('heading',name='Dokumentenablage')).not_to_be_visible() # planner has no DMS access
                 expect(f.get_by_text('Keine passenden Module gefunden')).to_be_visible()
                 assert not errors, errors
-                fallback.close();ctx.close();browser.close()
+                admin=browser.new_context(viewport={'width':1440,'height':1000})
+                a=admin.new_page()
+                a.goto(BASE+'/login');a.get_by_label('E-Mail',exact=True).fill('navigation-admin@example.org');a.get_by_label('Passwort',exact=True).fill('browser-test-password');a.get_by_role('button',name='Anmelden',exact=True).click()
+                admin_search = a.locator('#nav-search')
+                admin_results = a.locator('#nav-results')
+                admin_search.fill('Digital Signage')
+                expect(admin_results.locator('a')).to_have_count(1)
+                expect(admin_results.locator('a').first).to_have_attribute('href', '/signage/screens')
+                expect(admin_results.get_by_role('button', name='Suche zurücksetzen')).to_be_hidden()
+                admin_search.fill('digital signage geraete')
+                expect(admin_results.locator('a').first).to_have_attribute('href', '/signage/fleet')
+                a.locator('#sidebar').screenshot(path=str(OUTPUT/'menu-signage-search.png'), animations='disabled')
+                admin_search.press('ArrowDown')
+                expect(admin_results.locator('a').first).to_be_focused()
+                admin_results.locator('a').first.press('Enter')
+                expect(a).to_have_url(BASE+'/signage/fleet')
+                admin_search.fill('Dokumentenablage')
+                expect(admin_results.locator('a').first).to_have_attribute('href', '/dms')
+                admin_search.fill('DMS Aktenplan')
+                expect(admin_results.locator('a').first).to_have_attribute('href', '/dms/areas')
+                admin_search.fill('ger')
+                expect(admin_results.locator('a').first).to_have_attribute('href', '/signage/fleet')
+                admin.close();fallback.close();ctx.close();browser.close()
         finally:
             server.terminate();server.wait(timeout=10)
 print('Navigation browser tests passed.')

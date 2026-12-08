@@ -11,7 +11,12 @@ with SessionLocal() as db:
     set_setting(db,'module_seminars','1');set_setting(db,'smtp_host','localhost');set_setting(db,'mail_from','test@example.org')
     planner=User(name='Mara Planung',email='planner@example.org',password_hash=hash_password('browser-test-password'),permissions='seminars,video')
     member=User(name='Alex Teilnahme',email='member@example.org',password_hash=hash_password('browser-test-password'))
-    db.add_all([planner,member]);db.flush()
+    db.add_all([planner,member])
+    if os.getenv('TAKT_NAVIGATION_BROWSER_TEST') == '1':
+        set_setting(db,'module_signage','1')
+        db.add(User(name='Nora Navigation',email='navigation-admin@example.org',
+                    password_hash=hash_password('browser-test-password'),is_admin=True))
+    db.flush()
     row=Seminar(owner_id=planner.id,title='Wissenshäppchen',description='Gemeinsam lernen – alle 14 Tage an wechselnden Orten.',status='published',channels='internal,guest',booking_mode='individual',certificates=True,certificate_scope='term',operations_json=json.dumps({**ops.DEFAULTS,'standing':True,'self_checkin':True,'guest_materials':True}))
     db.add(row);db.flush()
     today=SeminarSession(seminar_id=row.id,title='Digitale Zusammenarbeit',starts_at=utcnow()-timedelta(minutes=5),ends_at=utcnow()+timedelta(minutes=25),location='Rathaus · Besprechungsraum 1',guests_json=json.dumps([{'name':'Kim Extern','email':'external@example.org'}]))
