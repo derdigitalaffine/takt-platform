@@ -1,48 +1,38 @@
 # Wissensmanagement
 
-**TAKT-Benutzeranleitung · aktualisiert: November 2026**
+**TAKT-Benutzeranleitung · aktualisiert: Dezember 2026**
 
 [← Alle Anleitungen](../../BENUTZERHANDBUCH.md) · [Grundlagen & Anmeldung](../grundlagen.md) · [Admin-Handbuch](../../ADMIN-HANDBUCH.md)
 
-> **Wozu?** Interne Arbeitsanleitungen, Organisationswissen und Prozesse strukturiert finden und pflegen.
+> **Wozu?** Interne Arbeitsanleitungen, Checklisten, häufige Fragen und Prozesse gemeinsam pflegen.
 >
-> **Für wen?** Mitarbeitende mit Lese- oder Bearbeitungsrechten für einen Wissensraum.
+> **Für wen?** Mitarbeitende mit Leserechten; Beiträge erstellen, prüfen oder freigeben nur mit den jeweiligen Rechten im Wissensraum.
 
-**Im Portal öffnen:** `/wissen` (sofern für dich freigeschaltet). Wenn du den Eintrag nicht siehst, nutze **Module entdecken** oder frage nach deinen Rechten.
+**Im Portal öffnen:** **Wissen & Dokumente → Wissensmanagement** (`/wissen`).
 
-## Schnellstart: So gehst du vor
+![Wissensraum mit Beitragsliste, Freigabestatus und Schaltflächen für neue Beiträge und Prozessinterviews](../bilder/wissen-signage/wissen-raum.webp)
 
-1. Öffne **Wissensmanagement** und wähle einen für dich sichtbaren Wissensraum.
-2. Suche nach einem Thema oder öffne einen bestehenden Artikel.
-3. Berechtigte Bearbeitende erstellen neue Artikel oder bearbeiten bestehende; verwende sprechende Überschriften und konkrete Arbeitsschritte.
-4. Prüfe die Veröffentlichung bzw. Freigabe, bevor du einen Artikel als verbindliche Anleitung weitergibst.
+*Beispiel-Wissensraum im TAKT-Testportal: Die Liste zeigt Status und Fassung; die Schaltflächen zum Erstellen sind nur mit Bearbeitungsrecht sichtbar.*
 
-**Wichtig:** Wissensräume und Artikel sind berechtigungsgeschützt. Ein Dokument ist nicht automatisch öffentlich oder für den KI-Agenten verfügbar.
+## Schnellstart: Einen Beitrag finden
 
-## Häufige Fragen
+1. Öffne **Wissensmanagement** und wähle einen Wissensraum. Wenn du nicht weißt, wo der Beitrag liegt, suche auf der Startseite nach einem Thema aus Titel oder Text.
+2. Öffne den Beitrag. Prüfe Status, Fassung und gegebenenfalls das Datum der nächsten Prüfung. Ein Entwurf ist keine freigegebene Arbeitsanweisung.
+3. Teile bei Bedarf den Link zum Beitrag. Der Link vergibt keine zusätzlichen Zugriffsrechte.
 
-**Ich finde das Modul nicht.** Prüfe die Suche im Menü oder **Module entdecken**. Je nach Berechtigung und Modulschalter ist der Bereich möglicherweise nicht sichtbar.
+## Einen Beitrag erstellen und freigeben
 
-**Eine Aktion lässt sich nicht ausführen.** Prüfe den Hinweis auf der Seite und deinen Freigabeumfang; die sichtbare Liste ist kein Ersatz für objektbezogene Bearbeitungsrechte.
+1. Im Wissensraum **Neuer Beitrag** wählen und den Abschnitt **Wissensbeitrag erstellen** öffnen. Vergib einen aussagekräftigen Titel und wähle die Art, etwa **Checkliste** oder **Prozess**.
+2. Schreibe Schritte und Zuständigkeiten auf und klicke **Entwurf erstellen**. Im Beitrag kannst du unter **Entwurf bearbeiten** nachbessern und die Fassung speichern.
+3. Wähle **Zur Prüfung einreichen**. Die berechtigte Fachredaktion prüft den Entwurf und gibt ihn frei. Die Freigabe gilt im Rahmen der bestehenden Rechte des Wissensraums.
+4. Für Korrekturen an einem veröffentlichten Beitrag öffne **Neue Fassung vorbereiten**. Die bisherige Fassung bleibt verfügbar, bis die neue Fassung freigegeben wurde.
 
-**Wo sehe ich die Bearbeitung?** Nutze die jeweilige Detailansicht und die dort angegebenen Statusmeldungen.
+**Tipp:** Für einen noch nicht dokumentierten Ablauf starte im Wissensraum **Prozessinterview starten**. Prüfe die erfassten Schritte mit der Fachseite, bevor du den daraus entstandenen Beitrag zur Freigabe einreichst.
 
-## Hilfe, Rechte und weiterführende Informationen
+## Zugriff und Störungen
 
-- [Allgemeine Bedienung, Sicherheit und Problemlösung](../grundlagen.md)
-- [Übersicht aller Module](../../BENUTZERHANDBUCH.md)
-- Für administrative Einstellungen: [Admin-Handbuch](../../ADMIN-HANDBUCH.md)
+- Ein Wissensraum oder Beitrag kann sichtbar sein, ohne dass du Bearbeitungs- oder Freigaberechte hast. Lass fehlende Rechte von der zuständigen Fachredaktion prüfen.
+- Für berechtigte Verantwortliche bündelt **Rechte verwalten** die Zugriffssteuerung des Wissensraums. Persönliche Freigaben sind kein Ersatz für die Regeln der Organisation.
+- Interne Wissensbeiträge sind nicht automatisch öffentlich oder als KI-Quelle freigegeben. Prüfe gesondert, welche Inhalte der TAKT Agent verwenden darf.
 
-> **Hinweis:** Alle Funktionen hängen von den aktivierten Modulen, deiner Rolle und den einzelnen Freigaben ab. Für externe Gäste gelten nur die ausdrücklich angebotenen Zugangswege.
-
-## Für Blöde erklärt:
-
-Du suchst eine Arbeitsanleitung oder möchtest Wissen für Kollegen festhalten?
-
-1. **Wissensmanagement** öffnen.
-2. Nach dem Thema suchen und passende Inhalte lesen.
-3. Falls du berechtigt bist, einen Eintrag erstellen oder überarbeiten.
-4. Titel, Inhalt und zuständigen Bereich verständlich angeben.
-5. Vor dem Teilen prüfen, wer den Inhalt sehen darf.
-
-**Merksatz:** Wissen hilft nur, wenn es richtig, auffindbar und für die richtigen Personen sichtbar ist.
+[Zum TAKT Agent](takt-agent.md)

@@ -1,6 +1,6 @@
 # Umläufe & Aushänge
 
-**TAKT-Benutzeranleitung · aktualisiert: November 2026**
+**TAKT-Benutzeranleitung · aktualisiert: Dezember 2026**
 
 [← Alle Anleitungen](../../BENUTZERHANDBUCH.md) · [Grundlagen & Anmeldung](../grundlagen.md) · [Admin-Handbuch](../../ADMIN-HANDBUCH.md)
 
@@ -10,11 +10,17 @@
 
 **Im Portal öffnen:** `/umlaeufe` (sofern für dich freigeschaltet). Wenn du den Eintrag nicht siehst, nutze **Module entdecken** oder frage nach deinen Rechten.
 
+## Bildschirmbeispiel
+
+![TAKT-Ansicht Für mich mit einem Umlauf zur Materialausgabe, der eine Kenntnisnahme erfordert](../bilder/vorgaenge/umlaeufe-mitteilungen.webp)
+
+*Beispielansicht mit fiktiven Daten.* Die Karte kennzeichnet eine offene Kenntnisnahme. Ein Klick auf den Titel öffnet den veröffentlichten Umlauf.
+
 ## Schnellstart: So gehst du vor
 
-1. Öffne **Umläufe & Aushänge** für die dir zugänglichen Mitteilungen.
+1. Öffne **Zusammenarbeit → Umläufe & Aushänge → Für mich** für deine Mitteilungen. **Offene Aufgaben** zeigt deine ausstehenden Rückmeldungen.
 2. Lies den Inhalt und erledige eine verlangte Kenntnisnahme oder Rückmeldung.
-3. Als Ersteller wählst du den Empfängerkreis und die erforderlichen Aktionen, kontrollierst die Vorschau und veröffentlichst.
+3. Berechtigte erstellen einen Entwurf über **Neu erstellen**, wählen Empfängerkreis und erforderliche Aktionen und prüfen die Vorschau vor der Veröffentlichung.
 4. Im Bereich **Meine Umläufe & Rückmeldungen** prüfst du offene Rückmeldungen und den eigenen Bearbeitungsstand.
 
 **Wichtig:** Bei Umläufen und Sammelmappen gelten Empfänger- und Vertraulichkeitsgrenzen. Reaktionen dürfen nur im erlaubten Umfang ausgewertet werden.

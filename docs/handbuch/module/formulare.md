@@ -1,6 +1,6 @@
 # Formulare
 
-**TAKT-Benutzeranleitung · aktualisiert: November 2026**
+**TAKT-Benutzeranleitung · aktualisiert: Dezember 2026**
 
 [← Alle Anleitungen](../../BENUTZERHANDBUCH.md) · [Grundlagen & Anmeldung](../grundlagen.md) · [Admin-Handbuch](../../ADMIN-HANDBUCH.md)
 
@@ -10,9 +10,15 @@
 
 **Im Portal öffnen:** `/forms` (sofern für dich freigeschaltet). Wenn du den Eintrag nicht siehst, nutze **Module entdecken** oder frage nach deinen Rechten.
 
+## Bildschirmbeispiel
+
+![TAKT-Formularübersicht mit Anlagefeld, Entwurf einer Bedarfsabfrage und Schaltfläche Bearbeiten](../bilder/vorgaenge/formulare-liste.webp)
+
+*Beispielansicht mit fiktiven Daten.* Der Beispielentwurf ist noch geschlossen. Über **Bearbeiten** öffnest du den Baukasten; die Schaltfläche mit der Zahl der Antworten öffnet die Auswertung.
+
 ## Schnellstart: So gehst du vor
 
-1. Wähle **Formulare** und lege ein neues Formular an; verwende die Feldbausteine und bei Bedarf wiederverwendbare Datenblöcke.
+1. Öffne **Formulare & Vorgänge → Formulare**. Gib bei **Neues Formular** einen Titel ein, wähle, falls angezeigt, die Art **Formular / Umfrage**, und klicke **Anlegen**. Ergänze im Baukasten deine Felder.
 2. Prüfe die Vorschau und Pflichtfeldprüfung; KI-Vorschläge sind stets vor Übernahme zu kontrollieren.
 3. Entscheide bewusst, wer teilnehmen darf: eingeladene Personen oder öffentliche Teilnahme, sofern unterstützt.
 4. Verfolge Einsendungen und berechtigte Auswertungen; lade bei Formularumfragen den **kompakten DIN-A4-Ergebnisbericht** oder CSV herunter.

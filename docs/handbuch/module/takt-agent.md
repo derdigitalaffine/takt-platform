@@ -1,49 +1,37 @@
 # TAKT Agent
 
-**TAKT-Benutzeranleitung · aktualisiert: November 2026**
+**TAKT-Benutzeranleitung · aktualisiert: Dezember 2026**
 
 [← Alle Anleitungen](../../BENUTZERHANDBUCH.md) · [Grundlagen & Anmeldung](../grundlagen.md) · [Admin-Handbuch](../../ADMIN-HANDBUCH.md)
 
-> **Wozu?** Fragen beantworten und geprüfte Portalaktionen vorbereiten.
+> **Wozu?** Fragen stellen und Portalaktionen als überprüfbare Vorschläge vorbereiten.
 >
-> **Für wen?** Alle, denen der Chat bzw. der Agent freigegeben wurde.
+> **Für wen?** Mitarbeitende mit freigegebenem Chat. Aktionen benötigen zusätzlich die Rechte im betroffenen Fachmodul.
 
-**Im Portal öffnen:** `/agent` (sofern für dich freigeschaltet). Wenn du den Eintrag nicht siehst, nutze **Module entdecken** oder frage nach deinen Rechten.
+**Im Portal öffnen:** **TAKT Agent** im Seitenkopf oder über **Module entdecken** (`/agent`).
 
-## Schnellstart: So gehst du vor
+![TAKT Agent mit einem expliziten Portalauftrag und dem Link zur Prüfung im Fachbereich](../bilder/wissen-signage/takt-agent-portalauftrag.webp)
 
-1. Öffne **TAKT Agent** im Header oder unter **Module entdecken**.
-2. Stelle eine Frage als normalen Chat oder aktiviere bewusst eine Portalaktion mit **`/takt`**.
-3. Prüfe für Aktionen den vorgeschlagenen Plan und den verlinkten Fachbereich; bestätige Änderungen ausdrücklich.
-4. Nutze internes Wissen oder Websuche nur, wenn diese Funktion für dich freigeschaltet ist.
+*Beispielauftrag im TAKT-Testmodus: Der Chat schlägt eine Aktion vor und verweist zur Prüfung. Es wurde noch keine Aufgabe gespeichert.*
 
-**Wichtig:** Der Chat ist keine automatische Freigabe. Besonders sensible Aktionen benötigen die jeweiligen Modulrechte. Persönliche Daten nur in dafür vorgesehenen Fachmasken verarbeiten.
+## Schnellstart: Fragen stellen oder Portalaktion vorbereiten?
 
-## Häufige Fragen
+| Ziel | So gehst du vor |
+| --- | --- |
+| Eine Frage beantworten oder einen Text entwerfen | **Neuer Chat** öffnen und die Nachricht normal absenden. Eine Formulierung wie „Erstelle eine Aufgabe“ ist ohne `/takt` kein Portalauftrag. |
+| Einen Vorgang in TAKT vorbereiten | Die Nachricht mit **`/takt`** beginnen. Beispielsweise: `/takt Bereite eine Aufgabe „Unterlagen prüfen“ vor.` |
 
-**Ich finde das Modul nicht.** Prüfe die Suche im Menü oder **Module entdecken**. Je nach Berechtigung und Modulschalter ist der Bereich möglicherweise nicht sichtbar.
+## Vom Vorschlag zum gespeicherten Vorgang
 
-**Eine Aktion lässt sich nicht ausführen.** Prüfe den Hinweis auf der Seite und deinen Freigabeumfang; die sichtbare Liste ist kein Ersatz für objektbezogene Bearbeitungsrechte.
+1. Sende den Portalauftrag ab. Prüfe im Chat, ob der Vorschlag zum richtigen Vorgang gehört.
+2. Klicke den Link zur Prüfung im Fachbereich. TAKT öffnet eine vorausgefüllte Fachmaske; sie ist noch nicht gespeichert.
+3. Kontrolliere oder ändere die Angaben und wähle **Vorschlag prüfen**. Prüfe die endgültige Vorschau und wähle erst dann **Diesen Schritt verbindlich speichern**. Bei mehreren Schritten wiederholst du die Prüfung und Bestätigung für jeden Schritt.
+4. Prüfe das Ergebnis im Fachmodul, nicht nur den Chatverlauf. Wenn der Vorschlag falsch ist, speichere ihn nicht.
 
-**Wo sehe ich die Bearbeitung?** Nutze die jeweilige Detailansicht und die dort angegebenen Statusmeldungen.
+## Quellen, Datenschutz und Fehlersuche
 
-## Hilfe, Rechte und weiterführende Informationen
+- Sofern freigeschaltet, kannst du in den Chat-Optionen die **freigegebene interne TAKT-Wissensdatenbank** einbeziehen und eine verfügbare **Websuche** zuschalten. Prüfe wichtige Aussagen gegen die Originalquelle.
+- Der Agent hebt keine Rechte auf. Wenn eine Maske oder eine Aktion nicht erreichbar ist, prüfe den Modulzugriff. Nutze sensible Daten nur in den dafür vorgesehenen Fachmasken.
+- Wenn kein Modell verfügbar ist, wende dich an die KI-Administration. Bestehende Fachmasken bleiben auch ohne Agent der richtige Weg, um einen Vorgang manuell zu bearbeiten.
 
-- [Allgemeine Bedienung, Sicherheit und Problemlösung](../grundlagen.md)
-- [Übersicht aller Module](../../BENUTZERHANDBUCH.md)
-- [Technische Agenten-Workflows](../../../portal/docs/agent-workflows.md).
-- Für administrative Einstellungen: [Admin-Handbuch](../../ADMIN-HANDBUCH.md)
-
-> **Hinweis:** Alle Funktionen hängen von den aktivierten Modulen, deiner Rolle und den einzelnen Freigaben ab. Für externe Gäste gelten nur die ausdrücklich angebotenen Zugangswege.
-
-## Für Blöde erklärt:
-
-Du möchtest dem TAKT-Agenten eine Frage stellen?
-
-1. **TAKT Agent** öffnen.
-2. In normalen Worten sagen, was du wissen oder erledigen möchtest.
-3. Antwort und angegebene Quellen prüfen.
-4. Wenn der Agent eine Aktion vorschlägt, genau ansehen, **was** passieren soll.
-5. Nur die passende Aktion bewusst bestätigen.
-
-**Merksatz:** Fragen stellen ist etwas anderes als Änderungen im Portal durchführen. Wichtige Angaben selbst kontrollieren.
+[Technische Agenten-Workflows](../../../portal/docs/agent-workflows.md) · [Wissensmanagement](wissensmanagement.md)

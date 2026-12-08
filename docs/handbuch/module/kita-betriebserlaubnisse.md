@@ -1,20 +1,26 @@
 # Kita-Betriebserlaubnisse
 
-**TAKT-Benutzeranleitung · Stand: November 2026**
+**TAKT-Benutzeranleitung · Stand: Dezember 2026**
 
 [Alle Anleitungen](../../BENUTZERHANDBUCH.md) · [Grundlagen und Anmeldung](../grundlagen.md) · [Aufgaben](aufgaben.md) · [Ablage (DMS)](ablage-dms.md) · [Vertretungen](abwesenheiten.md)
 
 Interner Facharbeitsplatz für Betriebserlaubnisse, Testate, Auflagen, Schulungen, Ansprechpartner und die jährliche Anpassung zum 31.05.
 
+**Im Portal:** **Kindertagesstätten → Kita-Betriebserlaubnisse** (`/kita-betriebserlaubnisse`).
+
 ## Schnellstart
 
 1. **Kita-Betriebserlaubnisse** im Modulmenü öffnen. Das Dashboard zeigt den Handlungsbedarf und die Einrichtungen mit ausgeschriebenen Ampelzuständen.
-2. Einrichtung, Art und Dringlichkeit filtern oder in der Matrix direkt den Nachweis öffnen. Fachangaben über **Bearbeiten** ändern.
+2. Unter **Einrichtungen** im Einrichtungsvergleich filtern oder in der Matrix direkt ein Testat öffnen. Über den Namen der Kita gelangst du zur **Einrichtungsakte**. Fachangaben änderst du mit dem passenden Bearbeitungsrecht über **Bearbeiten**.
 3. Über **Aufgabe** die zuständige Person, Frist, Priorität und Arbeitsauftrag auswählen. Die echte TAKT-Aufgabe erscheint sowohl im Fachmodul als auch im gemeinsamen Aufgabenbereich.
-4. Über **E-Mail** die Vorlage für eine Anfrage oder Auflage öffnen, Empfänger, Betreff und Text anpassen und kopieren. Der optionale Vermerk entspricht dem Originalworkflow; es wird keine Fach-E-Mail automatisch gesendet.
+4. Über **E-Mail** einen Entwurf für eine Anfrage oder Auflage öffnen. Empfänger, Betreff und Text prüfen. Erst ein ausdrücklicher Klick verschickt die Nachricht bei eingerichteter SMTP-Verbindung; alternativ den Entwurf kopieren oder im eigenen E-Mail-Programm öffnen.
 5. Dokumente im jeweiligen Fachdatensatz hochladen; sie liegen in der geschützten TAKT-Dokumentenablage. Frühere Fassungen bleiben erhalten.
 
 Auf der TAKT-Startseite steht zusätzlich eine ein- und ausblendbare Kita-Kachel mit überfälligen Nachweisen, Handlungsbedarf und Direktlinks bereit.
+
+![Kita-Betriebserlaubnisse, Register Einrichtungen mit Filterung und Testatmatrix](../bilder/personal-fachverfahren/kita-einrichtungsvergleich.webp)
+
+*Die Vergleichsansicht trennt Fachstatus, Fristen und Erfassungsstand. Fehlende Testate werden ausdrücklich angezeigt. Ausschließlich fiktive Beispieldaten.*
 
 ## Aufgaben und Vertretungen
 

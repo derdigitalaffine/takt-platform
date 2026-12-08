@@ -1,6 +1,6 @@
 # Digitales Verbandbuch
 
-**TAKT-Benutzeranleitung · Stand: November 2026**
+**TAKT-Benutzeranleitung · Stand: Dezember 2026**
 
 [← Alle Anleitungen](../../BENUTZERHANDBUCH.md) · [Grundlagen & Anmeldung](../grundlagen.md) · [Admin-Handbuch](../../ADMIN-HANDBUCH.md)
 
@@ -8,17 +8,21 @@
 >
 > **Für wen?** Ersthelfende bzw. dokumentationsberechtigte Personen an freigegebenen Standorten; gesondert beauftragte fachlich Verantwortliche.
 
-**Im Portal öffnen:** `/verbandbuch`. Der Bereich ist standardmäßig ausgeschaltet und setzt eine Fachberechtigung voraus.
+**Im Portal öffnen:** **Personal & Vertretung → Digitales Verbandbuch** (`/verbandbuch`). Der Bereich ist standardmäßig ausgeschaltet und setzt eine Fachberechtigung voraus.
 
 ## Schnellstart
 
 1. **Digitales Verbandbuch** über die Module öffnen oder mit dem Smartphone den **QR-Code am Verbandskasten** scannen und sich anmelden.
 2. **Erste Hilfe dokumentieren** wählen. Der Standort wird beim QR-Einstieg vorausgewählt; sonst den passenden Standort auswählen.
-3. **Zeit und Ort**, **Name der betroffenen Person**, **Unfallhergang** und **Verletzung/Erkrankung** eintragen.
-4. Art und Zeitpunkt der **Erste-Hilfe-Maßnahme**, Name der ersthelfenden Person und – soweit bekannt – **Zeuginnen und Zeugen** eintragen.
+3. Unter **Ort & Zeit** zuerst Standort und Ereigniszeitpunkt eintragen, dann mit **Weiter** zu **Ereignis**. Dort die betroffene Person, den Hergang und die erforderlichen Angaben zu Verletzung oder Erkrankung erfassen.
+4. Im dritten Schritt **Erste Hilfe**: Maßnahme, Zeitpunkt, ersthelfende Person sowie bekannte Zeuginnen oder Zeugen angeben.
 5. Angaben kontrollieren und **Geschützt speichern** wählen. Danach zeigt TAKT einen neutralen Nachweis mit einem Aktenzeichen ohne medizinische Details.
 
 Nur fachlich berechtigte Personen können einen vertraulichen Eintrag vollständig einsehen. Das gilt ausdrücklich auch gegenüber normalen Administratorrechten.
+
+![Erste-Hilfe-Assistent im digitalen Verbandbuch: Ort und Zeit als erster Schritt](../bilder/personal-fachverfahren/verbandbuch-erste-hilfe.webp)
+
+*Erster der drei Erfassungsschritte. Es wird kein Gesundheitsfall gezeigt. Ausschließlich fiktive Beispieldaten.*
 
 ## Ausführliche Bedienung
 
@@ -40,7 +44,7 @@ Ein QR-Code enthält **nur einen signierten Standortverweis**. Er ersetzt keine 
 
 ### Eigene Nachweise öffnen
 
-Auf der Startseite werden die letzten eigenen Dokumentationen **ohne** Namen oder Verletzungsdaten aufgelistet. Öffne mit **Beleg öffnen** eine neutrale Bestätigung. Das reine Erfassen berechtigt **nicht** zur späteren Einsicht in medizinische Fachakten.
+Unter **Meine Eingänge** auf der Startseite werden die letzten eigenen Dokumentationen **ohne** Namen oder Verletzungsdaten aufgelistet. Öffne mit **Beleg öffnen** eine neutrale Bestätigung. Das reine Erfassen berechtigt **nicht** zur späteren Einsicht in medizinische Fachakten.
 
 ### Vertrauliche Fachakte ansehen
 

@@ -1,6 +1,6 @@
 # Krankmeldungen
 
-**TAKT-Benutzeranleitung · aktualisiert: November 2026**
+**TAKT-Benutzeranleitung · aktualisiert: Dezember 2026**
 
 [← Alle Anleitungen](../../BENUTZERHANDBUCH.md) · [Grundlagen & Anmeldung](../grundlagen.md) · [Admin-Handbuch](../../ADMIN-HANDBUCH.md)
 
@@ -8,20 +8,20 @@
 >
 > **Für wen?** Mitarbeitende und – gesondert berechtigt – Personalverwaltung.
 
-**Im Portal öffnen:** `/krank` (sofern für dich freigeschaltet). Wenn du den Eintrag nicht siehst, nutze **Module entdecken** oder frage nach deinen Rechten.
+**Im Portal öffnen:** **Personal & Vertretung → Krankmeldungen** (`/krank`, sofern freigeschaltet). **Krank melden** ist der Weg für neue Meldungen, **Meine Krankmeldungen** für den eigenen Verlauf. Wenn du den Eintrag nicht siehst, nutze **Module entdecken** oder frage nach deinen Rechten.
 
 ## Schnellstart: So gehst du vor
 
-1. Öffne **Krank melden** oder **Meine Krankmeldungen**.
-2. Trage Zeitraum, Status und nötige Angaben ein; füge Nachweise nur hinzu, wenn verlangt.
+1. Öffne **Krank melden** und wähle den passenden Meldeweg. **Meine Krankmeldungen** dient nicht zum Absenden.
+2. Trage die verlangten Daten ein. Wenn ein Nachweis nötig ist, lade ihn nur im dafür vorgesehenen Feld hoch.
 3. Prüfe die Zusammenfassung und sende die Meldung ab.
 4. Personalverantwortliche bearbeiten Eingänge im geschützten Bereich **Krankmeldungen**.
 
 **Wichtig:** Krankmeldungen und ärztliche Nachweise sind besonders schutzbedürftig. Der Zugriff ist auf die tatsächlich berechtigten Rollen begrenzt.
 
-## Ausführliche Bedienung
+![Einstieg Krankmeldung mit den vier möglichen Meldewegen](../bilder/personal-fachverfahren/krankmeldung-meldewege.webp)
 
-Die folgenden ausführlicheren Arbeitsschritte stammen aus dem bisherigen Handbuch und wurden passend zu diesem Modul zusammengestellt.
+*Auswahl der Meldewege im Demo-Konto. Die Verwaltung kann einzelne Meldewege deaktivieren. Ausschließlich fiktive Beispieldaten.*
 
 ## Krank melden und Krankmeldungen bearbeiten
 
@@ -29,14 +29,14 @@ Die folgenden ausführlicheren Arbeitsschritte stammen aus dem bisherigen Handbu
 
 ### Krank melden
 
-Menü **Krankmelder › Krank melden** (oder ohne Konto über den Link bzw. QR-Code der Personalverwaltung und das Passwort). Meldeweg wählen:
+**Krank melden** öffnen. Ist ein Zugang ohne Portal-Konto eingerichtet, nutze den Link, QR-Code oder das Passwort der Personalverwaltung. Meldeweg wählen:
 
-- **Krankmeldung ohne AU** – nur für heute, Montag bis Freitag. Ab dem 4. Kalendertag ist eine ärztliche Bescheinigung nötig.
+- **Krankmeldung ohne AU** – nur für den heutigen Tag, Montag bis Freitag. Welche Nachweise im konkreten Fall nötig sind, klärt die Personalverwaltung.
 - **eAU** – Sie sind gesetzlich versichert und waren beim Arzt. Übertragen Sie die Daten **genau wie auf Ihrem Ausdruck**: *arbeitsunfähig seit*, *voraussichtlich arbeitsunfähig bis*, *festgestellt am*, Erst- oder Folgebescheinigung. Die Personalverwaltung ruft die eAU damit bei Ihrer Krankenkasse ab. Bei einer Folgebescheinigung steht unter „arbeitsunfähig seit“ weiterhin der erste Tag. Privat versichert? Dann „Meldung mit AU“.
 - **Meldung mit AU** – Bescheinigung als PDF oder Foto hochladen (höchstens 5 MB).
 - **Kind krank** – mit Name und Geburtsdatum des Kindes und der Bescheinigung.
 
-Nach dem Absenden: Aktenzeichen, PDF zum Herunterladen (1 Stunde) und Link zur **Statusseite**. Mit E-Mail-Adresse kommt der Link auch per Mail. Auf der Statusseite sehen Sie den Stand, laden einen fehlenden Nachweis hoch und beantworten Rückfragen.
+Nach dem Absenden: Aktenzeichen, die Bestätigung mit Aktenzeichen, **PDF herunterladen** (1 Stunde) und **Statusseite öffnen**. Mit E-Mail-Adresse kommt der Link auch per Mail. Auf der Statusseite sehen Sie den Stand, laden einen fehlenden Nachweis hoch und beantworten Rückfragen.
 
 **Meine Krankmeldungen:** Angemeldet können Sie Ihre Meldungen auf Wunsch gesammelt sehen (Menü „Meine Krankmeldungen“ › Einschalten, oder nach dem Absenden „Einschalten und diese Meldung übernehmen“). Die Daten werden **verschlüsselt gespeichert**; Ausschalten löst die Verknüpfung, bei der Personalverwaltung bleiben die Meldungen unverändert.
 

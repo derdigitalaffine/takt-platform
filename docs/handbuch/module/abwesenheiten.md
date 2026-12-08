@@ -1,28 +1,32 @@
 # Abwesenheiten & Vertretungen
 
-**TAKT-Benutzeranleitung · Stand November 2026**
+**TAKT-Benutzeranleitung · Stand Dezember 2026**
 
 [← Handbuchübersicht](../../BENUTZERHANDBUCH.md) · [Grundlagen](../grundlagen.md)
 
-Eigene Abwesenheiten und Vertretungen verwalten; Urlaubsanträge werden getrennt im Modul Kalender & Urlaub bearbeitet.
+Eigene Abwesenheiten und Vertretungen verwalten. Urlaubsanträge und deren Genehmigung laufen getrennt unter **Kalender & Urlaub**.
 
-**Im Portal:** `/abwesenheiten` (je nach Freischaltung)
+**Im Portal:** **Personal & Vertretung → Abwesenheiten & Vertretung** (`/abwesenheiten`). Alternativ über **Module entdecken** nach „Vertretung“ suchen.
 
-## Schnellstart
+## Eigene Abwesenheit und Vertretung eintragen
 
-1. Unter **Abwesenheiten** eigene Zeiträume und Vertretung prüfen.
-2. Änderungen speichern und den angezeigten Status kontrollieren.
-3. Urlaub und Genehmigungen unter **Kalender & Urlaub** bearbeiten.
+1. Unter **Eigene Abwesenheit eintragen** die Felder **Von** und **Bis einschließlich** ausfüllen.
+2. Unter **Vertretung** eine Person auswählen oder **– ohne Vertretung –** stehenlassen.
+3. Optional eine **Notiz für die Vertretung** hinterlassen. Sie ist für dich und die Vertretung sichtbar. Für Hinweise in Mails zu Anträgen und Terminbuchungen gibt es das getrennte Feld **Abwesenheitsnotiz für Bürger:innen**. Gib dort keine vertraulichen Angaben oder Abwesenheitsgründe ein.
+4. **Eintragen** wählen. Unter **Meine Abwesenheiten** kontrollieren, ob der Zeitraum bestätigt ist oder noch auf die Zustimmung der Vertretung wartet.
 
-**Datenschutz & Rechte:** Eine eingetragene Vertretung erhält nicht automatisch zusätzliche Fachberechtigungen.
+![TAKT-Abwesenheiten: Zustimmungsanfrage, Formular und eigene Zeiträume](../bilder/personal-fachverfahren/abwesenheiten-eintragen.webp)
 
-## Ausführliche Hinweise
+*Die Demo zeigt eine offene Vertretungsanfrage und das Formular für den eigenen Zeitraum. Ausschließlich fiktive Beispieldaten.*
 
-## Abwesenheiten und Vertretungen
+## Vertretung annehmen und vorzeitig zurückkehren
 
-Unter **Abwesenheiten** (Menü „Mein Arbeitsplatz“) tragen Sie Urlaub oder andere planbare Abwesenheiten ein: Zeitraum, **Vertretung**, eine Notiz zur Übergabe, die nur Sie und die Vertretung sehen, und auf Wunsch eine **Abwesenheitsnotiz für Bürger:innen** – sie steht während Ihrer Abwesenheit oben in Mails zu Ihren Anträgen und Terminbuchungen, Antworten gehen an Ihre Vertretung. Die Vertretung kann Ihre Buchungsseiten und Ressourcen wie Sie bearbeiten und Ihre Ablage lesen. Kolleg:innen sehen nur „abwesend bis …, Vertretung: …“ – nie einen Grund. Während Ihrer Abwesenheit sieht die Vertretung Ihre Aufgaben unter „Meine Aufgaben › Als Vertretung“ und Ihre Anträge im Antragseingang und bekommt Benachrichtigungen in Kopie.
+- Unter **Bitte um Ihre Zustimmung** prüfst du Zeitraum und Übergabenotiz und wählst **Zustimmen** oder **Ablehnen**. Angenommene Vertretungen findest du unter **Ich vertrete**.
+- Ob du bei neuen Vertretungen vorab zustimmen willst, änderst du über **Zustimmung im Profil**.
+- Bei einer laufenden, bestätigten Abwesenheit kannst du unter **Meine Abwesenheiten** über **Zurück** früher zurückkehren. Einträge, die über die Urlaubsplanung verwaltet werden, bearbeitest du dort.
+- Vertretene Aufgaben findest du in **Meine Aufgaben** in der Ansicht **Vertretung**. Für Anträge, Buchungen und Ablage gelten die jeweiligen Modulregeln; die Vertretung ist keine pauschale Freigabe fremder Daten.
 
-Werden Sie selbst als Vertretung eingetragen, bekommen Sie eine Mail. Möchten Sie jeder Vertretung vorher zustimmen, schalten Sie das im **Profil** unter „Vertretungen“ ein – Anfragen erscheinen dann unter Abwesenheiten und auf der Übersicht zum **Zustimmen** oder **Ablehnen**. Bei Krankheit tragen Gruppenleitungen bzw. die Personalstelle die Abwesenheit für Sie ein. Sind Sie früher zurück, beendet „Zurück“ die Abwesenheit.
+**Datenschutz:** Kolleg:innen sehen den Zeitraum und gegebenenfalls die Vertretung, aber keinen Grund. Personalstelle oder Gruppenleitungen können bei entsprechender Berechtigung unter **Für andere eintragen** unterstützen.
 
 ## Mehr erfahren
 
@@ -34,9 +38,9 @@ Werden Sie selbst als Vertretung eingetragen, bekommen Sie eine Mail. Möchten S
 
 Du bist nicht da und jemand soll dich vertreten?
 
-1. **Abwesenheiten** öffnen und deinen Zeitraum eintragen.
+1. **Abwesenheiten & Vertretung** öffnen und deinen Zeitraum eintragen.
 2. Wenn nötig, eine Vertretung auswählen.
-3. Speichern und auf mögliche Zustimmung der Vertretung achten.
+3. **Eintragen** wählen und auf mögliche Zustimmung der Vertretung achten.
 4. Bist du früher zurück, die Abwesenheit über **Zurück** beenden.
 
 **Merksatz:** Eine eingetragene Vertretung sieht nur die dafür vorgesehenen Aufgaben und Rechte.
