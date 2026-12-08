@@ -78,7 +78,7 @@
   white-space: normal;
   text-align: center;
 }
-.workspace-head .btn-outline-secondary {
+.workspace-head .btn-outline-secondary:not(:hover,:focus-visible,:active,.active) {
   background: var(--bs-body-bg);
 }
 .workspace-head :is(a,button,summary):focus-visible {
@@ -207,6 +207,21 @@
   .dashboard-page .dash-metric-icon { width: 1.7rem; height: 1.7rem; font-size: .78rem; }
   .dashboard-page .dash-metric strong { font-size: 1.4rem; }
   .dashboard-page .dash-metric > span:last-child { font-size: .68rem; }
+}
+@media (max-width: 575.98px), (pointer: coarse) {
+  .workspace-head-actions :is(.btn,summary),
+  .task-page .workspace-head .ds-page-actions :is(.btn,summary) {
+    min-height: 44px;
+  }
+}
+@media (max-width: 575.98px) {
+  .workspace-head-actions:has(> .ds-action-menu) { position: relative; }
+  .workspace-head-actions > .ds-action-menu { position: static; }
+  .workspace-head-actions > .ds-action-menu > .ds-action-items {
+    inset: calc(100% + .4rem) 0 auto;
+    min-width: 0;
+    max-width: 100%;
+  }
 }
 @media (max-width: 420px) {
   .task-page .task-hero-compact.workspace-head { gap: .55rem; }

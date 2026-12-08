@@ -3,7 +3,7 @@
 .birthday-heading-copy{max-width:680px}.birthday-heading h1{font-size:clamp(1.45rem,2.5vw,2rem);font-weight:750;letter-spacing:-.035em;margin:.3rem 0}
 .birthday-heading p{color:var(--bs-secondary-color);font-size:.94rem;margin:0}
 .birthday-eyebrow{text-transform:uppercase;letter-spacing:.08em;font-size:.71rem;font-weight:750;color:var(--bs-secondary-color)}
-.birthday-eyebrow i{margin-right:.4rem}.birthday-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem}
+.birthday-eyebrow i{margin-right:.4rem}
 .birthday-panel{border:1px solid var(--bs-border-color);background:var(--bs-body-bg);border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.035)}
 .birthday-panel-header{padding:1rem 1.1rem;border-bottom:1px solid var(--bs-border-color);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.6rem}
 .birthday-panel-header h2{font-size:1rem;font-weight:730;letter-spacing:-.015em;margin:0}

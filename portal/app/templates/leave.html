@@ -2,6 +2,7 @@
 {% import '_selection_picker.html' as sp %}
 {% block title %}Urlaub · {{active_section|default('Planung')}}{% endblock %}
 {% block head %}
+    <link rel="stylesheet" href="/static/workspace-heading.css">
     <link rel="stylesheet" href="/static/person-timeline.css">
     <link rel="stylesheet" href="/static/leave-workspace.css">
     <link rel="stylesheet" href="/static/planning-polish.css">
@@ -9,7 +10,7 @@
 {% endblock %}
 {% block content %}
 <div class="planning-workspace planning-leave">
-    {{ m.page_head('Urlaub', 'Persönliche Zeiten und Teamabwesenheiten planen.') }}
+    {{ m.workspace_header('Urlaub', 'Persönliche Zeiten und Teamabwesenheiten planen.', 'fa-umbrella-beach', title_id='leave-page-title') }}
     <div class="planning-context"><div><p class="planning-context-title">Organisationseinheit</p><p class="planning-context-lead">Urlaubsplanung und Verfügbarkeit</p><p class="planning-supporting mb-0">Persönliche Zeiten, Teamplanung und Entscheidungen an einem Ort.</p></div>
     <form method="get" class="mb-0" data-ui-preferences data-csrf="{{csrf}}">
         <label class="form-label" for="leave-unit">Organisationseinheit</label>
