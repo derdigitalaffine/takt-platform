@@ -278,7 +278,7 @@
 {% macro action_menu(label='Mehr') -%}<details class="ds-action-menu"><summary class="btn btn-outline-secondary"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i> {{ label }}</summary><div class="ds-action-items">{{ caller() }}</div></details>{%- endmacro %}
 {% macro filter_bar(label='Suche & Filter', expanded=false) -%}<details class="ds-filter-bar" {{ 'open' if expanded }}><summary><i class="fa-solid fa-filter" aria-hidden="true"></i> {{ label }}</summary><div class="ds-filter-content">{{ caller() }}</div></details>{%- endmacro %}
 {% macro active_filter(label, value) -%}<span class="ds-filter-chip"><strong>{{ label }}:</strong> {{ value }}</span>{%- endmacro %}
-{% macro result_summary(count, label='Treffer') -%}<p class="ds-result-summary" role="status">{{ count }} {{ label }}</p>{%- endmacro %}
+{% macro result_summary(count, label='Treffer', singular='') -%}<p class="ds-result-summary" role="status">{{ count }} {{ singular if count == 1 and singular else label }}</p>{%- endmacro %}
 {% macro status_chip(label, tone='neutral', icon='') -%}
 {% set icons={'neutral':'fa-pencil','info':'fa-circle-info','success':'fa-circle-check','warning':'fa-triangle-exclamation','error':'fa-circle-xmark'} %}<span class="ds-status ds-status-{{ tone if tone in icons else 'neutral' }}"><i class="fa-solid {{ icon or icons.get(tone, 'fa-circle-info') }}" aria-hidden="true"></i> {{ label }}</span>
 {%- endmacro %}
