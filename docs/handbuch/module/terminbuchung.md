@@ -1,6 +1,6 @@
 # Terminbuchung
 
-**TAKT-Benutzeranleitung · aktualisiert: November 2026**
+**TAKT-Benutzeranleitung · aktualisiert: Dezember 2026**
 
 [← Alle Anleitungen](../../BENUTZERHANDBUCH.md) · [Grundlagen & Anmeldung](../grundlagen.md) · [Admin-Handbuch](../../ADMIN-HANDBUCH.md)
 
@@ -93,7 +93,20 @@ Alternativ unter dem Kalender **„Zeitbereich per Formular hinzufügen“** –
 
 ### Buchen (Sicht der Gäste)
 
-Link öffnen, oben einen Tag antippen, eine freie Uhrzeit wählen, Name und E-Mail (ggf. Telefon, Nachricht) eintragen, **Termin verbindlich buchen**. Der Gast bekommt sofort eine Bestätigung mit **Kalendereintrag** und einem Link, über den er den Termin **verschieben** oder **absagen** kann (bis zur eingestellten Frist). Belegte Zeitfenster verschwinden automatisch; doppelt buchen ist ausgeschlossen.
+1. Öffne den Buchungslink. Gibt es mehrere Terminarten, wähle zuerst dein Anliegen.
+2. Wähle einen Tag und eine freie Uhrzeit. **Weiter zu Ihren Angaben** übernimmt die Auswahl, bucht aber noch nichts.
+
+   ![Öffentliche Terminbuchung: ausgewählter Tag und ausgewählte Uhrzeit oberhalb der Schaltfläche „Weiter zu Ihren Angaben“](../bilder/terminbuchung/terminauswahl.webp)
+
+3. Prüfe den ausgewählten Termin. Gib Name, E-Mail und die für diese Terminart benötigten Angaben ein. Mit **Termin ändern** kommst du zurück zur Auswahl.
+4. Klicke **Termin verbindlich buchen**. Steht dort **Termin anfragen**, ist vor der verbindlichen Bestätigung noch eine Freigabe erforderlich.
+5. Hebe die Bestätigung und ihren persönlichen Verwaltungslink auf. Damit kannst du den Termin bis zur angezeigten Frist verschieben oder absagen.
+
+**Eine Angabe ist ungültig?** Solange der Termin frei ist, bleibst du im selben Schritt. Der Hinweis nennt, was zu korrigieren ist; die übrigen Angaben bleiben erhalten. Geht das Zeitfenster inzwischen an jemand anderen, wähle eine andere Uhrzeit.
+
+![Buchungsformular nach einem Eingabefehler: Der Hinweis verlangt eine Zahl, die übrigen Beispielangaben sind weiterhin ausgefüllt](../bilder/terminbuchung/eingaben-korrigieren.webp)
+
+*Die Screenshots stammen aus TAKT mit fiktiven Beispieldaten.*
 
 ### Terminliste, Export und Kalender-Abo
 
@@ -105,8 +118,6 @@ Unter dem Kalender steht die **Terminliste**:
 - **Im eigenen Kalender abonnieren:** „Abo-Link erzeugen“ – in Outlook unter *Kalender hinzufügen › Aus dem Internet* einfügen. Neue Buchungen erscheinen dann automatisch. Der Link ist geheim (enthält Namen und Kontaktdaten) und lässt sich erneuern oder abschalten.
 
 Über „…“ oben: Buchungen **pausieren**, **neuen Link** erzeugen, **Kopie** anlegen (z. B. für die nächste Ausschreibung) oder **löschen** (anstehenden Gästen wird auf Wunsch abgesagt).
-
----
 
 ---
 

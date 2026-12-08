@@ -191,8 +191,18 @@ def test_custom_fields_validation_mail_and_export():
     details = c.get(f"/b/bt-buergerbuero-token-123?art={b_id}&step=details&slot={quote(slot, safe='')}").text
     assert 'name="q_f2"' in details and "<option>GmbH</option>" in details
     base = {"csrf": csrf_of(details), "art": str(b_id), "slot": slot, "name": "Gewerbe", "email": "gew@example.org"}
-    bad = c.post("/b/bt-buergerbuero-token-123", data={**base, "q_f1": "Bäckerei", "q_f2": "AG"}, follow_redirects=True)
-    assert "aus der Liste" in bad.text
+    bad = c.post("/b/bt-buergerbuero-token-123", data={
+        **base, "q_f1": "Bäckerei", "q_f2": "AG", "q_f3": "2026-11-01", "note": "Test & Nachweis <intern>"
+    }, follow_redirects=False)
+    assert bad.status_code == 422 and "location" not in bad.headers
+    assert bad.headers["cache-control"] == "no-store"
+    assert "aus der Liste" in bad.text and "Ihre Eingaben sind noch da." in bad.text
+    for value in (slot, "Gewerbe", "gew@example.org", "Bäckerei", "2026-11-01"):
+        assert f'value="{value}"' in bad.text
+    assert "Test &amp; Nachweis &lt;intern&gt;" in bad.text
+    assert "<option>GmbH</option>" in bad.text
+    with SessionLocal() as db:
+        assert db.scalar(select(Booking).where(Booking.email == "gew@example.org")) is None
     ok = c.post("/b/bt-buergerbuero-token-123", data={**base, "q_f1": "Bäckerei", "q_f2": "GmbH", "q_f3": "2026-11-01"})
     assert ok.status_code == 303 and "/b/m/" in ok.headers["location"]
     with SessionLocal() as db:

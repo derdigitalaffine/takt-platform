@@ -583,7 +583,8 @@ def booking_manage_action(request: Request, token: str, action: str = Form(...),
 
 
 def _booking_public_steps(request: Request, db: Session, page: BookingPage, invite: BookingInvite | None,
-                          member: User | None, types: list, bt=None, person: int | None = None):
+                          member: User | None, types: list, bt=None, person: int | None = None,
+                          *, rejected_slot: str = "", form_error: str = "", posted: dict | None = None):
     """Serverseitige, direkt verlinkbare Schritte: Terminart, Tag/Uhrzeit, Kontaktdaten.
 
     Es werden nur öffentliche Auswahlwerte über GET transportiert. Kontaktdaten werden
@@ -612,11 +613,12 @@ def _booking_public_steps(request: Request, db: Session, page: BookingPage, invi
     from . import btypes
     available = (btypes.slots(db, page, bt, person) if bt is not None else bk.bookable(page, db=db))
     days = bk.group_by_day(available)
-    slot_value = q.get("slot", "")[:100]
+    slot_value = (rejected_slot if form_error else q.get("slot", ""))[:100]
     chosen = next(((day, slot) for day in days for slot in day["slots"]
                    if slot["iso"] + "+00:00" == slot_value), None)
-    is_details = q.get("step") == "details" and chosen is not None
-    show_invalid = q.get("step") == "details" and chosen is None
+    wants_details = bool(form_error) or q.get("step") == "details"
+    is_details = wants_details and chosen is not None
+    show_invalid = wants_details and chosen is None
 
     # Pro Seite höchstens sieben Tage anzeigen, aber nur einen Tag mit Uhrzeiten.
     requested_day = q.get("day", "")[:10]
@@ -629,6 +631,8 @@ def _booking_public_steps(request: Request, db: Session, page: BookingPage, invi
     back_day = day["key"] if day else ""
     return _public(
         request, db, page, mode="book", step="details" if is_details else "times",
+        status=422 if form_error and is_details else 200,
+        form_error=form_error if is_details else "", posted=(posted or {}) if is_details else {},
         invite=invite, member=member, bt=bt, person=person, types=types,
         assignable=btypes.providers_for(db, bt) if bt is not None else [],
         fields=btypes.fields(bt) if bt is not None else [],
@@ -689,10 +693,11 @@ async def booking_public_book(request: Request, token: str, db: Session = Depend
     phone = " ".join(str(data.get("phone", "")).split())[:60]
     note = str(data.get("note", "")).replace("\r\n", "\n").strip()[:2000]
     start = bk.parse_local(str(data.get("slot", "")))
-    bt, pid = None, None
+    bt, pid, types = None, None, []
     if page.extended:
         from . import btypes
-        bt = next((t for t in btypes.active_types(page, db) if str(t.id) == str(data.get("art", ""))), None)
+        types = btypes.active_types(page, db)
+        bt = next((t for t in types if str(t.id) == str(data.get("art", ""))), None)
         person = str(data.get("person", ""))
         pid = int(person) if bt and bt.choose_provider and person.isdigit() else None
         back += ("&" if "?" in back else "?") + f"art={bt.id if bt else ''}" + (f"&person={pid}" if pid else "")
@@ -713,6 +718,22 @@ async def booking_public_book(request: Request, token: str, db: Session = Depend
         import json as _json
         rows, error = btypes.read_answers(bt, data)
         answers = _json.dumps(rows, ensure_ascii=False) if rows else ""
+    if error and start is not None and (not page.extended or bt is not None):
+        # Redisplay valid-slot validation failures in this response only. Never
+        # put contact details or answers in a redirect, cookie or draft storage.
+        posted = {"name": name, "email": email, "phone": phone, "note": note}
+        if bt is not None:
+            for field in btypes.fields(bt):
+                key = "q_" + field["key"]
+                posted[key] = str(data.get(key, ""))[:2000]
+        if bt is not None and pid is not None and not any(p.id == pid for p in btypes.providers_for(db, bt)):
+            pid = None
+        response = _booking_public_steps(
+            request, db, page, inv, None, types, bt, pid,
+            rejected_slot=start.isoformat() + "+00:00", form_error=error, posted=posted,
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return response
     if not error:
         b, error = bk.book(db, page, start, name, email, phone, note, session_user(request, db), inv, bt=bt,
                            provider_id=pid, answers=answers)

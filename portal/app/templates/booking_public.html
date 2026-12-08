@@ -116,12 +116,14 @@
         <p>Bitte versuchen Sie es später noch einmal{% if page.owner %} oder wenden Sie sich an {{ page.owner.name }}{% endif %}.</p></div>{% endif %}
   </section>
   {% elif step == 'details' %}
+  {% set values = posted or {} %}
   <section class="bk-public-panel" aria-labelledby="bk-details-title">
     <div class="bk-public-panel-heading"><div><span class="bk-public-kicker">Letzter Schritt</span><h2 id="bk-details-title">Ihre Angaben</h2>
       <p>Tragen Sie Ihre Kontaktdaten ein, damit wir Ihnen die Terminbestätigung zusenden können.</p></div></div>
     <div class="bk-selected-slot"><span class="bk-selected-slot-icon"><i class="fa-regular fa-calendar-check" aria-hidden="true"></i></span>
       <div><span class="small text-secondary d-block">Ihr ausgewählter Termin</span><strong>{{ chosen_day.weekday_long }}, {{ chosen_day.full }} · {{ chosen_slot.time }} Uhr</strong></div>
-      <a class="bk-edit-link" href="{{ times_url }}"><i class="fa-solid fa-pen" aria-hidden="true"></i>Ändern</a></div>
+      <a class="bk-edit-link" href="{{ times_url }}"><i class="fa-solid fa-pen" aria-hidden="true"></i>Termin ändern</a></div>
+    {% if form_error %}<div class="alert alert-warning" role="alert"><strong>Bitte prüfen Sie Ihre Angaben.</strong> {{ form_error }} Ihre Eingaben sind noch da.</div>{% endif %}
     {% if bt and bt.description %}<details class="bk-booking-hint"><summary>Informationen zu {{ bt.name }}</summary><div>{{ bt.description | richtext }}</div></details>{% endif %}
     {% if bt and bt.docs_hint %}<div class="bk-docs-note"><i class="fa-solid fa-folder-open" aria-hidden="true"></i><div><strong>Bitte mitbringen</strong><div>{{ bt.docs_hint | richtext }}</div></div></div>{% endif %}
     <form method="post" id="bk-form">
@@ -132,25 +134,25 @@
       <div class="d-none" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></div>
       <div class="bk-fields-grid">
         <div><label class="form-label" for="bn">Vollständiger Name <span class="text-danger">*</span></label>
-          <input class="form-control" id="bn" name="name" required maxlength="120" autocomplete="name" value="{{ invite.name if invite else (member.name if member else '') }}"></div>
+          <input class="form-control" id="bn" name="name" required maxlength="120" autocomplete="name" value="{{ values.get('name', invite.name if invite else (member.name if member else '')) }}"></div>
         <div><label class="form-label" for="be">E-Mail-Adresse <span class="text-danger">*</span></label>
-          <input class="form-control" id="be" name="email" type="email" required maxlength="255" autocomplete="email" value="{{ invite.email if invite else (member.email if member else '') }}" {% if invite %}readonly{% endif %}>
+          <input class="form-control" id="be" name="email" type="email" required maxlength="255" autocomplete="email" value="{{ invite.email if invite else values.get('email', member.email if member else '') }}" {% if invite %}readonly{% endif %}>
           <div class="form-text">Hierhin erhalten Sie Ihre Bestätigung.</div></div>
         {% set phone_mode = bt.phone_mode if bt else ('required' if page.ask_phone else 'none') %}
         {% if phone_mode != 'none' %}<div><label class="form-label" for="bp">Telefonnummer{% if phone_mode == 'optional' %} <span class="text-secondary">(optional)</span>{% else %} <span class="text-danger">*</span>{% endif %}</label>
-          <input class="form-control" id="bp" name="phone" type="tel" {% if phone_mode == 'required' %}required{% endif %} maxlength="60" autocomplete="tel"></div>{% endif %}
+          <input class="form-control" id="bp" name="phone" type="tel" {% if phone_mode == 'required' %}required{% endif %} maxlength="60" autocomplete="tel" value="{{ values.get('phone', '') }}"></div>{% endif %}
         {% for f in fields or [] %}{% set fidq = 'q_' ~ f.key %}
         <div class="{{ 'bk-field-wide' if f.kind in ('textarea', 'checkbox') else '' }}">
-          {% if f.kind == 'checkbox' %}<div class="form-check"><input class="form-check-input" type="checkbox" id="{{ fidq }}" name="{{ fidq }}" value="1" {% if f.required %}required{% endif %}>
+          {% if f.kind == 'checkbox' %}<div class="form-check"><input class="form-check-input" type="checkbox" id="{{ fidq }}" name="{{ fidq }}" value="1" {% if values.get(fidq) == '1' %}checked{% endif %} {% if f.required %}required{% endif %}>
             <label class="form-check-label" for="{{ fidq }}">{{ f.label }}</label></div>
           {% else %}<label class="form-label" for="{{ fidq }}">{{ f.label }}{% if not f.required %} <span class="text-secondary">(optional)</span>{% endif %}</label>
-            {% if f.kind == 'textarea' %}<textarea class="form-control" id="{{ fidq }}" name="{{ fidq }}" rows="3" maxlength="2000" {% if f.required %}required{% endif %}></textarea>
-            {% elif f.kind == 'select' %}<select class="form-select" id="{{ fidq }}" name="{{ fidq }}" {% if f.required %}required{% endif %}><option value="">– bitte wählen –</option>{% for o in f.options %}<option>{{ o }}</option>{% endfor %}</select>
-            {% else %}<input class="form-control" id="{{ fidq }}" name="{{ fidq }}" type="{{ {'date': 'date', 'number': 'text'}.get(f.kind, 'text') }}" {% if f.kind == 'number' %}inputmode="decimal"{% endif %} maxlength="2000" {% if f.required %}required{% endif %}>{% endif %}
+            {% if f.kind == 'textarea' %}<textarea class="form-control" id="{{ fidq }}" name="{{ fidq }}" rows="3" maxlength="2000" {% if f.required %}required{% endif %}>{{ values.get(fidq, '') }}</textarea>
+            {% elif f.kind == 'select' %}<select class="form-select" id="{{ fidq }}" name="{{ fidq }}" {% if f.required %}required{% endif %}><option value="">– bitte wählen –</option>{% for o in f.options %}<option{% if values.get(fidq) == o %} selected{% endif %}>{{ o }}</option>{% endfor %}</select>
+            {% else %}<input class="form-control" id="{{ fidq }}" name="{{ fidq }}" type="{{ {'date': 'date', 'number': 'text'}.get(f.kind, 'text') }}" {% if f.kind == 'number' %}inputmode="decimal"{% endif %} maxlength="2000" value="{{ values.get(fidq, '') }}" {% if f.required %}required{% endif %}>{% endif %}
           {% endif %}{% if f.help %}<div class="form-text">{{ f.help }}</div>{% endif %}
         </div>{% endfor %}
         <div class="bk-field-wide"><label class="form-label" for="bno">Zusätzliche Nachricht <span class="text-secondary">(optional)</span></label>
-          <textarea class="form-control" id="bno" name="note" rows="2" maxlength="2000"></textarea></div>
+          <textarea class="form-control" id="bno" name="note" rows="2" maxlength="2000">{{ values.get('note', '') }}</textarea></div>
       </div>
       <div class="bk-privacy-note"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
         <span>Ihre Angaben werden für diese Terminbuchung verarbeitet. Verschieben oder absagen können Sie bis {{ page.cancel_hours }} Stunden vorher über den Link in Ihrer Bestätigung.</span></div>
