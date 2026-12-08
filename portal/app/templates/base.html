@@ -87,6 +87,13 @@
     </div>
   </div>
 </nav>
+{% if user %}
+<noscript>
+  <div class="app-nojs-navigation d-lg-none">
+    <a class="btn btn-outline-secondary" href="/module"><i class="fa-solid fa-puzzle-piece me-1" aria-hidden="true"></i>Module entdecken</a>
+  </div>
+</noscript>
+{% endif %}
 {% if not user and pnav %}
 <div class="offcanvas offcanvas-end pub-offcanvas" tabindex="-1" id="pubnav" aria-labelledby="pubnav-title">
   <div class="offcanvas-header border-bottom"><strong id="pubnav-title">Menü</strong>

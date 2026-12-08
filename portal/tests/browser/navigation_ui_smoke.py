@@ -158,7 +158,15 @@ with tempfile.TemporaryDirectory(prefix='takt-navigation-') as root:
                     assert p.locator('.module-hub-card-open').first.evaluate("el=>getComputedStyle(el).outlineStyle") != 'none'
                     p.screenshot(path=str(OUTPUT/f'modules-{width}-{theme}.png'),full_page=True)
                 fallback=browser.new_context(storage_state=ctx.storage_state(),java_script_enabled=False,viewport={'width':390,'height':844})
-                f=fallback.new_page();f.goto(BASE+'/module')
+                f=fallback.new_page()
+                f.set_viewport_size({'width':390,'height':844})
+                f.goto(BASE+'/meetings')
+                module_link = f.locator('.app-nojs-navigation').get_by_role('link', name='Module entdecken')
+                expect(module_link).to_be_visible()
+                expect(f.locator('#nav-mobile-toggle')).to_be_hidden()
+                assert module_link.bounding_box()['height'] >= 44
+                module_link.press('Enter')
+                expect(f).to_have_url(BASE+'/module')
                 fallback_search = f.get_by_label('Modul oder Tätigkeit suchen')
                 fallback_search.fill('DMS')
                 fallback_search.press('Enter')
