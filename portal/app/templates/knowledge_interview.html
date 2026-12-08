@@ -3,121 +3,163 @@
 {% block title %}{{item.title}} · Prozessinterview{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/knowledge.css"><link rel="stylesheet" href="/static/workspace-heading.css">{% endblock %}
 {% block content %}
-<div class="knowledge-ui">
+{% set base = '/wissen/interviews/' ~ item.id %}
+{% set review_url = base ~ '?view=review' %}
+<div class="knowledge-ui interview-workspace">
   {% call m.workspace_header(item.title, space.title, "fa-comments", title_id="interview-title", section="Prozessinterview") %}
     <a class="btn btn-outline-secondary" href="/wissen/interviews?space_id={{space.id}}">Meine Interviews</a>
   {% endcall %}
   {% if item.finished %}
     <section class="knowledge-form-card">
       <h2 class="h5">Interview abgeschlossen</h2>
-      {% if item.article_id %}<a class="btn btn-primary" href="/wissen/artikel/{{item.article_id}}">Prozessentwurf öffnen</a>{% else %}<p>Der zugehörige Entwurf ist nicht mehr verfügbar.</p>{% endif %}
+      {% if item.article_id %}<p>Der Prozess wurde im Wissensraum als unveröffentlichter Entwurf angelegt.</p><a class="btn btn-primary" href="/wissen/artikel/{{item.article_id}}">Prozessentwurf im Wissensraum öffnen</a>{% else %}<p>Der zugehörige Entwurf ist nicht mehr verfügbar.</p>{% endif %}
     </section>
   {% else %}
-  <div class="border rounded-3 mb-3 p-3 d-flex align-items-center flex-wrap justify-content-between gap-2" data-interview-ai-status="{{ai_status_code}}">
-    <div><strong>{{'KI-Interviewer verfügbar' if provider_name else 'KI-Interviewer nicht verfügbar'}}</strong>
-    <p class="small text-secondary mb-0">{{ai_status_message}}{% if not provider_name %} Du kannst das Interview manuell fortsetzen.{% endif %}</p></div>
-    {% if ai_admin_href %}<a class="btn btn-outline-primary btn-sm" href="{{ai_admin_href}}">KI-Konfiguration öffnen</a>{% endif %}
-  </div>
-  <div class="row g-3">
-    <div class="col-12 col-xl-7">
-      <section class="knowledge-form-card mb-3" aria-labelledby="next-question">
-        {% if error %}<p class="alert alert-danger" role="alert">{{error}}</p>{% endif %}
-        {% if question %}
-        <p class="small text-secondary mb-1">{{question.label}}{% if question.agent %} · Rückfrage des Interviewagenten{% endif %}</p>
-        <h2 class="h5" id="next-question">{{question.question}}</h2>
-        {% if step_action and not question.id.endswith('.action') %}<p class="small text-secondary mb-0">Bisher erfasster Schritt: {{step_action}}</p>{% endif %}
-        <form method="post" action="/wissen/interviews/{{item.id}}/antwort" class="mt-3">
-          <input type="hidden" name="csrf" value="{{csrf}}">
-          <input type="hidden" name="version" value="{{item.version}}">
-          {% if question.previous %}
-            <dl class="small mb-3">
-              <dt>Bisher erfasst</dt><dd class="text-break">{{question.previous}}</dd>
-              <dt>Abweichende Angabe</dt><dd class="text-break">{{question.proposed}}</dd>
-            </dl>
-            <div class="d-flex flex-wrap gap-2">
-              <button class="btn btn-outline-primary" name="command" value="keep_previous">Bisherige Angabe behalten</button>
-              <button class="btn btn-outline-primary" name="command" value="use_proposed">Neue Angabe übernehmen</button>
-              <button class="btn btn-outline-secondary" name="command" value="skip">Widerspruch offenlassen</button>
-            </div>
-          {% elif question.id=="steps_closed" %}
-            <p class="small text-secondary">Bisher erfasste Schritte: {{state.steps|length}}. Nicht beantwortete Fragen bleiben offen.</p>
-            <div class="d-flex flex-wrap gap-2">
-              {% if may_add_step %}<button class="btn btn-outline-primary" name="command" value="add_step">Weiteren Schritt erfassen</button>{% endif %}
-              <button class="btn btn-primary" name="command" value="close_steps">Keine weiteren Schritte</button>
-              <button class="btn btn-outline-secondary" name="command" value="skip">Vollständigkeit offenlassen</button>
-            </div>
-          {% else %}
-            <label class="visually-hidden" for="interview-answer">Deine Antwort</label>
-            <textarea class="form-control" id="interview-answer" name="answer" rows="5" maxlength="{{2400 if provider_name else 500}}" aria-describedby="interview-answer-hint" required>{{answer}}</textarea>
-            <p class="small text-secondary mt-2" id="interview-answer-hint">
-              {% if provider_name %}Für das KI-Interview erhält {{provider_name}} den Prozesstitel, diese Antwort und bereits erfasste Angaben zum Prozessrahmen und aktuellen Schritt. Daraus wählt und formuliert der Agent die nächste Rückfrage. {% if gemma_thinking %}Gemma 4 Thinking ist für diese Auswertung angefordert. {% endif %}Die manuelle Übernahme akzeptiert bis zu 500 Zeichen und sendet nichts an den KI-Provider.
-              {% else %}Geführtes Interview ohne KI-Anbindung. Beantworte nur die aktuelle Frage in höchstens 500 Zeichen. Die nächste ergibt sich aus den offenen Punkten.{% endif %}</p>
-            {% if role_context %}
-            <div class="form-check mb-3">
-              <input class="form-check-input" type="checkbox" id="include-role-context" name="include_role_context" value="1" {{'checked' if state.get('include_role_context') else ''}} aria-describedby="interview-role-preview">
-              <label class="form-check-label" for="include-role-context">Eigene Position und Bereichsrollen in KI-Rückfragen berücksichtigen</label>
-              <p class="form-text mb-0" id="interview-role-preview">
-                {% if role_context.stellenbezeichnung %}Stelle: {{role_context.stellenbezeichnung}}. {% endif %}
-                {% if role_context.hauptzuordnung %}Hauptzuordnung: {{role_context.hauptzuordnung}}. {% endif %}
-                {% if role_context.bereich_des_interviews %}Zielbereich: {{role_context.bereich_des_interviews}}. {% endif %}
-                {% if role_context.bereichsrollen %}Rollen dort: {{role_context.bereichsrollen|join(', ')}}. {% endif %}
-                Nur Interviewkontext, keine festgelegte Prozesszuständigkeit.
-              </p>
-            </div>{% endif %}
-            <div class="d-flex flex-wrap gap-2">
-              {% if provider_name and item.version == 1 %}<button class="btn btn-primary" name="command" value="ai_question" formnovalidate>KI-Interview starten</button>{% endif %}
-              {% if provider_name %}<button class="btn {{'btn-outline-primary' if item.version == 1 else 'btn-primary'}}" name="command" value="ai">Mit KI antworten</button>{% endif %}
-              <button class="btn {{'btn-outline-primary' if provider_name else 'btn-primary'}}" name="command" value="manual">Antwort übernehmen</button>
-              <button class="btn btn-outline-secondary" name="command" value="skip" formnovalidate>Punkt offenlassen</button>
-              {% if provider_name and item.version != 1 and not question.agent %}<button class="btn btn-outline-secondary" name="command" value="ai_question" formnovalidate>Interviewfrage von der KI stellen lassen</button>{% endif %}
-            </div>
+    <nav class="interview-stages" aria-label="Stand des Interviews">
+      <a href="{{base}}" {% if not review_view %}aria-current="page"{% endif %}><span aria-hidden="true">1</span> Fragen beantworten</a>
+      <a href="{{review_url}}" {% if review_view %}aria-current="page"{% endif %}><span aria-hidden="true">2</span> Ablauf prüfen und übernehmen</a>
+    </nav>
+    <p class="interview-privacy small text-secondary"><i class="fa-solid fa-lock me-1" aria-hidden="true"></i>Privates Interview. Erst „Unveröffentlichten Entwurf anlegen“ speichert einen Beitrag in <strong>{{space.title}}</strong>.</p>
+    {% if error %}<p class="alert alert-danger" role="alert">{{error}}</p>{% endif %}
+    {% if review_view %}
+      <div class="interview-review-grid">
+        <section class="knowledge-form-card" aria-labelledby="preview-title">
+          <h2 class="h5" id="preview-title">Prozessvorschau prüfen</h2>
+          <p class="small text-secondary">{{gaps|length}} offene Punkte. Du kannst im Interview weiter antworten oder hier einen Entwurf mit sichtbaren Lücken anlegen.</p>
+          {% if can_draft %}
+            <details class="mb-3"><summary>BPMN-Diagramm hier anzeigen</summary>
+              <p class="small text-secondary mt-2">Zeigt die erfassten Schritte und bestätigten Wege. Es wird nichts gespeichert oder ausgeführt.</p>
+              <div class="knowledge-bpmn-canvas" tabindex="0" role="region" aria-label="Scrollbares BPMN-Diagramm">
+                <img src="{{base}}/vorschau.svg" loading="lazy" alt="BPMN-Diagramm des beschriebenen Hauptablaufs. Die Textfassung und offene Punkte folgen darunter.">
+              </div>
+            </details>
+            <p><a class="btn btn-outline-secondary btn-sm" href="{{base}}/vorschau.bpmn"><i class="fa-solid fa-download me-1" aria-hidden="true"></i>BPMN-Datei herunterladen</a></p>
           {% endif %}
-        </form>
+          <details open><summary>Textfassung und offene Punkte anzeigen</summary><div class="knowledge-markdown text-break mt-2">{{preview}}</div></details>
+        </section>
+        <div>
+          {% include "_knowledge_decisions.html" %}
+          <section class="knowledge-form-card" aria-labelledby="draft-title">
+            <h2 class="h5" id="draft-title">In den Wissensraum übernehmen</h2>
+            <p class="small">Legt in <strong>{{space.title}}</strong> einen unveröffentlichten Prozessentwurf an und schließt dieses Interview ab. Berechtigte Redaktions- und Prüfpersonen können den Entwurf anschließend sehen. Veröffentlicht wird erst nach der fachlichen Freigabe.</p>
+            {% if can_draft %}
+              <form method="post" action="{{base}}/entwurf">
+                <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="version" value="{{item.version}}">
+                {% if gaps %}<div class="form-check mb-3"><input class="form-check-input" type="checkbox" value="1" name="acknowledge_gaps" id="acknowledge-gaps" required><label class="form-check-label" for="acknowledge-gaps">Offene Punkte als Lücken in den Entwurf übernehmen</label></div>{% endif %}
+                <button class="btn btn-primary">Unveröffentlichten Entwurf anlegen</button>
+              </form>
+            {% else %}
+              <p class="small text-secondary">Dafür fehlt noch mindestens eine konkrete Tätigkeit.</p>
+              <a class="btn btn-outline-primary" href="{{base}}">Zurück zu den Interviewfragen</a>
+            {% endif %}
+          </section>
+        </div>
+      </div>
+    {% else %}
+      <section class="knowledge-form-card interview-question" aria-labelledby="next-question">
+        {% set picking_mode = provider_name and item.version == 1 and not answer and not state.get('answer_mode') %}
+        {% if picking_mode %}
+          <h2 class="h5" id="next-question">Wie möchtest du das Interview führen?</h2>
+          <form method="post" action="{{base}}/antwort" class="interview-choice-grid" data-interview-progress>
+            {% include "_knowledge_interview_fields.html" %}
+            <div class="interview-choice">
+              <h3 class="h6">Mit KI-Interviewer</h3>
+              <p class="small">Sendet den Prozesstitel an {{provider_name}}. Die KI formuliert daraus die erste Frage. Spätere Antworten werden erst beim Klick auf „Antwort mit KI auswerten“ gesendet.</p>
+              <button class="btn btn-primary" name="command" value="ai_question">KI-Interview starten</button>
+            </div>
+            <div class="interview-choice">
+              <h3 class="h6">Ohne KI</h3>
+              <p class="small">TAKT stellt vorbereitete Fragen zu Ablauf und Zuständigkeiten. Keine Antwort wird an einen Modellanbieter gesendet.</p>
+              <button class="btn btn-outline-secondary" name="command" value="manual_mode">Ohne KI beginnen</button>
+            </div>
+          </form>
+          <p class="interview-progress-note small mt-2 mb-0" role="status" aria-live="polite"></p>
+        {% elif question %}
+          <p class="small text-secondary mb-1">{{question.label}}{% if question.agent %} · Frage des KI-Interviewers{% endif %}</p>
+          <h2 class="h5" id="next-question">{{question.question}}</h2>
+          {% if step_action and not question.id.endswith('.action') %}<p class="small text-secondary">Aktueller Prozessschritt: {{step_action}}</p>{% endif %}
+          <form method="post" action="{{base}}/antwort" class="mt-3" data-interview-progress>
+            {% include "_knowledge_interview_fields.html" %}
+            {% if question.previous %}
+              <p class="small">Wähle die Angabe, die im Entwurf stehen soll. Lässt du den Punkt offen, bleiben beide Aussagen als ungeklärter Widerspruch sichtbar.</p>
+              <dl class="small"><dt>Erste Aussage</dt><dd class="text-break">{{question.previous}}</dd><dt>Neue Aussage</dt><dd class="text-break">{{question.proposed}}</dd></dl>
+              <div class="interview-actions">
+                <button class="btn btn-outline-primary" name="command" value="keep_previous">Erste Aussage behalten</button>
+                <button class="btn btn-outline-primary" name="command" value="use_proposed">Erste durch neue Aussage ersetzen</button>
+                <button class="btn btn-link" name="command" value="skip">Widerspruch als offen markieren</button>
+              </div>
+            {% elif question.id == "steps_closed" %}
+              <p class="small">Erfasste Schritte: {{state.steps|length}}. Danach fragt TAKT noch nach Ergebnis und Ausnahmen.</p>
+              <div class="interview-actions">
+                {% if may_add_step %}<button class="btn btn-outline-secondary" name="command" value="add_step">Weiteren Schritt beschreiben</button>{% endif %}
+                <button class="btn btn-primary" name="command" value="close_steps">Schrittliste abschließen</button>
+                <button class="btn btn-link" name="command" value="skip">Vollständigkeit als offen markieren</button>
+              </div>
+            {% else %}
+              <label class="form-label fw-semibold" for="interview-answer">Deine Antwort</label>
+              <textarea class="form-control" id="interview-answer" name="answer" rows="5" maxlength="{{2400 if provider_name else 500}}" aria-describedby="interview-answer-hint" required>{{answer}}</textarea>
+              <p class="small text-secondary mt-2" id="interview-answer-hint">{% if answer_mode=='ai' %}Sendet die Antwort an {{provider_name}}. Die KI wertet sie aus und stellt die nächste Frage. Übernommene Angaben bleiben im privaten Interview.{% else %}Speichert die Antwort auf diese Frage im privaten Interview und öffnet die nächste Frage. Maximal 500 Zeichen, kein Versand an ein KI-Modell.{% endif %}</p>
+              <div class="interview-actions">
+                {% if answer_mode=='ai' %}<button class="btn btn-primary" name="command" value="ai">Antwort mit KI auswerten</button>
+                {% else %}<button class="btn btn-primary" name="command" value="manual">Antwort speichern und weiter</button>{% endif %}
+                <button class="btn btn-link" name="command" value="skip" formnovalidate>Ohne Antwort weiter</button>
+              </div>
+              <p class="small text-secondary mt-1">„Ohne Antwort weiter“ markiert den Punkt als Lücke. Nicht gespeicherter Text wird nicht übernommen.</p>
+              {% if provider_name %}
+                <details class="interview-secondary">
+                  <summary>KI-Modus und gesendete Daten</summary>
+                  <p class="small mt-2">Bei einem KI-Klick erhält {{provider_name}} den Prozesstitel, die aktuelle Antwort und bereits erfasste Angaben zum Prozessrahmen und diesem Schritt. {% if gemma_thinking %}Gemma 4 Thinking ist angefordert.{% endif %}</p>
+                  {% if role_context %}
+                  <div class="form-check mb-3">
+                    <input class="form-check-input" type="checkbox" id="include-role-context" name="include_role_context" value="1" {{'checked' if state.get('include_role_context') else ''}} aria-describedby="interview-role-preview">
+                    <label class="form-check-label" for="include-role-context">Eigene Position und Bereichsrollen bei KI-Klicks mitsenden</label>
+                    <p class="form-text mb-0" id="interview-role-preview">
+                      {% if role_context.stellenbezeichnung %}Stelle: {{role_context.stellenbezeichnung}}. {% endif %}
+                      {% if role_context.hauptzuordnung %}Hauptzuordnung: {{role_context.hauptzuordnung}}. {% endif %}
+                      {% if role_context.bereich_des_interviews %}Zielbereich: {{role_context.bereich_des_interviews}}. {% endif %}
+                      {% if role_context.bereichsrollen %}Rollen dort: {{role_context.bereichsrollen|join(', ')}}. {% endif %}
+                      Keine festgelegte Prozesszuständigkeit.
+                    </p>
+                  </div>{% endif %}
+                  {% if answer_mode=='ai' %}
+                    <button class="btn btn-outline-secondary" name="command" value="manual">Diese Antwort ohne KI speichern und so fortfahren</button>
+                  {% else %}
+                    <p class="small">Beim Wechsel zur KI wird noch nicht gespeicherter Text nicht übernommen.</p>
+                    <button class="btn btn-outline-secondary" name="command" value="ai_question" formnovalidate>Zur KI wechseln und neue Frage stellen lassen</button>
+                  {% endif %}
+                </details>
+              {% endif %}
+            {% endif %}
+          </form>
+          <p class="interview-progress-note small mt-2 mb-0" role="status" aria-live="polite"></p>
         {% else %}
-          <h2 class="h5" id="next-question">Interview prüfen</h2>
-          <p>Sieh dir den Prozessentwurf an. Du kannst offene Punkte erneut beantworten oder sie deutlich gekennzeichnet in den Entwurf übernehmen.</p>
+          <h2 class="h5" id="next-question">Interview bereit zur Vorschau</h2>
+          <p>Es stehen keine weiteren Fragen an. Prüfe den Ablauf und entscheide dann, ob du ihn in den Wissensraum übernimmst.</p>
+          <a class="btn btn-primary" href="{{review_url}}">Ablauf und offene Punkte prüfen</a>
         {% endif %}
         {% if state.deferred %}
-        <form method="post" action="/wissen/interviews/{{item.id}}/antwort" class="mt-3">
-          <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="version" value="{{item.version}}">
-          <button class="btn btn-outline-secondary btn-sm" name="command" value="revisit">Übersprungene Fragen erneut stellen</button>
+        <form method="post" action="{{base}}/antwort" class="mt-3">
+          {% include "_knowledge_interview_fields.html" %}
+          <button class="btn btn-outline-secondary btn-sm" name="command" value="revisit">Übersprungene Fragen wieder aufnehmen</button>
         </form>
         {% endif %}
       </section>
-      {% include "_knowledge_decisions.html" %}
-      <section class="knowledge-form-card" aria-labelledby="draft-title">
-        <h2 class="h5" id="draft-title">Prozessentwurf speichern</h2>
-        <p class="small text-secondary">Es wird nichts veröffentlicht. Eine fachlich berechtigte zweite Person muss den Entwurf wie gewohnt prüfen und freigeben.</p>
-        {% if can_draft %}
-        <form method="post" action="/wissen/interviews/{{item.id}}/entwurf">
-          <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="version" value="{{item.version}}">
-          {% if gaps %}<div class="form-check mb-3"><input class="form-check-input" type="checkbox" value="1" name="acknowledge_gaps" id="acknowledge-gaps" required><label class="form-check-label" for="acknowledge-gaps">Offene Punkte ausdrücklich als Lücken übernehmen</label></div>{% endif %}
-          <button class="btn btn-primary">Als Prozessentwurf speichern</button>
-        </form>
-        {% else %}<p class="small mb-0">Erfasse mindestens eine konkrete Tätigkeit, bevor du den Entwurf speicherst.</p>{% endif %}
-      </section>
-    </div>
-    <aside class="col-12 col-xl-5" aria-labelledby="preview-title">
-      <section class="knowledge-form-card text-break">
-        <h2 class="h5" id="preview-title">Prozessvorschau</h2>
-        <p class="small text-secondary">{{gaps|length}} offene Punkte. Nur Angaben aus deinen Antworten werden übernommen.</p>
-        {% if can_draft %}
-        <details class="mb-2"><summary class="mb-2">BPMN-Prozess anzeigen</summary>
-          <div class="knowledge-bpmn-canvas" tabindex="0" role="region" aria-label="Scrollbares BPMN-Diagramm">
-            <img src="/wissen/interviews/{{item.id}}/vorschau.svg" loading="lazy" alt="BPMN-Diagramm des beschriebenen Hauptablaufs. Die Textfassung und offene Punkte folgen darunter.">
-          </div>
-        </details>
-        <a class="btn btn-outline-secondary btn-sm mb-2" href="/wissen/interviews/{{item.id}}/vorschau.bpmn"><i class="fa-solid fa-diagram-project me-1" aria-hidden="true"></i>BPMN-Vorschau herunterladen</a>{% endif %}
-        <details {% if not question %}open{% endif %}><summary class="mb-2">Entwurf und Lücken anzeigen</summary><div class="knowledge-markdown">{{preview}}</div></details>
-      </section>
-    </aside>
-  </div>
-  <details class="mt-3"><summary class="small">Interview verwerfen</summary>
-    <form method="post" action="/wissen/interviews/{{item.id}}/verwerfen" class="mt-2">
-      <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="version" value="{{item.version}}">
-      <button class="btn btn-danger btn-sm">Private Interviewnotizen löschen</button>
-    </form>
-  </details>
+      <div class="interview-status small" data-interview-ai-status="{{ai_status_code}}">
+        <strong>{{'KI verfügbar' if provider_name else 'KI nicht verfügbar'}}</strong>
+        <span>{{ai_status_message}}{% if not provider_name %} Du kannst ohne KI fortfahren.{% endif %}</span>
+        {% if ai_admin_href %}<a href="{{ai_admin_href}}">KI-Einstellungen in der Verwaltung öffnen</a>{% endif %}
+      </div>
+    {% endif %}
+    <details class="interview-discard small">
+      <summary>Privates Interview löschen</summary>
+      <p class="mt-2">Löscht die Antworten und Notizen dieses Interviews. Der Vorgang lässt sich nicht rückgängig machen.</p>
+      <form method="post" action="{{base}}/verwerfen">
+        {% include "_knowledge_interview_fields.html" %}
+        <button class="btn btn-outline-danger">Interview und private Antworten endgültig löschen</button>
+      </form>
+    </details>
   {% endif %}
 </div>
 {% endblock %}
+
+{% block scripts %}<script src="/static/knowledge-interview.js" defer></script>{% endblock %}

@@ -224,8 +224,11 @@ Provider zuweisen. Außerdem müssen das KI-Modul und der KI-Chat verfügbar
 sein und die Person die KI-Berechtigung im gewählten Wissensraum haben. Es
 gibt keinen automatischen Rückgriff auf das allgemeine Chatprofil.
 
-Mit **KI-Interview starten** und **Mit KI antworten** bestimmt das Modell
-die nächste sinnvolle offene Frage und formuliert sie passend zum Prozess.
+Mit **KI-Interview starten** wählst du den KI-Modus; **Antwort mit KI auswerten**
+speichert belegte Angaben und lässt das Modell die nächste offene Frage
+formulieren. **Antwort speichern und weiter** bleibt im geführten Modus ohne
+KI. **Ohne Antwort weiter** markiert diesen Punkt als Lücke. Bereits
+gespeicherte Antworten bleiben beim Verlassen des Interviews erhalten.
 Bei widersprüchlichen Angaben fragt TAKT nach und übernimmt keine der beiden
 als bestätigt, bis du dich entschieden hast. Ungeklärte Widersprüche bleiben
 als Lücken sichtbar. Bei einem Ausfall kannst du ohne KI weiterarbeiten.
@@ -247,11 +250,14 @@ hinterlegte eigene Stellenbezeichnung, Hauptzuordnung und scoped Rollen im
 Zielbereich hinzu. Das sind Hinweise für Rückfragen, keine Prozessbelege
 oder neuen Rechte. Andere Artikel, Profilfelder und vollständige
 Gesprächsprotokolle werden nicht übermittelt. Nur wörtlich belegte Ausschnitte
-können Felder füllen. **Antwort übernehmen** sendet nichts zum Provider.
+können Felder füllen. Die Schaltflächen ohne KI senden nichts an den Provider.
 
-Das laufende Interview ist privat. Beim Speichern entsteht eine reguläre,
-unveröffentlichte Prozessbeschreibung im Zielraum; die vorläufigen
-Interviewnotizen werden dabei geleert. Fehlende Angaben müssen ausdrücklich
+Das laufende Interview ist privat. Unter **Ablauf prüfen und übernehmen**
+kannst du die Textfassung und das Diagramm ansehen oder eine BPMN-Datei
+herunterladen. Das allein ändert keine Wissensbeiträge. Erst
+**Unveröffentlichten Entwurf anlegen** erstellt eine reguläre
+Prozessbeschreibung im Zielraum und schließt das Interview ab; die
+vorläufigen Interviewnotizen werden dabei geleert. Fehlende Angaben müssen ausdrücklich
 als Lücken übernommen werden. Bearbeitung, fachliche Prüfung und unabhängige
 Freigabe laufen anschließend über den bestehenden Wissensprozess. Genannte
 Rollen sind Interviewangaben, keine Änderungen am Organigramm oder an

@@ -28,7 +28,7 @@ def _url(row):
 
 
 def _page(request, db, user, row, space, *, answer="", error="", code=200,
-          decision_after=-1, decision_values=None, decision_error=""):
+          decision_after=-1, decision_values=None, decision_error="", view="interview"):
     state = json.loads(row.state_json)
     status = interview_provider_status(db, user, space) if not row.finished else None
     provider = status.provider if status else None
@@ -56,7 +56,10 @@ def _page(request, db, user, row, space, *, answer="", error="", code=200,
                       decision_values=decision_values or model_decisions.get(selected_after, {}),
                       decision_hint=state.get("decision_hints", {}).get(str(selected_after), ""),
                       model_decisions=model_decisions, decision_error=decision_error,
-                      continuations=decisions.continuations(state) if decision_steps else {})
+                      continuations=decisions.continuations(state) if decision_steps else {},
+                      review_view=view == "review",
+                      answer_mode=("ai" if provider and state.get("answer_mode", "ai" if state.get("agent_next") else "manual") == "ai"
+                                   else "manual"))
     response.status_code = code
     response.headers["Cache-Control"] = "no-store, private"
     return response
@@ -106,11 +109,12 @@ def start_interview(request: Request, space_id: int = Form(...), title: str = Fo
 
 
 @app.get("/wissen/interviews/{interview_id:int}")
-def show_interview(request: Request, interview_id: int, decision_after: int = -1,
+def show_interview(request: Request, interview_id: int, decision_after: int = -1, view: str = "interview",
                    user: User = Depends(current_user),
                    db: Session = Depends(get_db)):
     row, space = _owned(db, user, interview_id)
-    return _page(request, db, user, row, space, decision_after=decision_after)
+    return _page(request, db, user, row, space, decision_after=decision_after,
+                 view="review" if decision_after >= 0 else view)
 
 
 @app.post("/wissen/interviews/{interview_id:int}/antwort", dependencies=[Depends(check_csrf)])
@@ -134,6 +138,9 @@ async def answer_interview(request: Request, interview_id: int, version: int = F
     elif command in {"keep_previous", "use_proposed"}:
         if not question or not interview.resolve(state, question["id"], command == "use_proposed"):
             raise HTTPException(409, "Es gibt an dieser Stelle keinen offenen Widerspruch.")
+    elif command == "manual_mode":
+        state["answer_mode"] = "manual"
+        state.pop("agent_next", None)
     elif command == "revisit":
         state["deferred"].clear()
     elif command == "skip" and question:
@@ -182,10 +189,13 @@ async def answer_interview(request: Request, interview_id: int, version: int = F
             if command == "ai" and interview.add_decision_hint(state, result, answer, question):
                 applied += 1
             next_selected = interview.set_agent_question(state, result, candidates)
+            if applied or next_selected:
+                state["answer_mode"] = "ai"
             if not applied and next_selected and command == "ai":
                 flash(request, "Aus der Antwort wurde noch keine eindeutige Angabe übernommen. Der Agent fragt nach.")
         else:
             state.pop("agent_next", None)
+            state["answer_mode"] = "manual"
             allowed = {question["id"]: question["label"]}
             applied = interview.apply(state, {question["id"]: answer}, answer, allowed)
             next_selected = False
@@ -217,7 +227,7 @@ def save_decision(request: Request, interview_id: int, version: int = Form(...),
             values = {"question": question[:120], "paths": [{"label": label_a[:120], "target": target_a[:6]},
                                                              {"label": label_b[:120], "target": target_b[:6]}]}
             return _page(request, db, user, row, space, code=422, decision_after=anchor,
-                         decision_values=values, decision_error=str(exc))
+                         decision_values=values, decision_error=str(exc), view="review")
         state.setdefault("decisions", {})[key] = choice
         state.setdefault("decision_hints", {}).pop(key, None)
         state.setdefault("continuations", {}).pop(key, None)
@@ -227,7 +237,7 @@ def save_decision(request: Request, interview_id: int, version: int = Form(...),
             state.setdefault("continuations", {})[key] = decisions.define_next(state, anchor, target_a)
         except ValueError as exc:
             return _page(request, db, user, row, space, code=422, decision_after=anchor,
-                         decision_error=str(exc))
+                         decision_error=str(exc), view="review")
         flash(request, "Der Folgeschritt ist bestätigt.")
     elif command == "remove_next" and key in state.get("continuations", {}):
         state["continuations"].pop(key)
@@ -240,7 +250,7 @@ def save_decision(request: Request, interview_id: int, version: int = Form(...),
         raise HTTPException(422, "Unbekannte Aktion für diese Entscheidung.")
     _advance(db, row, version, state_json=json.dumps(state, ensure_ascii=False))
     db.commit()
-    return redirect(f"{_url(row)}?decision_after={anchor}#process-decisions")
+    return redirect(f"{_url(row)}?view=review&decision_after={anchor}#process-decisions")
 
 
 def _preview_xml(db, user, interview_id):
@@ -274,7 +284,7 @@ def draft_interview(request: Request, interview_id: int, version: int = Form(...
         raise HTTPException(409, "Dieses Interview ist bereits abgeschlossen.")
     state = json.loads(row.state_json)
     if not interview.has_process(state) or (interview.gaps(state) and not acknowledge_gaps):
-        return _page(request, db, user, row, space, code=422,
+        return _page(request, db, user, row, space, code=422, view="review",
                      error="Erfasse mindestens eine Tätigkeit und bestätige verbleibende Lücken.")
     title, body = _require_text(row.title, interview.markdown(state))
     _advance(db, row, version, finished=True, state_json=json.dumps(interview.initial()))

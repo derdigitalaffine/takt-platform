@@ -72,7 +72,11 @@ def exercise(page):
     capture(page,'tasks-desktop')
     page.set_viewport_size({'width':390,'height':844})
     no_horizontal_scroll(page)
-    assert page.get_by_role('region', name=re.compile('^Überfällig')).bounding_box()['y'] < 730
+    # Check what actually fits on screen: font/layout variation need not
+    # satisfy a hard-coded vertical coordinate after a viewport resize.
+    overdue = page.get_by_role('region', name=re.compile('^Überfällig'))
+    expect(overdue.get_by_role('heading', name=re.compile('^Überfällig'))).to_be_in_viewport()
+    expect(overdue.get_by_role('link', name='Präsentation vorbereiten')).to_be_in_viewport()
     capture(page,'tasks-mobile')
     page.emulate_media(color_scheme='dark')
     expect(page.locator('html')).to_have_attribute('data-bs-theme','dark')
