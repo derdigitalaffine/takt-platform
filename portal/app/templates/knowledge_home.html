@@ -33,7 +33,7 @@
   <div class="knowledge-section-title"><h2>{{'Suchergebnisse' if q else 'Aktuelle Wissensbeiträge'}}</h2><span class="text-secondary small">{{articles|length}} angezeigt</span></div>
   <div class="knowledge-list">
   {% for item,space in articles %}
-    <a href="/wissen/artikel/{{item.id}}" class="knowledge-list-row"><span class="knowledge-small-icon"><i class="fa-solid {{'fa-diagram-project' if item.kind=='process' else 'fa-file-lines'}}"></i></span><span class="knowledge-list-copy"><strong>{{item.title}}</strong><small>{{space.title}} · {{kinds[item.kind]}}</small></span><span class="knowledge-status knowledge-status-{{item.status}}">{{statuses[item.status]}}</span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>
+    <a href="/wissen/artikel/{{item.id}}" class="knowledge-list-row"><span class="knowledge-small-icon"><i class="fa-solid {{'fa-diagram-project' if item.kind=='process' else 'fa-file-lines'}}"></i></span><span class="knowledge-list-copy"><strong>{{item.title}}</strong><small>{% if space %}{{space.title}} · {% endif %}{{kinds[item.kind]}}</small></span><span class="knowledge-status knowledge-status-{{item.status}}">{{statuses[item.status]}}</span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>
   {% else %}
     <p class="knowledge-empty">{{'Keine berechtigten Treffer für diese Suche.' if q else 'Noch keine verfügbaren Wissensartikel.'}}</p>
   {% endfor %}

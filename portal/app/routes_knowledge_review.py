@@ -139,7 +139,8 @@ def amendment_page(request: Request, article_id: int,
         lineterm="",
     ))[:15000]
     return render(
-        request, "knowledge_amendment.html", user, space=space, item=article,
+        request, "knowledge_amendment.html", user,
+        space=space if km.allowed(db, user, space) else None, item=article,
         proposal=proposal, history=rows, difference=comparison,
         kinds=km.KINDS,
         can_edit=km.allowed(db, user, space, "edit", article),

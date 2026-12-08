@@ -1,7 +1,7 @@
 """Manual, organization-scoped TAKT Wissen UI; no implicit AI/RAG ingestion."""
 from fastapi import Depends, Form, HTTPException, Request, Response
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session, load_only
 
 from . import knowledge as km
 from .db import Organization, User
@@ -55,21 +55,43 @@ def knowledge_home(request: Request, q: str = "",
     q = q.strip()[:120]
     spaces = [s for s in db.scalars(select(KnowledgeSpace).order_by(KnowledgeSpace.title))
               if km.allowed(db, user, s)]
-    query = select(KnowledgeArticle).order_by(KnowledgeArticle.updated_at.desc())
+    space_ids = {space.id for space in spaces}
+    query = (select(KnowledgeArticle, KnowledgeSpace).join(KnowledgeSpace)
+             .options(load_only(KnowledgeArticle.id, KnowledgeArticle.space_id,
+                                KnowledgeArticle.owner_id, KnowledgeArticle.title,
+                                KnowledgeArticle.kind, KnowledgeArticle.status, KnowledgeArticle.scope))
+             .order_by(KnowledgeArticle.updated_at.desc(), KnowledgeArticle.id.desc()))
     if q:
-        from sqlalchemy import or_
         pattern = _like(q)
         query = query.where(or_(
             KnowledgeArticle.title.ilike(pattern, escape="\\"),
             KnowledgeArticle.body_md.ilike(pattern, escape="\\"),
         ))
+    if not any(user.can(km.CAP_PERMS[cap]) for cap in ("edit", "publish", "manage")):
+        query = query.where(KnowledgeArticle.status == "published")
+    if not user.is_admin and len(space_ids) <= 500:
+        # Candidate reduction, not authorization. A restricted article can
+        # be explicitly shared even when its parent room is not visible.
+        explicit_read = select(KnowledgeGrant.id).where(
+            KnowledgeGrant.resource_kind == "article",
+            KnowledgeGrant.resource_id == KnowledgeArticle.id,
+            KnowledgeGrant.capability == "read",
+            KnowledgeGrant.effect == "allow",
+        ).exists()
+        query = query.where(or_(KnowledgeArticle.space_id.in_(space_ids),
+                                KnowledgeArticle.owner_id == user.id, explicit_read))
     articles = []
-    for item in db.scalars(query.limit(1000)):
-        s = db.get(KnowledgeSpace, item.space_id)
-        if km.allowed(db, user, s, article=item):
-            articles.append((item, s))
-        if len(articles) >= 60:
-            break
+    # Apply the limit after ACL filtering: hidden newer drafts/matches must
+    # not displace readable results. Fetch candidates in bounded batches.
+    result = db.execute(query.execution_options(yield_per=100))
+    try:
+        for item, space in result:
+            if km.allowed(db, user, space, article=item):
+                articles.append((item, space if space.id in space_ids else None))
+            if len(articles) == 60:
+                break
+    finally:
+        result.close()
     orgs = [o for o in db.scalars(select(Organization).where(
         Organization.active.is_(True)).order_by(Organization.name))
         if km.can_create_space(db, user, o.id)]
@@ -192,14 +214,15 @@ def knowledge_article(request: Request, article_id: int,
                       db: Session = Depends(get_db)):
     _reader(user, db)
     space, item = _article(db, user, article_id)
-    history = list(db.scalars(select(KnowledgeRevision).where(
-        KnowledgeRevision.article_id == item.id).order_by(
-        KnowledgeRevision.version.desc()).limit(30)))
+    can_edit = km.allowed(db, user, space, "edit", item)
+    can_publish = km.allowed(db, user, space, "publish", item)
+    revision_query = select(KnowledgeRevision).where(KnowledgeRevision.article_id == item.id)
+    if not (can_edit or can_publish or km.allowed(db, user, space, "manage", item)):
+        revision_query = revision_query.where(KnowledgeRevision.status == "published")
+    history = list(db.scalars(revision_query.order_by(KnowledgeRevision.version.desc()).limit(30)))
     grants = list(db.scalars(select(KnowledgeGrant).where(
         KnowledgeGrant.resource_kind == "article", KnowledgeGrant.resource_id == item.id
     ))) if user.is_admin else []
-    can_edit = km.allowed(db, user, space, "edit", item)
-    can_publish = km.allowed(db, user, space, "publish", item)
     # Editors/reviewers only: the existence of pending drafts is itself sensitive.
     proposal = db.scalar(select(KnowledgeAmendment).where(
         KnowledgeAmendment.article_id == item.id
@@ -207,7 +230,8 @@ def knowledge_article(request: Request, article_id: int,
     if proposal and proposal.status == "applied":
         proposal = None
     diagram = db.get(KnowledgeProcessDiagram, item.id) if item.kind == "process" else None
-    return render(request, "knowledge_article.html", user, space=space,
+    return render(request, "knowledge_article.html", user,
+                  space=space if km.allowed(db, user, space) else None,
                   bpmn_available=bool(diagram and diagram.source_digest == diagram_digest(item)),
                   bpmn_outdated=bool(diagram and diagram.source_digest != diagram_digest(item)),
                   item=item, history=history, grants=grants, proposal=proposal,

@@ -137,7 +137,16 @@ def knowledge_review_queue(request: Request,
          if km.can_confirm_review(db, user, space, item)),
         (due_page - 1) * page_size, due_page * page_size + 1,
     ))
+    visible_rooms = {}
+
+    def visible_names(rows):
+        for item, space in rows:
+            if space.id not in visible_rooms:
+                visible_rooms[space.id] = km.allowed(db, user, space)
+            yield (item, space if visible_rooms[space.id] else None)
+
     return render(request, "knowledge_reviews.html", user,
-                  articles=articles, amendments=amendments, due=due[:page_size],
+                  articles=list(visible_names(articles)), amendments=list(visible_names(amendments)),
+                  due=list(visible_names(due[:page_size])),
                   due_page=due_page, more_due=len(due) > page_size,
                   today=today, deadline=deadline)
