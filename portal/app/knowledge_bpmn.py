@@ -4,7 +4,10 @@ The ordered interview is the only source of control flow. Open or contested
 fields remain visible gaps; free-text exceptions are documentation, not routes.
 """
 import re
+from collections import defaultdict
 from xml.etree import ElementTree as ET
+
+from . import knowledge_decisions as decisions
 
 BPMN = "http://www.omg.org/spec/BPMN/20100524/MODEL"
 BPMNDI = "http://www.omg.org/spec/BPMN/20100524/DI"
@@ -41,6 +44,8 @@ def render_bpmn(title: str, state: dict) -> bytes:
     facts = state.get("facts", {})
     steps = state.get("steps", ())
     conflicts = state.get("conflicts", {})
+    confirmed = decisions.effective(state)
+    direct = decisions.continuations(state)
 
     def field(values, origin, key):
         current = _text(values.get(key))
@@ -76,6 +81,12 @@ def render_bpmn(title: str, state: dict) -> bytes:
                 if (gap := field(step, origin, key)[1])
             ],
         })
+        if i in confirmed:
+            choice = confirmed[i]
+            flow_nodes.append({
+                "id": f"Gateway_{i + 1}", "tag": "exclusiveGateway", "title": _brief(choice["question"]),
+                "details": _text(choice["question"]), "role": role, "paths": choice["paths"],
+            })
     if not steps:
         flow_nodes.append({"id": "Task_1", "tag": "task", "title": "Tätigkeit offen",
                            "details": "Es wurde noch keine Tätigkeit erfasst.", "role": ""})
@@ -112,17 +123,34 @@ def render_bpmn(title: str, state: dict) -> bytes:
                     _add(lane, BPMN, "flowNodeRef", node["id"])
 
     flows = []
+    def node_id(target):
+        return "EndEvent_1" if target == decisions.END else f"Task_{target + 1}"
+
     for i, node in enumerate(flow_nodes):
-        elem = _add(process, BPMN, node["tag"], id=node["id"], name=node["title"])
+        override = next((target for idx, target in direct.items() if node["id"] == f"Task_{idx + 1}"), None)
+        targets = [(node_id(path["target"]), path["label"], True) for path in node.get("paths", [])]
+        if override is not None:
+            targets = [(node_id(override), "", node_id(override) != flow_nodes[i + 1]["id"])]
+        if not targets and i < len(flow_nodes) - 1:
+            targets = [(flow_nodes[i + 1]["id"], "", False)]
+        for target, label, needs_rail in targets:
+            flows.append((f"Flow_{len(flows) + 1}", node["id"], target, label, needs_rail))
+
+    incoming, outgoing = defaultdict(list), defaultdict(list)
+    for edge_id, source, target, _, _ in flows:
+        outgoing[source].append(edge_id)
+        incoming[target].append(edge_id)
+    for node in flow_nodes:
+        attrs = {"gatewayDirection": "Diverging"} if node["tag"] == "exclusiveGateway" else {}
+        elem = _add(process, BPMN, node["tag"], id=node["id"], name=node["title"], **attrs)
         _add(elem, BPMN, "documentation", node["details"])
-        if i:
-            _add(elem, BPMN, "incoming", f"Flow_{i}")
-        if i < len(flow_nodes) - 1:
-            edge = f"Flow_{i + 1}"
-            _add(elem, BPMN, "outgoing", edge)
-            flows.append((edge, node["id"], flow_nodes[i + 1]["id"]))
-    for edge, source, target in flows:
-        _add(process, BPMN, "sequenceFlow", id=edge, sourceRef=source, targetRef=target)
+        for edge_id in incoming[node["id"]]:
+            _add(elem, BPMN, "incoming", edge_id)
+        for edge_id in outgoing[node["id"]]:
+            _add(elem, BPMN, "outgoing", edge_id)
+    for edge_id, source, target, label, _ in flows:
+        attrs = {"name": _text(label)} if label else {}
+        _add(process, BPMN, "sequenceFlow", id=edge_id, sourceRef=source, targetRef=target, **attrs)
 
     # Show exceptional paths and process ownership without guessing gateways.
     annotation_id = "Annotation_Review"
@@ -131,7 +159,9 @@ def render_bpmn(title: str, state: dict) -> bytes:
     _add(annotation, BPMN, "text", "\n".join((
         note(facts, "general", "owner", "Prozessverantwortung"),
         note(facts, "general", "exceptions", "Ausnahmen"),
-        "Nur der beschriebene Hauptablauf ist als Pfad modelliert.",
+        ("Nur ausdrücklich bestätigte Entscheidungen sind als Verzweigung modelliert."
+         if confirmed else "Nur der beschriebene Hauptablauf ist als Pfad modelliert."),
+        *(f"{label}: {question}" for _, label, question in decisions.problems(state)),
     )))
     _add(process, BPMN, "association", id=association_id, sourceRef=flow_nodes[0]["id"],
          targetRef=annotation_id, associationDirection="None")
@@ -158,15 +188,17 @@ def render_bpmn(title: str, state: dict) -> bytes:
         item = _add(plane, BPMNDI, "BPMNEdge", id=f"{element}_di", bpmnElement=element)
         for x, y in points:
             _add(item, DI, "waypoint", x=x, y=y)
+        return item
 
-    origin_x, origin_y, row_height, stride = 120, 70, 181, 215
+    route_count = sum(needs_rail for _, _, _, _, needs_rail in flows)
+    origin_x, origin_y, row_height, stride = 120, 70 + 27 * route_count, 181, 215
     for i, _role in enumerate(roles):
         shape(f"Lane_{i + 1}", 30, origin_y + i * row_height,
               origin_x + (len(flow_nodes) - 1) * stride + 160, row_height, isHorizontal="true")
 
     bounds = {}
     for i, node in enumerate(flow_nodes):
-        w, h = (142, 74) if node["tag"] == "task" else (36, 36)
+        w, h = {"task": (142, 74), "exclusiveGateway": (50, 50)}.get(node["tag"], (36, 36))
         center_x = origin_x + i * stride
         center_y = origin_y + (roles.index(node["role"]) if roles else 0) * row_height + 52
         x, y = center_x - w / 2, center_y - h / 2
@@ -175,13 +207,27 @@ def render_bpmn(title: str, state: dict) -> bytes:
         if node["tag"] != "task":
             label = _add(item, BPMNDI, "BPMNLabel")
             _add(label, DC, "Bounds", x=center_x - 74, y=y + h + 5, width=148, height=42)
-    for identifier, source, target in flows:
+    rail = 0
+    for identifier, source, target, text, needs_rail in flows:
         x, y, w, h = bounds[source]
         xe, ye, _, he = bounds[target]
         start, end = (x + w, y + h / 2), (xe, ye + he / 2)
-        mid_x = (start[0] + end[0]) / 2
-        points = [start, end] if start[1] == end[1] else [start, (mid_x, start[1]), (mid_x, end[1]), end]
-        edge(identifier, points)
+        if needs_rail:
+            # Separate labelled rails above the lanes avoid drawing long,
+            # backward or skipping paths through intermediate task boxes.
+            rail_y = origin_y - 20 - rail * 27
+            rail += 1
+            from_x, to_x = start[0] + 20, end[0] - 20
+            item = edge(identifier, [start, (from_x, start[1]), (from_x, rail_y),
+                                     (to_x, rail_y), (to_x, end[1]), end])
+            if text:
+                label = _add(item, BPMNDI, "BPMNLabel")
+                center = (from_x + to_x) / 2
+                _add(label, DC, "Bounds", x=center - 74, y=rail_y - 20, width=148, height=20)
+        else:
+            mid_x = (start[0] + end[0]) / 2
+            points = [start, end] if start[1] == end[1] else [start, (mid_x, start[1]), (mid_x, end[1]), end]
+            edge(identifier, points)
 
     for ann_id, assoc_id, node_id in gap_annotations:
         x, y, w, h = bounds[node_id]

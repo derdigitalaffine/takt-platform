@@ -13,6 +13,11 @@
       {% if item.article_id %}<a class="btn btn-primary" href="/wissen/artikel/{{item.article_id}}">Prozessentwurf öffnen</a>{% else %}<p>Der zugehörige Entwurf ist nicht mehr verfügbar.</p>{% endif %}
     </section>
   {% else %}
+  <div class="border rounded-3 mb-3 p-3 d-flex align-items-center flex-wrap justify-content-between gap-2" data-interview-ai-status="{{ai_status_code}}">
+    <div><strong>{{'KI-Interviewer verfügbar' if provider_name else 'KI-Interviewer nicht verfügbar'}}</strong>
+    <p class="small text-secondary mb-0">{{ai_status_message}}{% if not provider_name %} Du kannst das Interview manuell fortsetzen.{% endif %}</p></div>
+    {% if ai_admin_href %}<a class="btn btn-outline-primary btn-sm" href="{{ai_admin_href}}">KI-Konfiguration öffnen</a>{% endif %}
+  </div>
   <div class="row g-3">
     <div class="col-12 col-xl-7">
       <section class="knowledge-form-card mb-3" aria-labelledby="next-question">
@@ -79,6 +84,7 @@
         </form>
         {% endif %}
       </section>
+      {% include "_knowledge_decisions.html" %}
       <section class="knowledge-form-card" aria-labelledby="draft-title">
         <h2 class="h5" id="draft-title">Prozessentwurf speichern</h2>
         <p class="small text-secondary">Es wird nichts veröffentlicht. Eine fachlich berechtigte zweite Person muss den Entwurf wie gewohnt prüfen und freigeben.</p>

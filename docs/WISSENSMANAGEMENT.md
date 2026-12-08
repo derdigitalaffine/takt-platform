@@ -267,3 +267,22 @@ bleiben sichtbar; es werden keine Verzweigungen hinzuerfunden. Das Diagramm ist 
 Entwurf sichtbar. An beiden Stellen ist die BPMN-Datei herunterladbar. Der Download übernimmt dessen Zugriffsrechte. Ändert sich
 der fachliche Inhalt des Artikels später, wird das alte Modell nicht mehr als
 aktuelle Fassung angeboten.
+
+
+### Verzweigungen und KI-Status
+
+Zeigt das Interview **KI-Interviewer nicht verfügbar**, steht der konkrete
+Grund direkt am Einstieg: deaktiviertes KI-Modul, fehlende Kontoberechtigung,
+fehlende KI-Freigabe im Wissensraum oder eine unvollständige Modellzuweisung.
+Ein Chat-Standardmodell allein aktiviert keine vertraulichen Interviews.
+Administratoren können von dort zur passenden Konfiguration wechseln.
+
+Unter **Entscheidungen und alternative Wege** lassen sich nach einem
+bestätigten Schritt zwei benannte Ausgänge mit festen Zielen hinterlegen.
+BPMN zeigt daraus exklusive Entscheidungen mit beschrifteten Pfaden. Ein
+Ausgang kann zurück zu einer Prüfung oder direkt zum Prozessende führen.
+Für Folgeschritte ohne Entscheidung lässt sich der Weg ebenfalls explizit
+festlegen, etwa damit ein erfolgreicher Zweig nicht in die Nachforderung
+weiterläuft. KI-Hinweise ergänzen keine Pfade ohne Bestätigung. Nicht
+erreichbare Schritte und Pfade ohne Weg zum Ende erscheinen als offene
+Prüfpunkte. Das Modell ist Dokumentation und wird nicht automatisch ausgeführt.

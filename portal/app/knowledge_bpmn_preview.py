@@ -90,7 +90,7 @@ def render_bpmn_svg(xml: bytes) -> bytes:
         raise ValueError("BPMN diagram missing or too complex")
 
     known = {}
-    accept = {"lane", "task", "startEvent", "endEvent", "textAnnotation", "sequenceFlow", "association"}
+    accept = {"lane", "task", "startEvent", "endEvent", "exclusiveGateway", "textAnnotation", "sequenceFlow", "association"}
     for node in process.iter():
         if node.tag.startswith(f"{{{BPMN}}}") and (kind := node.tag.split("}")[-1]) in accept and node.get("id"):
             known[node.get("id")] = (kind, node)
@@ -113,7 +113,13 @@ def render_bpmn_svg(xml: bytes) -> bytes:
             points = [(_number(p, "x"), _number(p, "y")) for p in item.findall("di:waypoint", NS)]
             if not 2 <= len(points) <= 64:
                 raise ValueError("Invalid BPMN diagram edge")
-            edges.append((kind, points))
+            label = item.find("d:BPMNLabel/dc:Bounds", NS)
+            label_box = _box(label) if label is not None else None
+            edges.append((kind, points, node.get("name", ""), label_box))
+            if label_box:
+                lx, ly, lw, lh = label_box
+                xs.extend((lx, lx + lw))
+                ys.extend((ly, ly + lh))
             xs.extend(x for x, _ in points)
             ys.extend(y for _, y in points)
     if not shapes:
@@ -137,8 +143,11 @@ def render_bpmn_svg(xml: bytes) -> bytes:
             _node(group, "title", name)
             _node(group, "rect", x=sx, y=sy, width=sw, height=sh, **{"class": "lane"})
             _label(group, name, sx + 10, sy + 15, sw - 20, 1, style="lane-title", font=12)
-    for kind, points in edges:
+    for kind, points, title, label in edges:
         _node(svg, "polyline", points=" ".join(f"{px},{py}" for px, py in points), **{"class": kind})
+        if title and label:
+            lx, ly, lw, lh = label
+            _label(svg, title, lx + lw / 2, ly + 14, lw, 1, centered=True)
     for kind, node, (sx, sy, sw, sh), label_box in shapes:
         if kind == "lane":
             continue
@@ -157,6 +166,14 @@ def render_bpmn_svg(xml: bytes) -> bytes:
             _node(group, "rect", x=sx, y=sy, width=sw, height=sh, rx=10,
                   **{"class": "task gap" if gap else "task"})
             _label(group, name, sx + sw / 2, sy + 21, sw - 16, 4, centered=True)
+        elif kind == "exclusiveGateway":
+            cx, cy = sx + sw / 2, sy + sh / 2
+            _node(group, "polygon", points=f"{cx},{sy} {sx+sw},{cy} {cx},{sy+sh} {sx},{cy}",
+                  fill="#eef5ff", stroke="#305275", stroke_width=2)
+            _node(group, "path", d=f"M{cx-8},{cy-8} l16,16 M{cx+8},{cy-8} l-16,16",
+                  fill="none", stroke="#305275", stroke_width=2)
+            lx, ly, lw, lh = label_box or (sx, sy + sh, max(sw, 120), 42)
+            _label(group, name, lx + lw / 2, ly + 12, lw - 6, max(1, int(lh / 14)), centered=True)
         else:
             _node(group, "ellipse", cx=sx + sw / 2, cy=sy + sh / 2, rx=sw / 2, ry=sh / 2,
                   **{"class": f"{kind} gap" if gap else kind})
