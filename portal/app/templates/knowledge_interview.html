@@ -20,7 +20,9 @@
       <a href="{{review_url}}" {% if review_view %}aria-current="page"{% endif %}><span aria-hidden="true">2</span> Ablauf prüfen und übernehmen</a>
     </nav>
     <p class="interview-privacy small text-secondary"><i class="fa-solid fa-lock me-1" aria-hidden="true"></i>Privates Interview. Erst „Unveröffentlichten Entwurf anlegen“ speichert einen Beitrag in <strong>{{space.title}}</strong>.</p>
-    {% if error %}<p class="alert alert-danger" role="alert">{{error}}</p>{% endif %}
+    {% if error %}<div class="alert alert-danger" role="alert"><p class="{{'mb-1' if ai_error and answer else 'mb-0'}}">{{error}}</p>
+      {% if ai_error and answer %}<p class="small mb-0">Dein Text steht weiterhin im Eingabefeld. Es wurde keine neue Interviewantwort gespeichert.</p>{% endif %}
+    </div>{% endif %}
     {% if review_view %}
       <div class="interview-review-grid">
         <section class="knowledge-form-card" aria-labelledby="preview-title">
@@ -65,7 +67,7 @@
             <div class="interview-choice">
               <h3 class="h6">Mit KI-Interviewer</h3>
               <p class="small">Sendet den Prozesstitel an {{provider_name}}. Die KI formuliert daraus die erste Frage. Spätere Antworten werden erst beim Klick auf „Antwort mit KI auswerten“ gesendet.</p>
-              <button class="btn btn-primary" name="command" value="ai_question">KI-Interview starten</button>
+              <button class="btn btn-primary" name="command" value="ai_question">{{'KI-Start erneut versuchen' if ai_error else 'KI-Interview starten'}}</button>
             </div>
             <div class="interview-choice">
               <h3 class="h6">Ohne KI</h3>
@@ -100,18 +102,26 @@
               <textarea class="form-control" id="interview-answer" name="answer" rows="5" maxlength="{{2400 if provider_name else 500}}" aria-describedby="interview-answer-hint" required>{{answer}}</textarea>
               <p class="small text-secondary mt-2" id="interview-answer-hint">{% if answer_mode=='ai' %}Sendet die Antwort an {{provider_name}}. Die KI wertet sie aus und stellt die nächste Frage. Übernommene Angaben bleiben im privaten Interview.{% else %}Speichert die Antwort auf diese Frage im privaten Interview und öffnet die nächste Frage. Maximal 500 Zeichen, kein Versand an ein KI-Modell.{% endif %}</p>
               <div class="interview-actions">
-                {% if answer_mode=='ai' %}<button class="btn btn-primary" name="command" value="ai">Antwort mit KI auswerten</button>
+                {% if ai_error and provider_name %}
+                  <button class="btn btn-primary" name="command" value="{{ai_error}}" {% if ai_error == 'ai_question' %}formnovalidate{% endif %}>{{'KI-Frage erneut versuchen' if ai_error == 'ai_question' else 'KI-Auswertung erneut versuchen'}}</button>
+                  {% if answer and answer|length <= manual_answer_limit %}<button class="btn btn-outline-secondary" name="command" value="manual">Diese Antwort ohne KI speichern</button>
+                  {% elif not answer %}<button class="btn btn-outline-secondary" name="command" value="manual_mode" formnovalidate>Ohne KI fortfahren</button>{% endif %}
+                {% elif answer_mode=='ai' %}<button class="btn btn-primary" name="command" value="ai">Antwort mit KI auswerten</button>
                 {% else %}<button class="btn btn-primary" name="command" value="manual">Antwort speichern und weiter</button>{% endif %}
                 <button class="btn btn-link" name="command" value="skip" formnovalidate>Ohne Antwort weiter</button>
               </div>
-              <p class="small text-secondary mt-1">„Ohne Antwort weiter“ markiert den Punkt als Lücke. Nicht gespeicherter Text wird nicht übernommen.</p>
+              {% if ai_error and answer|length > manual_answer_limit %}
+                <p class="small text-secondary mt-1">Zum Speichern ohne KI kannst du den Text hier auf höchstens {{manual_answer_limit}} Zeichen kürzen. Nichts wurde abgeschnitten.</p>
+              {% else %}
+                <p class="small text-secondary mt-1">„Ohne Antwort weiter“ markiert den Punkt als Lücke. Nicht gespeicherter Text wird nicht übernommen.</p>
+              {% endif %}
               {% if provider_name %}
                 <details class="interview-secondary">
                   <summary>KI-Modus und gesendete Daten</summary>
                   <p class="small mt-2">Bei einem KI-Klick erhält {{provider_name}} den Prozesstitel, die aktuelle Antwort und bereits erfasste Angaben zum Prozessrahmen und diesem Schritt. {% if gemma_thinking %}Gemma 4 Thinking ist angefordert.{% endif %}</p>
                   {% if role_context %}
                   <div class="form-check mb-3">
-                    <input class="form-check-input" type="checkbox" id="include-role-context" name="include_role_context" value="1" {{'checked' if state.get('include_role_context') else ''}} aria-describedby="interview-role-preview">
+                    <input class="form-check-input" type="checkbox" id="include-role-context" name="include_role_context" value="1" {{'checked' if use_role_context else ''}} aria-describedby="interview-role-preview">
                     <label class="form-check-label" for="include-role-context">Eigene Position und Bereichsrollen bei KI-Klicks mitsenden</label>
                     <p class="form-text mb-0" id="interview-role-preview">
                       {% if role_context.stellenbezeichnung %}Stelle: {{role_context.stellenbezeichnung}}. {% endif %}
@@ -121,11 +131,15 @@
                       Keine festgelegte Prozesszuständigkeit.
                     </p>
                   </div>{% endif %}
-                  {% if answer_mode=='ai' %}
-                    <button class="btn btn-outline-secondary" name="command" value="manual">Diese Antwort ohne KI speichern und so fortfahren</button>
-                  {% else %}
-                    <p class="small">Beim Wechsel zur KI wird noch nicht gespeicherter Text nicht übernommen.</p>
-                    <button class="btn btn-outline-secondary" name="command" value="ai_question" formnovalidate>Zur KI wechseln und neue Frage stellen lassen</button>
+                  {% if not ai_error %}
+                    {% if answer_mode=='ai' %}
+                      <button class="btn btn-outline-secondary" name="command" value="manual">Diese Antwort ohne KI speichern und so fortfahren</button>
+                    {% else %}
+                      <p class="small">Beim Wechsel zur KI wird noch nicht gespeicherter Text nicht übernommen.</p>
+                      <button class="btn btn-outline-secondary" name="command" value="ai_question" formnovalidate>Zur KI wechseln und neue Frage stellen lassen</button>
+                    {% endif %}
+                  {% elif answer|length > manual_answer_limit %}
+                    <button class="btn btn-outline-secondary" name="command" value="manual">Gekürzte Antwort ohne KI speichern</button>
                   {% endif %}
                 </details>
               {% endif %}

@@ -292,3 +292,20 @@ festlegen, etwa damit ein erfolgreicher Zweig nicht in die Nachforderung
 weiterläuft. KI-Hinweise ergänzen keine Pfade ohne Bestätigung. Nicht
 erreichbare Schritte und Pfade ohne Weg zum Ende erscheinen als offene
 Prüfpunkte. Das Modell ist Dokumentation und wird nicht automatisch ausgeführt.
+
+### Wenn die KI-Auswertung abbricht
+
+Das Interview zeigt die konkrete Fehlerklasse (zum Beispiel Zeitlimit,
+Anfragelimit, Modellpfad oder Zugriff verweigert). Anbieterantworten,
+Zugangsdaten und interne Details werden dabei nicht angezeigt. Eine nicht
+übernommene Antwort bleibt im Eingabefeld und wird nicht als Interviewbeleg
+gespeichert. Du kannst dieselbe Auswertung erneut versuchen oder bis zu
+500 Zeichen für die aktuelle Frage ohne KI speichern.
+
+Lehnt die OpenAI-kompatible Schnittstelle `reasoning_effort` ausdrücklich ab,
+versucht TAKT genau einen weiteren Aufruf desselben freigegebenen Modells
+ohne diese Vorgabe. Ein Anbieter- oder Modellwechsel passiert nicht automatisch.
+Bei abgebrochener Gemma-Ausgabe kann TAKT einmal mit mehr Ausgabetokens
+nachfragen. Beide Versuche teilen sich das Zeitfenster des Interviews; beim
+Gemma-Interview sind maximal 120 Sekunden möglich und kürzere konfigurierte
+Provider-Timeouts bleiben wirksam.

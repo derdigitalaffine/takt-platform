@@ -34,14 +34,19 @@ with SessionLocal() as db:
 
 async def mock_complete(provider, messages, **options):
     """Only synthetic examples: no real model or outside network is used."""
-    assert provider.model_id == "gemma4:e4b" and options["reasoning_effort"] == "low"
+    assert provider.model_id == "gemma4:e4b"
     payload = json.loads(messages[-1]["content"])
     assert payload["titel"] == "Onlineantrag annehmen"
     assert "rollenhinweise" not in payload  # Not opted in.
     answer = payload["antwort"]
     if not answer:
+        if options.get("reasoning_effort"):
+            raise ai_provider.AIUnsupportedReasoning()
         return json.dumps({"evidence": {}, "conflicts": {},
                            "next": {"field": "general.trigger", "question": "Über welchen Kanal erreicht euch der Antrag?"}})
+    if answer == "Dieser Text bleibt nach einer Störung erhalten.":
+        raise ai_provider.AIProviderTimeout("Testdetail das nicht angezeigt wird")
+    assert options["reasoning_effort"] == "low"
     if payload["frage"] == "general.trigger":
         return json.dumps({"evidence": {"general.trigger": answer}, "conflicts": {},
                            "next": {"field": "general.owner", "question": "Wer trägt die Verantwortung für diesen Antragseingang?"}})
