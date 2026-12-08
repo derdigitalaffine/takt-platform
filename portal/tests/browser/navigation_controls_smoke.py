@@ -70,6 +70,24 @@ with tempfile.TemporaryDirectory(prefix='takt-navigation-') as root:
                 expect(p.locator('#pc').locator('..')).to_have_class(__import__('re').compile(r'\bclr-field\b'))
                 p.locator('#pc').click()
                 expect(p.locator('#clr-picker')).to_be_visible()
+                # A normal navigation should reuse the common public CSS,
+                # not send conditional requests for each unchanged stylesheet.
+                warm=browser.new_context()
+                try:
+                    first=warm.new_page()
+                    first.goto(BASE+'/login')
+                    cached_urls = first.evaluate(r"""() => performance.getEntriesByType('resource')
+                        .filter(e => /\/static\/(app|design-system|navigation)\.css\?v=/.test(e.name))
+                        .map(e => e.name)""")
+                    assert len(cached_urls)==3,cached_urls
+                    first.get_by_label('E-Mail',exact=True).fill('planner@example.org')
+                    first.get_by_label('Passwort',exact=True).fill('browser-test-password')
+                    first.get_by_role('button',name='Anmelden',exact=True).click()
+                    first.goto(BASE+'/resources')
+                    entries = first.evaluate("urls => performance.getEntriesByType('resource').filter(e => urls.includes(e.name)).map(e => [e.name,e.transferSize,e.decodedBodySize])", cached_urls)
+                    assert len(entries)==3 and all(size==0 and body>0 for _,size,body in entries),entries
+                finally:
+                    warm.close()
                 assert not errors,errors
                 ctx.close();browser.close()
         finally:

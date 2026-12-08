@@ -24,16 +24,16 @@
   <link rel="stylesheet" href="/static/vendor/tagify/tagify.css">
   <link rel="stylesheet" href="/static/vendor/sweetalert2/sweetalert2.min.css">
   {% if uses_color_picker %}<link rel="stylesheet" href="/static/vendor/coloris/coloris.min.css">{% endif %}
-  <link rel="stylesheet" href="/static/app.css">
-  <link rel="stylesheet" href="/static/person-picker.css">
-  <link rel="stylesheet" href="/static/agent.css">
-  <link rel="stylesheet" href="/static/calendars.css">
-  <link rel="stylesheet" href="/static/date-picker.css">
-  <link rel="stylesheet" href="/static/design-system.css">
+  <link rel="stylesheet" href="{{ shell_asset('app.css') }}">
+  <link rel="stylesheet" href="{{ shell_asset('person-picker.css') }}">
+  <link rel="stylesheet" href="{{ shell_asset('agent.css') }}">
+  <link rel="stylesheet" href="{{ shell_asset('calendars.css') }}">
+  <link rel="stylesheet" href="{{ shell_asset('date-picker.css') }}">
+  <link rel="stylesheet" href="{{ shell_asset('design-system.css') }}">
   <style>{{ ui.css | safe }}</style>
   {% block head %}{% endblock %}
-  <link rel="stylesheet" href="/static/navigation.css">
-  {% if user %}<link rel="stylesheet" href="/static/nav-modern.css">{% endif %}
+  <link rel="stylesheet" href="{{ shell_asset('navigation.css') }}">
+  {% if user %}<link rel="stylesheet" href="{{ shell_asset('nav-modern.css') }}">{% endif %}
 </head>
 <body>
 {% import "_macros.html" as m with context %}

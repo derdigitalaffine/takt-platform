@@ -144,7 +144,10 @@ app.add_middleware(
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 templates = Jinja2Templates(directory=BASE / "templates")
 templates.env.add_extension(csp.NonceExtension)
+from . import shell_assets  # noqa: E402
+
 templates.env.globals["csp_nonce"] = csp.current_nonce
+templates.env.globals["shell_asset"] = shell_assets.url
 _HANDLER_HASHES = " ".join(csp.handler_hashes(BASE / "templates"))
 templates.env.globals.update(brand=settings.brand_name, product=settings.brand_product)
 templates.env.globals["themes"] = branding.THEMES
@@ -340,10 +343,10 @@ async def _security_headers(request: Request, call_next):
         # Seiten mit persönlichen Daten nicht im Browser-Cache ablegen (gemeinsam genutzte Rechner, Zurück-Taste)
         response.headers.setdefault("Cache-Control", "no-store")
     if request.url.path.startswith("/static/"):
-        # Eigene Skripte/Stile nach einem Update sofort neu laden (Browser fragt mit ETag nach, meist 304);
-        # Bibliotheken unter vendor/ ändern sich selten und dürfen einen Tag im Cache bleiben.
-        response.headers.setdefault("Cache-Control", "public, max-age=86400" if request.url.path.startswith("/static/vendor/")
-                                    else "no-cache")
+        # Long-lived caching is opt-in and only valid for a URL fingerprint
+        # that matches the exact public asset. Old and unversioned URLs still revalidate.
+        response.headers.setdefault("Cache-Control", shell_assets.cache_control(
+            request.url.path, request.query_params.get("v"), response.status_code))
     return response
 
 
