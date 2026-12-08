@@ -7,8 +7,6 @@
 .sg-workspace h3 {font-size:1rem;font-weight:680;margin:0}
 .sg-workspace p {color:var(--bs-secondary-color);margin-bottom:0}
 .sg-eyebrow {color:var(--bs-secondary-color);font-size:.69rem;letter-spacing:.13em;font-weight:750}
-.sg-page-intro {display:flex;justify-content:space-between;align-items:center;gap:24px;margin-bottom:24px}
-.sg-intro-icon {width:88px;height:88px;display:grid;place-items:center;border-radius:24px;background:color-mix(in srgb,var(--bs-primary) 12%,transparent);color:var(--bs-primary);font-size:2rem}
 .sg-metrics {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:30px}
 .sg-metric {display:flex;flex-direction:column;gap:6px;border:1px solid var(--bs-border-color);border-radius:16px;padding:18px;background:var(--bs-body-bg)}
 .sg-metric span {color:var(--bs-secondary-color);font-size:.81rem}
@@ -91,7 +89,7 @@
 .sg-workspace input:focus-visible,.sg-workspace select:focus-visible,.sg-workspace button:focus-visible,.sg-workspace a:focus-visible {outline:3px solid color-mix(in srgb,var(--bs-primary) 45%,transparent);outline-offset:2px}
 @media(max-width:1150px) {.sg-structure-grid{grid-template-columns:1fr 1fr}.sg-editor-grid{grid-template-columns:minmax(275px,340px) 1fr}}
 @media(max-width:900px) {.sg-editor-grid{grid-template-columns:1fr}.sg-preview-column{position:static}.sg-preview-column>.sg-panel{margin-top:18px}}
-@media(max-width:650px) {.sg-metrics{grid-template-columns:1fr 1fr}.sg-structure-grid{grid-template-columns:1fr}.sg-editor-toolbar{display:block}.sg-toolbar-actions{margin-top:12px}.sg-intro-icon{display:none}.sg-page-intro{margin-top:10px}}
+@media(max-width:650px) {.sg-metrics{grid-template-columns:1fr 1fr}.sg-structure-grid{grid-template-columns:1fr}.sg-editor-toolbar{display:block}.sg-toolbar-actions{margin-top:12px}}
 @media(prefers-reduced-motion:reduce) {.sg-workspace *{transition:none!important;animation:none!important}}
 
 .sg-revisions {max-height:260px;overflow-y:auto;scrollbar-width:thin}

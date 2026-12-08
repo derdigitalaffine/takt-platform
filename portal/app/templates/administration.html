@@ -1,16 +1,10 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m %}
 {% block title %}Administration{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/admin-workspace.css"><link rel="stylesheet" href="/static/workspace-heading.css">{% endblock %}
 {% block content %}
 <div class="admin-workspace admin-settings-home">
-<header class="workspace-head" aria-labelledby="admin-page-title">
-  <div class="workspace-head-main">
-    <span class="workspace-head-mark"><i class="fa-solid fa-gear" aria-hidden="true"></i></span>
-    <div class="workspace-head-copy"><h1 id="admin-page-title">Administration</h1>
-      <p>Zugänge, Organisation und Systemeinstellungen – zentral und übersichtlich.</p></div>
-  </div>
-  <div class="workspace-head-actions admin-welcome-actions"><a class="btn btn-outline-secondary" href="/module"><i class="fa-solid fa-grip me-1" aria-hidden="true"></i>Modulkatalog öffnen</a></div>
-</header>
+{% call m.workspace_header("Administration", "Zugänge, Organisation und Systemeinstellungen – zentral und übersichtlich.", "fa-gear", title_id="admin-page-title", actions_class="admin-welcome-actions") %}<a class="btn btn-outline-secondary" href="/module"><i class="fa-solid fa-grip me-1" aria-hidden="true"></i>Modulkatalog öffnen</a>{% endcall %}
 <div class="admin-section-heading"><div><span class="admin-eyebrow">Einstellungen &amp; Fachbereiche</span><h2>Verwaltungsbereiche</h2><p>Wählen Sie den Bereich, den Sie konfigurieren möchten. Es erscheinen nur Ihre freigegebenen Funktionen.</p></div></div>
 <div class="admin-settings-grid">
   {% for section in sections if section['items'] %}

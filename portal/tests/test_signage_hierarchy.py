@@ -1,4 +1,5 @@
 """Digital Signage: focused pages, nested buildings and safe destructive CRUD."""
+from html import unescape
 import re
 
 from sqlalchemy import select
@@ -43,7 +44,7 @@ def test_signage_navigation_has_focused_pages_without_old_overload(place):
     ):
         res = c.get(path)
         assert res.status_code == 200, (path, res.text[:500])
-        assert text in res.text
+        assert text in unescape(res.text)
         assert 'aria-label="Digital-Signage-Bereiche"' in res.text
     assert "Wegenetz & Büros" not in overview.text or "Wegenetz" in overview.text
     assert client().get("/signage/buildings").status_code in (303, 401, 403)
