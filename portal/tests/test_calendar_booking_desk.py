@@ -92,3 +92,43 @@ def test_booking_calendar_overview_redacts_and_scopes_private_guests(db, task_pe
         db.commit()
         settings(module_bookings=old.get("module_bookings", "1"),
                  module_calendars=old.get("module_calendars", "0"))
+
+
+def test_calendar_provider_filter_only_matches_detail_visible_rows(db, task_people):
+    owner, one, two = task_people[:3]
+    old = get_settings(db)
+    settings(module_bookings="1", module_calendars="1")
+    page = BookingPage(owner_id=owner.id, title="Personenfilter Test", public_token=secrets.token_hex(20),
+                       integration_json=json.dumps({"calendar_privacy": "staff"}))
+    db.add(page)
+    db.flush()
+    start = utcnow() + timedelta(days=3)
+    bookings = [Booking(page_id=page.id, provider_id=provider.id, starts_at=start,
+                        ends_at=start + timedelta(minutes=30), status="booked", name=guest,
+                        email="demo@example.org", token=secrets.token_hex(20))
+                for provider, guest in [(one, "Testgast A"), (two, "Testgast B")]]
+    db.add_all(bookings)
+    db.commit()
+    try:
+        manager = login(owner.email, "task-passwort-123")
+        result = manager.get(f"/kalender/buchungen?scope=team&provider={one.id}")
+        assert result.status_code == 200 and 'name="provider"' in result.text
+        assert one.name in result.text and two.name in result.text
+        assert "Testgast A" in result.text and "Testgast B" not in result.text
+
+        page.integration_json = json.dumps({"calendar_privacy": "busy"})
+        db.commit()
+        base = manager.get("/kalender/buchungen?scope=team")
+        selected = manager.get(f"/kalender/buchungen?scope=team&provider={one.id}")
+        unknown = manager.get("/kalender/buchungen?scope=team&provider=9999999")
+        assert "Bürgertermin (belegt)" in base.text and 'name="provider"' not in base.text
+        for response in (selected, unknown):
+            assert response.status_code == 200 and 'name="provider"' not in response.text
+            assert "keine Termine mit sichtbaren Details" in response.text
+            assert "Bürgertermin (belegt)" not in response.text
+            assert "Testgast A" not in response.text and "Testgast B" not in response.text
+    finally:
+        db.delete(page)
+        db.commit()
+        settings(module_bookings=old.get("module_bookings", "1"),
+                 module_calendars=old.get("module_calendars", "0"))

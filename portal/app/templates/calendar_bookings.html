@@ -35,6 +35,16 @@
             {% for id, title in page_options %}<option value="{{ id }}" {% if chosen_page == id %}selected{% endif %}>{{ title }}</option>{% endfor %}
           </select>
         </div>
+        {% if provider_options %}
+        <div class="col-sm-6 col-lg-3">
+          <label class="form-label fw-semibold" for="bk-provider">Zugewiesene Person</label>
+          <select class="form-select" id="bk-provider" name="provider" aria-describedby="bk-provider-help">
+            <option value="">Alle sichtbaren Termine</option>
+            {% for id, name in provider_options %}<option value="{{ id }}" {% if chosen_provider == id %}selected{% endif %}>{{ name }}</option>{% endfor %}
+          </select>
+          <p id="bk-provider-help" class="form-text mb-0">Nur bei Terminen, deren Details du sehen darfst.</p>
+        </div>
+        {% endif %}
         <div class="col-sm-6 col-lg-3">
           <label class="form-label fw-semibold" for="bk-search">Suche</label>
           <div class="input-group">
@@ -43,6 +53,7 @@
           </div>
         </div>
       </form>
+      {% if provider_filter_unavailable %}<p class="alert alert-info mt-3 mb-0" role="status">Für die gewählte Person sind in dieser Ansicht keine Termine mit sichtbaren Details verfügbar.</p>{% endif %}
       <p class="small text-secondary mb-0 mt-3"><i class="fa-solid fa-shield-halved me-1" aria-hidden="true"></i>Details erscheinen nur mit der passenden Berechtigung. Andere Personen sehen höchstens den belegten Zeitraum. Externe Kalenderabonnements bleiben datensparsam.</p>
     </div>
   </section>
