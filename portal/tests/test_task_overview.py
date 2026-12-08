@@ -108,3 +108,23 @@ def test_required_dashboard_work_survives_hidden_tiles_and_waiting_is_collapsed(
     finally:
         db.rollback()
         settings(**{key: old.get(key, '') for key in ('module_applications', 'module_resources', 'module_circulations')})
+
+def test_deadline_windows_use_local_days_and_preserve_order():
+    from app.db import LOCAL_TZ
+    from datetime import timezone
+    current = datetime(2026, 12, 8, 21, 0, tzinfo=LOCAL_TZ)
+    def utc(day):
+        return day.astimezone(timezone.utc).replace(tzinfo=None)
+    def item(name, local_due):
+        due = utc(local_due) if local_due else None
+        return dict(title=name, due=due, late=bool(due and due < utc(current)))
+    rows = [item('heute schon abgelaufen', current-timedelta(hours=2)),
+            item('heute offen', current+timedelta(hours=1)),
+            item('morgen', current+timedelta(hours=4)),
+            item('am siebten Tag', current+timedelta(days=7)),
+            item('am achten Tag', current+timedelta(days=8)),
+            item('ohne Datum', None)]
+    assert [(g['key'], [r['title'] for r in g['items']]) for g in work.deadline_groups(rows, utc(current))] == [
+        ('overdue', ['heute schon abgelaufen']), ('today', ['heute offen']),
+        ('week', ['morgen', 'am siebten Tag']), ('later', ['am achten Tag']), ('undated', ['ohne Datum'])]
+    assert work.deadline_groups([], utc(current)) == []

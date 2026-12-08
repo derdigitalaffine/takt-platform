@@ -612,6 +612,9 @@ async def view_action(request: Request, user: User = Depends(current_user), db: 
         return detail(request, db, user, ts.get(db, user, row.id), error=str(exc) if isinstance(exc, ts.Invalid) else 'Die Aufgabe wurde inzwischen geändert.', data=data)
     from .main import _badge_cache
     _badge_cache.clear()
+    if data.get('quick') == '1' and data.get('status') == 'done':
+        outcome = 'zur Freigabe eingereicht' if row.status == 'review' else 'erledigt'
+        flash(request, f'„{row.title}“ {outcome}.')
     return redirect(back_path(data.get('back')))
 
 

@@ -22,17 +22,16 @@ def test_workplace_keeps_a_single_primary_action_and_quick_capture(db,task_peopl
     html=c.get('/tasks?view=list').text
     actions=Actions(html)
     assert len(actions.primary)==1 and actions.primary[0]['href'].startswith('/aufgaben/neu?')
-    assert 'id="capture-text"' in html and 'Aufgabe erfassen' in html
-    assert 'nav nav-tabs task-perspectives' in html
-    assert 'task-hero task-hero-compact' in html
-    assert 'task-hero task-hero-compact workspace-head' in html
+    assert 'id="capture-text"' in html and 'Schnell erfassen' in html
+    assert 'task-focus-nav' in html and 'aria-label="Aufgabenperspektive"' in html
+    assert '<header class="workspace-head" aria-labelledby="task-workspace-title">' in html
     assert '/static/workspace-heading.css' in html
-    assert '<span class="workspace-head-mark">' in html
+    assert 'class="workspace-head-mark"' in html
     assert 'task-hero-art' not in html and 'task-hero-quickstats' not in html
     assert 'task-hero-eyebrow' not in html
-    assert 'task-workspace-create' in html and 'task-workspace-list' in html
-    assert 'task-overline' in html and 'task-section-heading' in html
-    assert 'task-summary' in html and 'task-stat-primary' in html
+    assert 'task-workspace-list' in html and 'aria-label="Aufgaben filtern"' in html
+    assert 'id="task-q"' in html and 'Weitere Ansichten und Filter' in html
+    assert 'task-deadline-section' in html
     assert 'task-modern.css' in html
     assert 'perspective=overdue' in html and 'perspective=group' in html
     assert 'Ansicht' in actions.groups and 'btn-group btn-group-sm task-view-switch' in html

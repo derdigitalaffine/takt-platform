@@ -19,9 +19,18 @@ with SessionLocal() as db:
     if not user:
         user=User(name='Mara Schneider',email='browser@example.org',password_hash=hash_password('browser-test-password'),
                   permissions='tasks,tasks_manage')
-        db.add(user);db.flush()
-        for title,offset in [('Präsentation vorbereiten',-1),('Teilnehmerliste prüfen',2)]:
-            tasks.create(db,user,{'title':title,'assignee_id':user.id,
-                                 'due_date':to_local(utcnow()+timedelta(days=offset)).date().isoformat()})
+        reviewer = User(name='Prüfung Team', email='reviewer@example.org',
+                        password_hash=hash_password('browser-test-password'), permissions='tasks')
+        db.add_all([user, reviewer]);db.flush()
+        for title, offset, extra in [
+            ('Präsentation vorbereiten', -1, {'priority': 'urgent'}),
+            ('Teilnehmerliste prüfen', 2, {'requires_review': '1'}),
+            ('Checkliste erst abschließen', 3, {'checklist': 'Offener Punkt'}),
+        ]:
+            task = tasks.create(db, reviewer if extra.get('requires_review') else user,
+                                {'title':title,'assignee_id':user.id,
+                                 'due_date':to_local(utcnow()+timedelta(days=offset)).date().isoformat(), **extra})
+            if 'checklist' in extra:
+                tasks.add_initial_checks(db, user, task, tasks.initial_checklist(extra['checklist']))
     db.commit()
 app=main.app

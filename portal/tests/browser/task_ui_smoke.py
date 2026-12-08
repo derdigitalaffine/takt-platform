@@ -62,10 +62,36 @@ def exercise(page):
     assert page.locator('.workspace-head').evaluate("el => getComputedStyle(el).backgroundImage === 'none'")
     assert page.locator('.workspace-head').bounding_box()['height'] < 185
 
-    expect(page.locator('#capture-text')).to_be_visible()
+    expect(page.get_by_role('searchbox', name='Aufgaben suchen')).to_be_visible()
+    expect(page.locator('#capture-text')).to_be_hidden()
+    expect(page.get_by_role('region', name=re.compile('^Überfällig')).get_by_role('link', name='Präsentation vorbereiten')).to_be_visible()
+    expect(page.locator('.task-priority').get_by_text('Dringend', exact=True)).to_be_visible()
+    expect(page.get_by_role('button', name='Erledigen: Checkliste erst abschließen')).to_have_count(0)
     assert page.locator('.task-page .btn-primary:visible').count()==1
     no_horizontal_scroll(page)
     capture(page,'tasks-desktop')
+    page.set_viewport_size({'width':390,'height':844})
+    no_horizontal_scroll(page)
+    assert page.get_by_role('region', name=re.compile('^Überfällig')).bounding_box()['y'] < 730
+    capture(page,'tasks-mobile')
+    page.emulate_media(color_scheme='dark')
+    expect(page.locator('html')).to_have_attribute('data-bs-theme','dark')
+    no_horizontal_scroll(page)
+    capture(page,'tasks-mobile-dark')
+    page.emulate_media(color_scheme='light')
+    expect(page.locator('html')).to_have_attribute('data-bs-theme','light')
+    page.set_viewport_size({'width':1440,'height':1000})
+    page.get_by_role('searchbox', name='Aufgaben suchen').fill('Präsentation')
+    page.get_by_role('button',name='Suchen',exact=True).click()
+    expect(page.get_by_role('link', name='Teilnehmerliste prüfen',exact=True)).to_have_count(0)
+    page.get_by_role('button', name='Erledigen: Präsentation vorbereiten').click()
+    expect(page.locator('.alert').filter(has_text='„Präsentation vorbereiten“ erledigt.')).to_be_visible()
+    expect(page.get_by_role('searchbox', name='Aufgaben suchen')).to_have_value('Präsentation')
+    expect(page.get_by_text('Keine passenden Aufgaben',exact=True)).to_be_visible()
+    page.goto(BASE+'/tasks?view=list')
+    page.get_by_role('button', name='Zur Freigabe einreichen: Teilnehmerliste prüfen').click()
+    expect(page.locator('.alert').filter(has_text='„Teilnehmerliste prüfen“ zur Freigabe eingereicht.')).to_be_visible()
+    page.goto(BASE+'/tasks?view=list')
 
     page.get_by_role('link',name='Mit Formular anlegen',exact=True).click()
     title='Aufgabe aus dem Formular'
@@ -116,6 +142,7 @@ def exercise(page):
     capture(page,'task-calendar-mobile')
 
     page.goto(BASE+'/tasks?view=list')
+    page.get_by_text('Schnell erfassen', exact=True).click()
     page.locator('#capture-text').fill('Schnell erfasst bis morgen')
     page.locator('#capture-text').press('Enter')
     expect(page.get_by_role('heading',name='Kurz prüfen, dann loslegen',exact=True)).to_be_visible()
@@ -141,7 +168,8 @@ with tempfile.TemporaryDirectory(prefix='takt-browser-') as root:
                 time.sleep(.25)
             else:raise RuntimeError('Test server did not become ready')
             with sync_playwright() as playwright:
-                browser=playwright.chromium.launch()
+                executable = os.getenv('PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH')
+                browser=playwright.chromium.launch(**({'executable_path': executable} if executable else {}))
                 try:
                     page=browser.new_page(viewport={'width':1440,'height':1000},color_scheme='light',reduced_motion='reduce',accept_downloads=True)
                     try:exercise(page)

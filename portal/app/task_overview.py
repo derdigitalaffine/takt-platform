@@ -1,5 +1,5 @@
 """One permission-preserving view of work; each source remains responsible for actions."""
-from datetime import datetime
+from datetime import datetime, timedelta
 from .db import utcnow, to_local
 
 SCOPES = {'all': 'Alle', 'personal': 'Persönlich', 'proxy': 'Vertretung', 'group': 'Gruppenaufgaben'}
@@ -98,6 +98,8 @@ def collect(db, user, modules, *, now=None):
                 detail += ' · ' + ('noch nicht geöffnet' if not task.seen_at else 'geöffnet')
             if blocked:
                 detail += ' · wartet auf Vorgänger'
+            elif task.starts_at and task.starts_at > now:
+                detail += f' · Start am {to_local(task.starts_at):%d.%m.%Y}'
             item = entry(task.source_type if task.source_type in {'anliegen', 'kita_be'} else 'native', task.title, f'/aufgaben/{task.id}', 'Freigabe prüfen' if review else 'Öffnen', task.due_at,
                          scope="proxy" if proxy else "personal", detail=detail + (" · Vertretung" if proxy else ""), native_id=task.id, status=task.status, priority=task.priority, tags=task.tags,
                          assignee=task.responsible_name, updated_at=task.updated_at, seen_at=task.seen_at,
@@ -214,7 +216,37 @@ def collect(db, user, modules, *, now=None):
 
 PERSPECTIVES = {'all': 'Jetzt bearbeiten', 'today': 'Heute', 'upcoming': 'Demnächst', 'overdue': 'Überfällig',
                 'in_progress': 'In Bearbeitung', 'delegated': 'Delegiert von mir', 'group': 'Für meine Gruppen',
-                'proxy': 'Vertretung', 'waiting': 'Wartet auf andere', 'history': 'Abgeschlossen', 'archive': 'Archiv', 'managed': 'Alle Aufgaben verwalten'}
+                'proxy': 'Vertretung', 'waiting': 'Wartet / geplant', 'history': 'Abgeschlossen', 'archive': 'Archiv', 'managed': 'Alle Aufgaben verwalten'}
+
+
+DEADLINE_GROUPS = (
+    ('overdue', 'Überfällig', 'fa-clock'),
+    ('today', 'Heute fällig', 'fa-calendar-day'),
+    ('week', 'Nächste 7 Tage', 'fa-calendar-week'),
+    ('later', 'Später', 'fa-calendar-days'),
+    ('undated', 'Ohne Frist', 'fa-inbox'),
+)
+
+
+def deadline_groups(items, now):
+    """Group only actionable work; preserve sorting inside each time window."""
+    today = to_local(now).date()
+    buckets = {key: [] for key, _, _ in DEADLINE_GROUPS}
+    for item in items:
+        due = to_local(item['due']).date() if item['due'] else None
+        if not due:
+            key = 'undated'
+        elif item['late']:
+            key = 'overdue'
+        elif due == today:
+            key = 'today'
+        elif due <= today + timedelta(days=7):
+            key = 'week'
+        else:
+            key = 'later'
+        buckets[key].append(item)
+    return [dict(key=key, label=label, icon=icon, items=buckets[key])
+            for key, label, icon in DEADLINE_GROUPS if buckets[key]]
 
 
 def filtered(view, scope='all', source='all', *, perspective='all', priority='all', status='all', tag='', query='', sort='due', since='', until=''):
@@ -237,6 +269,11 @@ def filtered(view, scope='all', source='all', *, perspective='all', priority='al
         if sort == 'priority': result[key].sort(key=lambda t: {'urgent':0,'high':1,'normal':2,'low':3}.get(t.get('priority','normal'),2))
         elif sort == 'assignee': result[key].sort(key=lambda t: t.get('assignee','').casefold())
         elif sort == 'status': result[key].sort(key=lambda t: t.get('status','open'))
+    result['perspective_counts'] = {
+        'all': len(result['ready']), 'overdue': sum(bool(item['late']) for item in result['ready']),
+        'today': sum(bool(item['due'] and to_local(item['due']).date() == today) for item in result['ready']),
+        'group': len(result['pool']), 'waiting': len(result['waiting']),
+    }
     if perspective == 'group':
         result['ready'], result['pool'], result['waiting'] = result['pool'], [], []
     elif perspective == 'waiting':
