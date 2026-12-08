@@ -564,6 +564,14 @@ def _shared_nav(user: User | None) -> set[str]:
 
 
 _badge_cache: dict = {}
+_TASK_BADGE_MODULES = frozenset({"applications", "resources", "circulations", "tasks"})
+
+
+def preload_task_badge(request: Request, user: User, modules: set, count: int) -> None:
+    # Dashboard and the task page already loaded authorized, unfiltered work.
+    # Retain only its count for the same user and module set in this request.
+    request.state.task_badge = (user.id, frozenset(modules), count if modules & _TASK_BADGE_MODULES else 0)
+
 
 
 def _task_badge(user: User | None) -> int:
@@ -571,7 +579,7 @@ def _task_badge(user: User | None) -> int:
     if user is None:
         return 0
     mods = enabled_modules()
-    if not mods & {"applications", "resources", "circulations", "tasks"}:
+    if not mods & _TASK_BADGE_MODULES:
         return 0
     cache_key = (user.id, frozenset(mods))
     hit = _badge_cache.get(cache_key)
@@ -636,7 +644,10 @@ def _navigation_context(request: Request, user: User | None) -> dict:
     key = user.id if user else None
     cached = getattr(request.state, "navigation_context", None)
     if cached is None or cached[0] != key:
-        values = {"shared_nav": _shared_nav(user), "task_badge": _task_badge(user),
+        badge = getattr(request.state, "task_badge", None)
+        task_count = (badge[2] if badge and badge[:2] == (key, enabled_modules())
+                      else _task_badge(user))
+        values = {"shared_nav": _shared_nav(user), "task_badge": task_count,
                   "dms_nav": _dms_nav(user), "res_nav": _res_nav(user), "krank_nav": _krank_nav(user), "org_nav": _org_nav(user)}
         request.state.navigation_context = (key, values)
     return request.state.navigation_context[1]
@@ -1195,13 +1206,15 @@ def join_guest(request: Request, token: str, name: str = Form(""), db: Session =
 def dashboard(request: Request, db: Session = Depends(get_db)):
     """Startseite: Kacheln mit Aufgaben, Anträgen, Terminen, Formularen und Ablage – je nach Rechten. Ohne
     Anmeldung die Startseite für Bürger:innen (abschaltbar unter Verwaltung › Öffentliches Menü)."""
-    from . import home
+    from . import home, task_overview
     if not request.session.get("uid") and get_settings(db).get("public_home", "1") == "1":
         from .routes_public import public_home
         return public_home(request, db)
     user = current_user(request, db)
     modules = enabled_modules()
-    top, cache = home.overview(db, user, modules)
+    work = task_overview.collect(db, user, modules)
+    preload_task_badge(request, user, modules, work["count"])
+    top, cache = home.overview(db, user, modules, work=work)
     from . import birthdays, calendar_sources
     birthday_available = calendar_sources.enabled(db, "birthdays")
     birthday_next = (

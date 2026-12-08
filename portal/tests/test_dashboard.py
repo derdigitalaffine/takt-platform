@@ -112,3 +112,28 @@ def test_dashboard_reuses_poll_overview_cache(db, monkeypatch):
     monkeypatch.setattr(home, "_polls", unexpected)
     tiles = home.tiles(db, user, {"polls"}, cache={"polls": data})
     assert next(tile for tile in tiles if tile["key"] == "polls")["data"] is data
+
+
+
+def test_dashboard_and_task_list_reuse_authorized_count_on_cold_navigation_cache(monkeypatch):
+    from app import main, task_overview
+
+    settings(module_tasks="1")
+    admin = login(*ADMIN)
+    collect = task_overview.collect
+    calls = []
+
+    def spy(*args, **kwargs):
+        calls.append(args[1].id)
+        result = collect(*args, **kwargs)
+        result["count"] = 37
+        return result
+
+    monkeypatch.setattr(task_overview, "collect", spy)
+    for path in ["/", "/tasks?q=nonexistent", "/tasks?view=calendar"]:
+        main._badge_cache.clear()
+        calls.clear()
+        response = admin.get(path)
+        assert response.status_code == 200
+        assert calls == [_admin_id()], path
+        assert "37 offene Aufgaben" in response.text, path
