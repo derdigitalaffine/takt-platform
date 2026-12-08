@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from app import nav
+from app import main, nav
 from app.db import SessionLocal, User
 
 from conftest import csrf_of, login, settings
@@ -224,3 +224,18 @@ def test_search_index_does_not_render_forbidden_or_disabled_targets():
     assert 'data-search-label="Wegenetz"' in search and 'href="/signage/wayfinding"' in search
     settings(module_signage="0")
     assert 'href="/signage' not in search_html(c.get("/").text)
+
+
+def test_admin_update_notice_only_checked_on_dashboard(monkeypatch):
+    checked = []
+
+    def hint(user):
+        checked.append(user.id)
+        return "123.4.5"
+
+    monkeypatch.setattr(main, "_update_hint", hint)
+    admin = login(*ADMIN)
+    assert admin.get("/forms/inbox").status_code == 200 and not checked
+    homepage = admin.get("/")
+    assert "Eine neue Portal-Version ist verfügbar" in homepage.text
+    assert "123.4.5" in homepage.text and len(checked) == 1

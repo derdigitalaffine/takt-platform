@@ -140,14 +140,21 @@
   function words(phrases) {
     return Array.from(new Set(phrases.flatMap(function (phrase) { return phrase.split(' '); }).filter(Boolean)));
   }
-  var records = searchIndex ? Array.from(searchIndex.content.querySelectorAll('[data-search-label]'), function (row) {
-    var label = variants(row.dataset.searchLabel);
-    return {
-      row: row, href: row.querySelector('a').getAttribute('href'),
-      label: label, labelWords: words(label), trail: words(variants(row.dataset.searchTrail)),
-      keywords: words(variants(row.dataset.searchKeywords)), scope: words(variants(row.dataset.searchScope))
-    };
-  }) : [];
+  // The markup is already scoped to this page's authorized destinations.
+  // Normalize it once on the first actual search, not on every page load.
+  var records;
+  function getRecords() {
+    if (records) return records;
+    records = searchIndex ? Array.from(searchIndex.content.querySelectorAll('[data-search-label]'), function (row) {
+      var label = variants(row.dataset.searchLabel);
+      return {
+        row: row, href: row.querySelector('a').getAttribute('href'),
+        label: label, labelWords: words(label), trail: words(variants(row.dataset.searchTrail)),
+        keywords: words(variants(row.dataset.searchKeywords)), scope: words(variants(row.dataset.searchScope))
+      };
+    }) : [];
+    return records;
+  }
   var menuScroll = 0;
   var status = results && results.querySelector('.nav-results-status');
   var announcement = document.getElementById('nav-search-status');
@@ -189,7 +196,7 @@
       return field.reduce(function (best, word) { return Math.max(best, strength(word, term, other)); }, 0);
     }
     var matches = [];
-    records.forEach(function (record, index) {
+    getRecords().forEach(function (record, index) {
       var exact = record.label.some(function (label) { return query.includes(label); });
       var score = 0, scoped = false, specific = false;
       for (var i = 0; i < terms.length; i++) {

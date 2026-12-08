@@ -692,7 +692,7 @@ def render(request: Request, name: str, user: User | None = None, **ctx) -> HTML
         "recording_enabled": settings.recording_enabled,
         "modules": enabled_modules(),
         **navctx,
-        "update_hint": _update_hint(user),
+        "update_hint": _update_hint(user) if request.url.path == "/" else "",
         "pnav": _public_nav(user),
         "nav_menu": _nav_menu(request, user, navctx),
         "pnav_active": _pnav_active,
