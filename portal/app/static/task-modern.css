@@ -170,3 +170,7 @@
     inset-inline-end: 0;
   }
 }
+
+.task-work-next { margin-top: .2rem; color: var(--bs-secondary-color); overflow-wrap: anywhere; }
+.task-work-next > i { margin-inline-end: .12rem; }
+.task-review-link { margin-inline-start: auto; }
