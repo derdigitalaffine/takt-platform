@@ -70,6 +70,10 @@ with SessionLocal() as db:
         db.add(staff)
         db.flush()
         db.add(SignageOffice(user_id=staff.id, room_id=rooms[0].id, public=True, is_primary=True))
+    floor_sign = SignageScreen(id=130, name="Wegweiser", kind="sign_floor", visibility="public")
+    db.add(floor_sign)
+    db.flush()
+    db.add(SignagePassiveConfig(screen_id=floor_sign.id, building_id=annex.id, floor_id=floors[0].id))
     for i, design in enumerate(("modern", "vg_classic", "civic")):
         db.add(SignageScreen(id=120 + i, name="Standort Otterberg · Bürgerservice · Terminübersicht",
                              kind="info", visibility="public", layout_json='["message"]',

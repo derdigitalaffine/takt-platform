@@ -30,7 +30,7 @@ def exercise_passive_rotation(browser):
         info.close()
         for overlay in (False, True):
             sid = 101 + i * 2 + overlay
-            for width, height in ((1920, 1080), (1280, 720), (540, 960)):
+            for width, height in ((1920, 1080), (1280, 720), (540, 960), (420, 860)):
                 page = browser.new_page(viewport={"width": width, "height": height}, reduced_motion="reduce")
                 page.clock.install()
                 # Skip periodic re-authorization in this geometry test; it is
@@ -62,6 +62,19 @@ def exercise_passive_rotation(browser):
                     expect(current).to_have_count(1)
                     expect(page.locator("[data-sg-page-count]")).to_have_text(f"Seite {n+1} / {count}")
                     seen += current.locator(".sd-target-room").all_inner_texts()
+                    expect(current.locator(".sd-floor-context")).to_have_text("Standort Otterberg")
+                    expect(current.locator(".sd-target-location")).to_have_count(0)
+                    assert current.evaluate("""page => {
+                        const entries = Array.from(page.querySelectorAll('.sd-target'));
+                        const x = e => e.getBoundingClientRect().left;
+                        const offsets = entries.map(e => x(e.querySelector('.sd-target-room')) - x(e));
+                        return offsets.every(offset => Math.abs(offset - offsets[0]) <= 1) &&
+                            entries.every(e => {
+                                const arrow = e.querySelector('.sd-target-arrow');
+                                return !arrow || x(arrow) > x(e.querySelector('.sd-target-room'));
+                            });
+                    }"""), (design, width, height, n)
+
                     bounds = page.locator(".sd-stage").bounding_box()
                     assert bounds and bounds["height"] <= height + 1, (design, overlay, width, height, n, bounds)
                     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
@@ -69,6 +82,7 @@ def exercise_passive_rotation(browser):
                         expect(current.get_by_text("Links", exact=True)).to_be_visible()
                     if overlay and n < 3:
                         expect(page.locator(".sd-special")).to_be_visible()
+                        expect(page.locator(".sd-special .sd-target-location")).to_contain_text("4. Obergeschoss")
                     # Keep the independent 45-second safety timer from changing
                     # the fixture while checking every page's geometry.
                     if overlay:
@@ -274,6 +288,13 @@ def exercise():
         expect(search_page.get_by_text("Neues Bürgerbüro", exact=True)).to_be_visible()
         search_page.close()
         exercise_passive_rotation(browser)
+        floor_display = browser.new_page(viewport={"width": 540, "height": 960})
+        floor_display.goto(BASE + "/signage/view/130")
+        expect(floor_display.locator(".sd-passive-fit")).to_be_visible()
+        expect(floor_display.locator(".sd-directory-page:visible .sd-scope-line")).to_have_text(
+            "3. Obergeschoss · Standort Otterberg")
+        expect(floor_display.locator(".sd-target-location")).to_have_count(0)
+        floor_display.close()
         # Re-authorizing an unchanged special extends its safety deadline
         # without restarting the slideshow and starving later pages.
         rotation = browser.new_page(viewport={"width": 540, "height": 960})

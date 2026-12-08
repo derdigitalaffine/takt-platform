@@ -133,7 +133,7 @@
     if (!list) return;
     if (!groups.has(key)) {
       const frame = page.cloneNode(false);
-      const heading = page.querySelector('.sd-floor-bar');
+      const heading = page.querySelector('.sd-floor-bar, .sd-scope-line');
       if (heading) frame.append(heading.cloneNode(true));
       frame.append(list.cloneNode(false));
       groups.set(key, { frame, cards: [] });

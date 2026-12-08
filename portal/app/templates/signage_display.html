@@ -52,12 +52,17 @@
         <div class="sd-target-pages" aria-label="Zielverzeichnis">
           {% for heading, points in destination_groups.items() %}
           {% set group_index = loop.index0 %}
+          {% set buildings = points|map(attribute='building')|unique|list %}
+          {% set floors = points|map(attribute='floor')|unique|list %}
+          {% set shared_location = (heading or points|length > 1) and buildings|length == 1 and buildings[0] and floors|length == 1 and floors[0] %}
           {% for page in points|batch(3 if special or manual_direction else 4) %}
             <section class="sd-directory-page" data-sg-target-page data-sg-target-group="{{ group_index }}">
               {% if heading %}
-              <div class="sd-floor-bar"><span class="sd-floor-mark"><i class="fa-solid fa-layer-group" aria-hidden="true"></i></span><h2 class="sd-floor-heading">{{ heading }}</h2><span class="sd-floor-hint">Räume & Ansprechpersonen</span></div>
+              <div class="sd-floor-bar"><span class="sd-floor-mark"><i class="fa-solid fa-layer-group" aria-hidden="true"></i></span><h2 class="sd-floor-heading">{{ heading }}</h2>{% if shared_location %}<span class="sd-floor-context">{{ buildings[0] }}</span>{% endif %}</div>
+              {% elif shared_location %}
+              <p class="sd-scope-line">{{ floors[0] }} · {{ buildings[0] }}</p>
               {% endif %}
-              <ul class="sd-targets">{% for point in page %}{{ target(point) }}{% endfor %}</ul>
+              <ul class="sd-targets">{% for point in page %}{{ target(point, location_shown=shared_location) }}{% endfor %}</ul>
             </section>
           {% endfor %}
           {% endfor %}

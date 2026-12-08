@@ -14,7 +14,7 @@ body.sd-design-civic {--sg-bg:#f3f5f8!important;--sg-fg:#142b42!important;--sg-a
 .sd-design-civic .sd-target-arrow {color:#075e74}
 .sd-design-civic .sd-target-room {background:#142b42!important;color:#fff!important;border-radius:3px!important}
 .sd-design-civic .sd-floor-bar {background:#142b42;color:#fff;border-radius:4px}
-.sd-design-civic .sd-floor-heading,.sd-design-civic .sd-floor-hint {color:#fff}
+.sd-design-civic .sd-floor-heading,.sd-design-civic .sd-floor-context {color:#fff}
 .sd-design-civic .sd-floor-mark {background:#fff;color:#142b42}
 .sd-design-civic .sd-event {background:#edf1f5;border-radius:3px}
 .sd-design-civic .sd-person {background:#edf1f5;border-radius:3px}
