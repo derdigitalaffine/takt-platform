@@ -132,3 +132,70 @@ def test_calendar_provider_filter_only_matches_detail_visible_rows(db, task_peop
         db.commit()
         settings(module_bookings=old.get("module_bookings", "1"),
                  module_calendars=old.get("module_calendars", "0"))
+
+
+def test_calendar_routing_org_filter_requires_both_org_and_booking_visibility(db, task_people):
+    from app.db import BookingType, Organization
+    from app.org_models import OrgMembership
+
+    owner, assigned, outsider = task_people[:3]
+    old = get_settings(db)
+    settings(module_bookings="1", module_calendars="1")
+    unit = Organization(name="Testfachbereich Routing")
+    page = BookingPage(owner_id=owner.id, title="Organisation Test", public_token=secrets.token_hex(20),
+                       integration_json=json.dumps({"calendar_privacy": "staff"}))
+    db.add_all([unit, page])
+    db.flush()
+    membership = OrgMembership(user_id=owner.id, org_id=unit.id)
+    routed = BookingType(page_id=page.id, name="Termin mit Zuordnung",
+                         routing_json=json.dumps({"mode": "organization", "org_id": unit.id}))
+    manual = BookingType(page_id=page.id, name="Termin ohne Zuordnung",
+                         routing_json=json.dumps({"mode": "manual", "org_id": unit.id}))
+    db.add_all([membership, routed, manual])
+    db.flush()
+    start = utcnow() + timedelta(days=3)
+    bookings = [Booking(page_id=page.id, type_id=kind.id, provider_id=assigned.id,
+                        starts_at=start, ends_at=start + timedelta(minutes=30),
+                        status="booked", name=guest, email="demo@example.org",
+                        token=secrets.token_hex(20))
+                for kind, guest in [(routed, "Gast mit Routing"), (manual, "Gast ohne Routing")]]
+    db.add_all(bookings)
+    db.commit()
+    try:
+        manager = login(owner.email, "task-passwort-123")
+        all_filters = manager.get("/kalender/buchungen?scope=team&page=&provider=&booking_org=")
+        assert all_filters.status_code == 200 and "Gast ohne Routing" in all_filters.text
+        result = manager.get(f"/kalender/buchungen?scope=team&page=&provider=&booking_org={unit.id}")
+        assert result.status_code == 200 and 'name="booking_org"' in result.text
+        assert unit.name in result.text and "Gast mit Routing" in result.text
+        assert "Gast ohne Routing" not in result.text
+
+        # A booking assignee without org access can still see existing
+        # appointment details, but never learn the booking's org by filtering.
+        mine = login(assigned.email, "task-passwort-123")
+        baseline = mine.get("/kalender/buchungen")
+        assert "Gast mit Routing" in baseline.text and unit.name not in baseline.text
+        for viewer in (mine, login(outsider.email, "task-passwort-123")):
+            for oid in (unit.id, 999999999):
+                denied = viewer.get(f"/kalender/buchungen?scope=team&booking_org={oid}")
+                assert denied.status_code == 200
+                assert unit.name not in denied.text and "Gast mit Routing" not in denied.text
+                assert 'name="booking_org"' not in denied.text
+                assert "keine Termine mit sichtbaren Details" in denied.text
+
+        # Even with organization access, a busy-only slot is not assigned
+        # to a visible department by the filter.
+        page.integration_json = json.dumps({"calendar_privacy": "busy"})
+        db.commit()
+        occupied = manager.get("/kalender/buchungen?scope=team")
+        assert "Bürgertermin (belegt)" in occupied.text and 'name="booking_org"' not in occupied.text
+        private = manager.get(f"/kalender/buchungen?scope=team&booking_org={unit.id}")
+        assert "Bürgertermin (belegt)" not in private.text and unit.name not in private.text
+    finally:
+        db.delete(page)
+        db.delete(membership)
+        db.flush()
+        db.delete(unit)
+        db.commit()
+        settings(module_bookings=old.get("module_bookings", "1"),
+                 module_calendars=old.get("module_calendars", "0"))

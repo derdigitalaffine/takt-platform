@@ -45,6 +45,16 @@
           <p id="bk-provider-help" class="form-text mb-0">Nur bei Terminen, deren Details du sehen darfst.</p>
         </div>
         {% endif %}
+        {% if org_options %}
+        <div class="col-sm-6 col-lg-3">
+          <label class="form-label fw-semibold" for="bk-org">Organisation der Terminart</label>
+          <select class="form-select" id="bk-org" name="booking_org" aria-describedby="bk-org-help">
+            <option value="">Alle sichtbaren Termine</option>
+            {% for id, name in org_options %}<option value="{{ id }}" {% if chosen_booking_org == id %}selected{% endif %}>{{ name }}</option>{% endfor %}
+          </select>
+          <p id="bk-org-help" class="form-text mb-0">Zeigt die hinterlegte Zuständigkeit, nicht die Organisation der Mitarbeitenden.</p>
+        </div>
+        {% endif %}
         <div class="col-sm-6 col-lg-3">
           <label class="form-label fw-semibold" for="bk-search">Suche</label>
           <div class="input-group">
@@ -53,6 +63,7 @@
           </div>
         </div>
       </form>
+      {% if booking_org_filter_unavailable %}<p class="alert alert-info mt-3 mb-0" role="status">Für die gewählte Organisation sind in dieser Ansicht keine Termine mit sichtbaren Details verfügbar.</p>{% endif %}
       {% if provider_filter_unavailable %}<p class="alert alert-info mt-3 mb-0" role="status">Für die gewählte Person sind in dieser Ansicht keine Termine mit sichtbaren Details verfügbar.</p>{% endif %}
       <p class="small text-secondary mb-0 mt-3"><i class="fa-solid fa-shield-halved me-1" aria-hidden="true"></i>Details erscheinen nur mit der passenden Berechtigung. Andere Personen sehen höchstens den belegten Zeitraum. Externe Kalenderabonnements bleiben datensparsam.</p>
     </div>

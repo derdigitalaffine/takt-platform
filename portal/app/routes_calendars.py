@@ -404,7 +404,7 @@ def _require_booking_calendar_source(db: Session) -> None:
 @app.get("/kalender/buchungen")
 def calendar_booking_overview(
     request: Request, scope: str = "mine", status: str = "open",
-    page: int | None = None, q: str = "", provider: int | None = None,
+    page: str = "", q: str = "", provider: str = "", booking_org: str = "",
     user: User = Depends(current_user), db: Session = Depends(get_db)
 ):
     """Focused booking desk within TAKT calendars, never a second booking store.
@@ -415,10 +415,21 @@ def calendar_booking_overview(
     """
     from datetime import timedelta
     from sqlalchemy import or_, and_
-    from . import bookings as bk, booking_integration as integration, shares
+    from . import bookings as bk, booking_integration as integration, btypes, shares
     from .db import Booking, BookingPage, utcnow
 
     _require_booking_calendar_source(db)
+
+    def filter_id(value: str) -> int | None:
+        # A native GET form sends an empty string for every "all" option.
+        if not value.strip():
+            return None
+        try:
+            return int(value)
+        except ValueError:
+            raise HTTPException(422, "Bitte die Terminfilter prüfen.") from None
+
+    page, provider, booking_org = (filter_id(value) for value in (page, provider, booking_org))
     scope = scope if scope in ("mine", "team") else "mine"
     status = status if status in ("open", "requested", "booked", "past") else "open"
     query_text = " ".join((q or "").strip().split())[:80]
@@ -455,6 +466,32 @@ def calendar_booking_overview(
     cards = []
     page_options: dict[int, str] = {}
     provider_options: dict[int, str] = {}
+    org_options: dict[int, str] = {}
+    org_names: dict[int, str | None] = {}
+    org_context = None
+
+    def visible_routing_org(booking_type):
+        nonlocal org_context
+        policy = btypes.routing(booking_type)
+        if policy.get("mode") not in ("organization", "mixed"):
+            return None
+        try:
+            org_id = int(policy.get("org_id") or 0)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if not org_id:
+            return None
+        if org_id not in org_names:
+            if org_context is None:
+                org_context = org.context(db, user)
+            nodes = org_context["nodes"]
+            org_names[org_id] = (
+                nodes[org_id].name
+                if org.active_path(db, org_id, nodes) and org.allows(db, user, org_id, ctx=org_context)
+                else None
+            )
+        return org_id if org_names[org_id] is not None else None
+
     for booking in db.scalars(query):
         unit = booking.page
         level = shares.access_level(db, "booking", unit, user)
@@ -483,7 +520,14 @@ def calendar_booking_overview(
         named_provider = booking.provider if detail else None
         if named_provider:
             provider_options[named_provider.id] = named_provider.name
+        # The booking ACL and the organization's own ACL both apply. In
+        # particular, do not infer a department from a staff member's profile.
+        routing_org = visible_routing_org(booking.type) if detail else None
+        if routing_org is not None:
+            org_options[routing_org] = org_names[routing_org]
         if provider is not None and (not named_provider or named_provider.id != provider):
+            continue
+        if booking_org is not None and routing_org != booking_org:
             continue
         cards.append({
             "id": booking.id,
@@ -506,6 +550,9 @@ def calendar_booking_overview(
         chosen_provider=provider if provider in provider_options else None,
         provider_filter_unavailable=provider is not None and provider not in provider_options,
         provider_options=sorted(provider_options.items(), key=lambda item: (item[1].casefold(), item[0])),
+        chosen_booking_org=booking_org if booking_org in org_options else None,
+        booking_org_filter_unavailable=booking_org is not None and booking_org not in org_options,
+        org_options=sorted(org_options.items(), key=lambda item: (item[1].casefold(), item[0])),
         page_options=sorted(page_options.items(), key=lambda item: item[1].casefold()),
         is_truncated=len(cards) >= 500,
     )

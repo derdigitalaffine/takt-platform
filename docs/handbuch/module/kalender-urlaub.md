@@ -49,6 +49,8 @@ Wenn die Verwaltung das Modul **Kalender & Urlaub** freigeschaltet hat, finden S
 
 Unter **Kalender** können Sie die Ihnen freigegebenen persönlichen, gemeinsamen und Organisationskalender auswählen. Fachtermine (beispielsweise Besprechungen, Seminare, Aufgaben oder Buchungen) werden nur mit den jeweils geltenden Fachrechten angezeigt; ihre Bearbeitung bleibt im zuständigen Modul. Berechtigte Personen können eigene Kalender anlegen, Freigaben vergeben und Termine erfassen. **Öffentliches Veröffentlichen** ist ein eigenes Recht und wird nicht durch eine normale Kalenderfreigabe erteilt.
 
+Unter **Kalender → Bürgertermine** kannst du nach zugewiesener Person und nach **Organisation der Terminart** filtern. Der Organisationsfilter verwendet nur die aktuell in der Terminart hinterlegte Zuständigkeit, nicht die Organisationszugehörigkeit einzelner Mitarbeitender. Beide Filter zeigen nur bereits berechtigte Details; reine Belegungsblöcke werden keinem Filterwert zugeordnet.
+
 ### Urlaub eintragen und im Bereich planen
 
 1. **Urlaub → Planer** öffnen und die gewünschte, für Sie sichtbare **Organisationseinheit** auswählen. Dort sehen Sie die Personenzeitachse mit geplanten, beantragten und verbindlichen Zeiträumen und – je nach Freigabe – Besetzung und Schließzeiten.
