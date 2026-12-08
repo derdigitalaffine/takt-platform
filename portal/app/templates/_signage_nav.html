@@ -1,9 +1,26 @@
+{% set location_sections = ('buildings', 'rooms', 'ways') %}
+{% set area = 'locations' if section in location_sections else section %}
+{% set primary = (
+  ('screens', '/signage/screens', 'fa-display', 'Anzeigen'),
+  ('locations', '/signage/buildings', 'fa-building', 'Standorte'),
+  ('campaigns', '/signage/campaigns', 'fa-calendar-check', 'Sonderanzeigen'),
+  ('fleet', '/signage/fleet', 'fa-desktop', 'Geräte')
+) %}
 <nav class="sg-section-nav" aria-label="Digital-Signage-Bereiche">
-  <a href="/signage" class="{{ 'is-current' if section == 'home' else '' }}" {% if section == 'home' %}aria-current="page"{% endif %}><i class="fa-solid fa-house" aria-hidden="true"></i> Übersicht</a>
-  <a href="/signage/screens" class="{{ 'is-current' if section == 'screens' else '' }}" {% if section == 'screens' %}aria-current="page"{% endif %}><i class="fa-solid fa-display" aria-hidden="true"></i> Anzeigen</a>
-  <a href="/signage/buildings" class="{{ 'is-current' if section == 'buildings' else '' }}" {% if section == 'buildings' %}aria-current="page"{% endif %}><i class="fa-solid fa-building" aria-hidden="true"></i> Gebäude & Räume</a>
-  <a href="/signage/rooms" class="{{ 'is-current' if section == 'rooms' else '' }}" {% if section == 'rooms' %}aria-current="page"{% endif %}><i class="fa-solid fa-door-open" aria-hidden="true"></i> Alle Räume</a>
-  <a href="/signage/wayfinding" class="{{ 'is-current' if section == 'ways' else '' }}" {% if section == 'ways' %}aria-current="page"{% endif %}><i class="fa-solid fa-route" aria-hidden="true"></i> Wegenetz</a>
-  <a href="/signage/campaigns" class="{{ 'is-current' if section == 'campaigns' else '' }}" {% if section == 'campaigns' %}aria-current="page"{% endif %}><i class="fa-solid fa-calendar-check" aria-hidden="true"></i> Sonderbetrieb</a>
-  <a href="/signage/fleet" class="{{ 'is-current' if section == 'fleet' else '' }}" {% if section == 'fleet' %}aria-current="page"{% endif %}><i class="fa-solid fa-desktop" aria-hidden="true"></i> Geräte</a>
+  {% for key, url, icon, label in primary %}
+  <a href="{{ url }}"{% if area == key %} class="is-current" aria-current="{{ 'page' if request.url.path == url else 'location' }}"{% endif %}>
+    <i class="fa-solid {{ icon }}" aria-hidden="true"></i><span>{{ label }}</span>
+  </a>
+  {% endfor %}
 </nav>
+{% if area == 'locations' %}
+<nav class="sg-location-nav" aria-label="Standortansichten">
+  {% for key, url, label in (
+    ('buildings', '/signage/buildings', 'Gebäude & Räume'),
+    ('rooms', '/signage/rooms', 'Raumzuordnung'),
+    ('ways', '/signage/wayfinding', 'Wegenetz')
+  ) %}
+  <a href="{{ url }}"{% if section == key %} class="is-current" aria-current="{{ 'page' if request.url.path == url else 'location' }}"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+{% endif %}

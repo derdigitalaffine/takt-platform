@@ -79,6 +79,41 @@ def exercise():
         page.locator('[name="email"]').fill("signage@example.org")
         page.locator('[name="password"]').fill("browser-test-password")
         page.locator('button[type="submit"]').click()
+        main_menu = page.locator("#app-nav")
+        operations = main_menu.get_by_role("button", name="Räume & Betrieb", exact=True)
+        if operations.get_attribute("aria-expanded") != "true":
+            operations.click()
+        entry = main_menu.get_by_role("link", name="Anzeigen & Wegweiser", exact=True)
+        expect(entry).to_have_attribute("href", "/signage/screens")
+        entry.click()
+        expect(page).to_have_url(BASE + "/signage/screens")
+        navigation = page.get_by_role("navigation", name="Digital-Signage-Bereiche")
+        expect(navigation.get_by_role("link")).to_have_text(["Anzeigen", "Standorte", "Sonderanzeigen", "Geräte"])
+        expect(navigation.get_by_role("link", name="Anzeigen", exact=True)).to_have_attribute("aria-current", "page")
+        with page.expect_popup() as popup:
+            page.get_by_role("link", name="Vorschau: Deaktivierte Testanzeige (neuer Tab)").click()
+        preview = popup.value
+        expect(preview.get_by_role("heading", name="Deaktivierte Testanzeige")).to_be_visible()
+        expect(preview.get_by_role("navigation", name="Digital-Signage-Bereiche")).to_have_count(0)
+        preview.close()
+        assert page.request.get(BASE + "/signage/view/107").status == 404
+
+        # On phones the same four destinations wrap, without a scroll strip.
+        # Old deep links remain focusable and mark both navigation levels.
+        page.set_viewport_size({"width": 390, "height": 844})
+        navigation.get_by_role("link", name="Standorte").click()
+        expect(page).to_have_url(re.compile(r"/signage/buildings(?:\?.*)?$"))
+        expect(navigation.get_by_role("link", name="Standorte")).to_have_attribute("aria-current", "page")
+        locations = page.get_by_role("navigation", name="Standortansichten")
+        expect(locations.get_by_role("link")).to_have_text(["Gebäude & Räume", "Raumzuordnung", "Wegenetz"])
+        assert navigation.evaluate("(nav) => nav.scrollWidth <= nav.clientWidth")
+        assert locations.evaluate("(nav) => nav.scrollWidth <= nav.clientWidth")
+        locations.get_by_role("link", name="Wegenetz").click()
+        expect(locations.get_by_role("link", name="Wegenetz")).to_have_attribute("aria-current", "page")
+        expect(navigation.get_by_role("link", name="Standorte")).to_have_attribute("aria-current", "location")
+        locations.get_by_role("link", name="Raumzuordnung").click()
+        expect(locations.get_by_role("link", name="Raumzuordnung")).to_have_attribute("aria-current", "page")
+        page.set_viewport_size({"width": 1280, "height": 720})
         # Shared person picker: multiple selection, surname sort, org hierarchy.
         page.goto(BASE + "/signage/rooms")
         expect(page.get_by_role("heading", name="Alle Räume & Personen")).to_be_visible()
@@ -148,6 +183,10 @@ def exercise():
         page.get_by_label("Zugriffsart").select_option("public")
         page.get_by_role("button", name="Speichern", exact=True).click()
         screen_id = re.search(r"/signage/(\d+)/edit", page.url)[1]
+        expect(navigation.get_by_role("link", name="Anzeigen", exact=True)).to_have_attribute("aria-current", "location")
+        page.goto(f"{BASE}/signage/{screen_id}/delete")
+        expect(navigation.get_by_role("link", name="Anzeigen", exact=True)).to_have_attribute("aria-current", "location")
+        page.get_by_role("link", name="Abbrechen").click()
         assert not errors, errors
 
         for width, height in ((1280, 720), (540, 960)):

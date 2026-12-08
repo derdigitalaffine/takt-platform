@@ -1,10 +1,13 @@
 /* Focused Signage administration; native disclosure trees, responsive panels and
    explicit destructive actions. Namespaced to avoid other TAKT modules. */
-.sg-section-nav{display:flex;align-items:center;gap:6px;overflow-x:auto;scrollbar-width:thin;margin:0 0 25px;padding:6px;border:1px solid var(--bs-border-color);background:var(--bs-tertiary-bg);border-radius:16px}
-.sg-section-nav a{display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;white-space:nowrap;padding:10px 15px;border-radius:10px;font-size:.86rem;font-weight:680;color:var(--bs-secondary-color)}
-.sg-section-nav a:hover{color:var(--bs-body-color);background:var(--bs-body-bg)}
-.sg-section-nav a.is-current{background:var(--bs-body-bg);color:var(--bs-primary);box-shadow:0 1px 6px #08152b14}
-.sg-section-nav a:focus-visible,.sg-tree-group summary:focus-visible,.sg-tree-link:focus-visible,.sg-add-group summary:focus-visible,.sg-delete-zone summary:focus-visible{outline:3px solid var(--bs-primary);outline-offset:2px}
+.sg-section-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:0 0 20px;padding:5px;border:1px solid var(--bs-border-color);background:var(--bs-tertiary-bg);border-radius:14px}
+.sg-section-nav:has(+.sg-location-nav){margin-bottom:8px}
+.sg-section-nav a,.sg-location-nav a{min-width:0;display:flex;align-items:center;justify-content:center;gap:8px;text-align:center;overflow-wrap:anywhere;text-decoration:none;padding:10px 12px;min-height:44px;border-radius:9px;font-size:.88rem;font-weight:680;color:var(--bs-secondary-color)}
+.sg-section-nav a:hover,.sg-location-nav a:hover{color:var(--bs-body-color);background:var(--bs-body-bg)}
+.sg-section-nav a.is-current{background:var(--bs-body-bg);color:var(--bs-link-color);box-shadow:0 1px 5px #08152b15,inset 0 -3px var(--bs-link-color)}
+.sg-location-nav{display:flex;flex-wrap:wrap;gap:4px 8px;margin:0 0 20px;padding:0 2px 6px;border-bottom:1px solid var(--bs-border-color)}
+.sg-location-nav a.is-current{color:var(--bs-link-color);background:var(--bs-tertiary-bg);box-shadow:inset 0 -2px var(--bs-link-color)}
+.sg-section-nav a:focus-visible,.sg-location-nav a:focus-visible,.sg-tree-group summary:focus-visible,.sg-tree-link:focus-visible,.sg-add-group summary:focus-visible,.sg-delete-zone summary:focus-visible{outline:3px solid var(--bs-primary);outline-offset:2px}
 .sg-home-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:25px 0}
 .sg-home-tile{display:flex;flex-direction:column;align-items:start;gap:10px;border-radius:18px;border:1px solid var(--bs-border-color);background:var(--bs-body-bg);padding:24px;color:inherit;text-decoration:none;transition:border-color .15s,transform .15s}
 .sg-home-tile:hover{transform:translateY(-2px);border-color:var(--bs-primary);color:inherit}
@@ -81,3 +84,5 @@
 @media(max-width:760px){.sg-home-grid{grid-template-columns:1fr}.sg-building-layout{grid-template-columns:1fr}.sg-building-browser{position:static;max-height:none}.sg-form-two{grid-template-columns:1fr}.sg-section-nav a{padding:9px 12px}}
 @media(prefers-reduced-motion:reduce){.sg-home-tile{transition:none}.sg-home-tile:hover{transform:none}}
 
+
+@media(max-width:620px){.sg-section-nav{grid-template-columns:repeat(2,minmax(0,1fr))}.sg-location-nav a{flex:1 1 124px}}

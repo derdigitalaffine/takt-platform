@@ -1,6 +1,6 @@
 """Hauptmenü im angemeldeten Portal: Einträge, Gruppen und persönliche Anpassung (Favoriten, ausgeblendete Gruppen).
 
-Fünf Fachbereiche und ein eigener Administrationsbereich mit Kontextnavigation und persönlichen Favoriten.
+Fachbereiche, feste Arbeitsplatzeinstiege und getrennte Modulnavigation.
 Expansion und ausgeblendete Bereiche werden im Benutzerkonto gespeichert.
 """
 
@@ -12,9 +12,10 @@ GROUPS = {
     "work": "Zusammenarbeit",
     "schedule": "Termine & Veranstaltungen",
     "service": "Formulare & Vorgänge",
-    "kitas": "Kindertagesstätten",
+    "operations": "Räume & Betrieb",
     "know": "Wissen & Dokumente",
     "personal": "Personal & Vertretung",
+    "kitas": "Kindertagesstätten",
     "admin": "Administration",
 }
 MAX_FAVORITES = 12
@@ -104,7 +105,7 @@ ITEMS: list[Item] = [
          _prwahl_visible, _pre("/personalratswahl")),
     Item("anliegen", "work", "/anliegen", "fa-inbox", "Interne Anliegen",
          lambda c: "anliegen" in c.modules, _pre("/anliegen")),
-    Item("internal_assets", "work", "/interne-ressourcen", "fa-boxes-stacked", "Interne Ressourcen",
+    Item("internal_assets", "operations", "/interne-ressourcen", "fa-boxes-stacked", "Interne Ressourcen",
          lambda c: "internal_assets" in c.modules and (c.can("internal_assets_book") or c.can("internal_assets_manage")),
          _pre("/interne-ressourcen")),
     Item("tasks", "work", "/tasks", "fa-list-check", "Meine Aufgaben",
@@ -130,11 +131,11 @@ ITEMS: list[Item] = [
     Item("forms", "service", "/forms", "fa-clipboard-list", "Formulare", lambda c: "forms" in c.modules, _forms_active),
     Item("blocks", "service", "/forms/blocks", "fa-cubes", "Datenblöcke",
          lambda c: "forms" in c.modules and c.can("formblocks"), _pre("/forms/blocks")),
-    Item("resources", "schedule", "/resources", "fa-building", "Räume & Vermietung", lambda c: c.res_nav,
+    Item("resources", "operations", "/resources", "fa-building", "Räume & Vermietung", lambda c: c.res_nav,
          lambda p: p == "/resources" or (p.startswith("/resources/") and not p.startswith(("/resources/bookings", "/resources/planner", "/resources/intern")))),
     Item("res_planner", "schedule", "/resources/planner", "fa-table-cells", "Belegungsplaner", lambda c: c.res_nav,
          _pre("/resources/planner")),
-    Item("signage", "schedule", "/signage", "fa-display", "Digital Signage",
+    Item("signage", "operations", "/signage/screens", "fa-display", "Anzeigen & Wegweiser",
          lambda c: "signage" in c.modules and c.can("signage_manage"), _pre("/signage")),
     Item("res_bookings", "schedule", "/resources/bookings", "fa-calendar-check", "Raumbuchungen", lambda c: c.res_nav,
          _pre("/resources/bookings")),
@@ -265,7 +266,7 @@ DESCRIPTIONS = {
 for family in FAMILIES:
     head = BY_ID[family[0]]
     group = ("personal" if head.id in {"absences", "krank_me"} else
-             "schedule" if head.id in {"meetings", "seminars", "resources", "bookings", "calendars"} else
+             "schedule" if head.id in {"meetings", "seminars", "bookings", "calendars"} else
              "work" if head.id in {"tasks", "kanban", "circulations", "surveys", "shortlinks"} else head.group)
     for key in family:
         BY_ID[key].group = group
@@ -344,7 +345,8 @@ def build(c: Ctx) -> dict:
     """Menü für die Vorlage: Favoriten, sichtbare Gruppen (nur mit Einträgen), Zahl ausgeblendeter Gruppen."""
     p = prefs(c.user)
     fav = set(p["fav"])
-    items = sorted((it for it in visible(c) if it.id != "ai"), key=lambda it: next((n for n, f in enumerate(FAMILIES) if it.id in f), len(FAMILIES)))
+    allowed = visible(c)
+    items = sorted((it for it in allowed if it.id != "ai"), key=lambda it: next((n for n, f in enumerate(FAMILIES) if it.id in f), len(FAMILIES)))
     entries = {it.id: _entry(it, c, fav) for it in items}
     # Bei mehreren passenden Einträgen nur den genauesten markieren (z. B. /forms/inbox nicht auch /forms)
     hits = [e for e in entries.values() if e["active"]]
@@ -358,13 +360,15 @@ def build(c: Ctx) -> dict:
                 entries[key]["active"] = False
     groups, hidden = [], 0
     for key, label in GROUPS.items():
-        rows = [entries[it.id] for it in items if it.group == key]
+        rows = [entries[it.id] for it in items if it.group == key and it.id != "tasks"]
         if not rows:
             continue
         if key in p["hidden"] and not any(r["active"] for r in rows):
             hidden += 1
         groups.append({"key": key, "label": label, "items": rows, "hidden": key in p["hidden"] and not any(r["active"] for r in rows), "sections": [{"label": title, "items": [r for r in rows if r["id"] in ids]} for title, ids in ADMIN_SECTIONS.items()] if key == "admin" else []})
-    favorites = [entries[i] for i in p["fav"] if i in entries]
+    # The saved tasks favorite remains in the account but its fixed shortcut
+    # already occupies the first position, so don't render a duplicate.
+    favorites = [entries[i] for i in p["fav"] if i in entries and i != "tasks"]
     context = []
     for family in CONTEXTS:
         if any(entries[i]["active"] for i in family if i in entries):
@@ -381,7 +385,35 @@ def build(c: Ctx) -> dict:
     for it in items:
         if it.group == "admin":
             entries[it.id]["active"] = False
-    return {"ai_chat_available": "ai" in entries, "groups": groups, "breadcrumb": breadcrumb, "admin_active": admin_active, "admin_available": any(it.group == "admin" for it in items), "favorites": favorites, "hidden": hidden, "closed": p["closed"], "context": [dict(it, active=it["id"] == active_id) for it in context]}
+    # Index only entries that already passed the same visibility gates.
+    # This includes collapsed/hidden groups and child views, but never
+    # advertises a module or action that the person cannot access.
+    families = {key: family[0] for family in FAMILIES for key in family}
+    search = []
+    for it in items:
+        parent = entries.get(families.get(it.id))
+        trail = (parent["label"] if parent and parent["id"] != it.id else GROUPS[it.group])
+        search.append(dict(entries[it.id], trail=trail))
+    if "signage" in entries:
+        search.extend(
+            {"label": label, "url": url, "icon": icon, "trail": entries["signage"]["label"],
+             "keywords": keywords}
+            for label, url, icon, keywords in (
+                ("Standorte", "/signage/buildings", "fa-building", "Gebäude Räume Geschosse"),
+                ("Raumzuordnung", "/signage/rooms", "fa-door-open", "Büros Mitarbeitende"),
+                ("Wegenetz", "/signage/wayfinding", "fa-route", "Route Weg Barrierefreiheit"),
+                ("Sonderanzeigen", "/signage/campaigns", "fa-calendar-check", "Sonderbetrieb Veranstaltung"),
+                ("Geräte", "/signage/fleet", "fa-desktop", "Player Monitor Gerätekopplung"),
+            )
+        )
+    agent = next((it for it in allowed if it.id == "ai"), None)
+    if agent:
+        search.append(dict(_entry(agent, c, fav), trail=GROUPS[agent.group]))
+    return {"groups": groups, "tasks": entries.get("tasks"), "search": search,
+            "breadcrumb": breadcrumb, "admin_active": admin_active,
+            "admin_available": any(it.group == "admin" for it in items), "favorites": favorites,
+            "hidden": hidden, "closed": p["closed"],
+            "context": [dict(it, active=it["id"] == active_id) for it in context]}
 
 
 def options(c: Ctx) -> list[dict]:

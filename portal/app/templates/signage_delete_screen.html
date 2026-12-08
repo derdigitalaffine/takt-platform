@@ -3,6 +3,7 @@
 {% block head %}<link rel="stylesheet" href="/static/signage.css"><link rel="stylesheet" href="/static/signage-workspace.css">{% endblock %}
 {% block content %}
 <main class="sg-workspace sg-confirm-delete">
+  {% set section = "screens" %}{% include "_signage_nav.html" %}
   <a class="sg-back" href="/signage/{{ screen.id }}/edit"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Zur Anzeige</a>
   <div class="sg-panel">
     <span class="sg-eyebrow">DIGITAL SIGNAGE · SICHERES LÖSCHEN</span>

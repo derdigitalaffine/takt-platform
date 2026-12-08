@@ -14,7 +14,7 @@ ADMIN = ("admin@example.org", "admin-passwort-123")
 
 @pytest.fixture(autouse=True)
 def reset():
-    settings(module_tasks="1", module_forms="1", module_applications="1", module_laws="1", module_maps="1", module_polls="1")
+    settings(module_tasks="1", module_forms="1", module_applications="1", module_laws="1", module_maps="1", module_polls="1", module_signage="1")
     with SessionLocal() as db:
         for u in db.query(User):
             u.nav_json = ""
@@ -24,7 +24,7 @@ def reset():
 
 def nav_html(html: str) -> str:
     start = html.index('id="app-nav"')
-    return html[start:html.index("app-nav-custom", start) + 400]
+    return html[start:html.index('<template id="nav-search-index">', start)]
 
 
 def test_groups_and_single_active_entry():
@@ -33,10 +33,12 @@ def test_groups_and_single_active_entry():
     assert 'app-sidebar-heading' in c.get("/forms/inbox").text
     assert '/static/nav-modern.css' in c.get("/forms/inbox").text
     labels = [v for v in nav.GROUPS.values() if f"<span>{v.replace('&', '&amp;')}</span>" in html]
-    assert labels[0] == "Zusammenarbeit" and labels[-1] == "Personal & Vertretung"
+    assert labels[:4] == ["Zusammenarbeit", "Termine & Veranstaltungen", "Formulare & Vorgänge", "Räume & Betrieb"]
+    assert labels[-1] in {"Personal & Vertretung", "Kindertagesstätten"}
     assert html.count('aria-current="page"') == 1                 # nur „Zum Ausfüllen“, nicht auch „Formulare“
     assert 'href="/forms" aria-current="page"' in html
-    assert 'data-nav-id="trash"' in html and 'href="/profile/menu"' in html
+    assert 'data-nav-id="trash"' in html and 'href="/profile/menu"' not in html
+    assert c.get("/forms/inbox").text.count('href="/profile/menu"') == 1
     # Abgeschaltete Module erscheinen nicht
     settings(module_laws="0")
     assert 'href="/laws"' not in nav_html(c.get("/").text)
@@ -63,11 +65,11 @@ def test_pin_and_customize():
     with SessionLocal() as db:
         data = json.loads(db.query(User).filter(User.email == ADMIN[0]).one().nav_json)
     assert data == {"fav": ["map", "users", "forms"], "hidden": ["schedule"], "closed": [g for g in nav.GROUPS if g != "work"]}
-    html = nav_html(c.get("/").text)
-    assert 'data-personal-hidden="1"' in html and "1 ausgeblendet" in html
+    page = c.get("/").text
+    assert 'data-personal-hidden="1"' in nav_html(page) and "1 ausgeblendet" in page
     # auf einer Seite der ausgeblendeten Gruppe erscheint sie trotzdem
     assert "<span>Termine &amp; Veranstaltungen</span>" in nav_html(c.get("/meetings").text)
-    c.post("/profile/menu", data={"csrf": csrf_of(page.text), "reset": "1"})
+    c.post("/profile/menu", data={"csrf": csrf_of(page), "reset": "1"})
     assert "<span>Termine &amp; Veranstaltungen</span>" in nav_html(c.get("/").text)
 
 
@@ -186,3 +188,39 @@ def test_kita_separate_navigation_category():
     assert item.show(ctx)
     ctx.modules=set()
     assert not item.show(ctx)
+
+
+def search_html(html):
+    return html.split('<template id="nav-search-index">', 1)[1].split('</template>', 1)[0]
+
+
+def test_workplace_shortcuts_and_signage_direct_target():
+    c = login(*ADMIN)
+    c.post("/nav/pin", data={"csrf": csrf_of(c.get("/").text), "id": "tasks", "on": "1"})
+    html = nav_html(c.get("/signage/screens").text)
+    assert html.index("Mein Überblick") < html.index("Meine Aufgaben") < html.index("Favoriten")
+    assert html.count('data-nav-id="tasks"') == 1
+    assert 'href="/signage/screens" aria-current="page"' in html
+    assert 'Anzeigen &amp; Wegweiser' in html
+    assert html.index('data-group="operations"') < html.index('data-nav-id="signage"') < html.index('data-group="know"')
+    assert c.get("/signage").status_code == 200
+    with SessionLocal() as db:
+        u = db.query(User).filter_by(email=ADMIN[0]).one()
+        assert "tasks" in nav.prefs(u)["fav"]
+
+
+def test_search_index_does_not_render_forbidden_or_disabled_targets():
+    from app.security import hash_password
+    with SessionLocal() as db:
+        db.add(User(email="nav-index@example.org", name="Suche", permissions="video",
+                    password_hash=hash_password("menu-passwort-123"), must_change_password=False))
+        db.commit()
+    restricted = login("nav-index@example.org", "menu-passwort-123")
+    search = search_html(restricted.get("/").text)
+    assert 'href="/meetings/plan"' in search
+    assert 'href="/signage/screens"' not in search and 'href="/admin/users"' not in search
+    c = login(*ADMIN)
+    search = search_html(c.get("/").text)
+    assert 'data-search-label="Wegenetz"' in search and 'href="/signage/wayfinding"' in search
+    settings(module_signage="0")
+    assert 'href="/signage' not in search_html(c.get("/").text)

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Simulation · Signage Sonderbetrieb{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/signage.css"><link rel="stylesheet" href="/static/signage-campaigns.css">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/signage.css"><link rel="stylesheet" href="/static/signage-campaigns.css"><link rel="stylesheet" href="/static/signage-workspace.css">{% endblock %}
 {% block content %}
 <main class="sg-workspace sg-campaigns">
   <div class="sg-page-intro"><div>
@@ -9,6 +9,7 @@
     <h1>{{ building.name }}</h1>
     <p>Simulierte Anzeige am {{ at.strftime('%d.%m.%Y') }} um {{ at.strftime('%H:%M') }} UTC. Die wirkliche öffentliche Anzeige wird nicht verändert.</p>
   </div><div class="sg-intro-icon"><i class="fa-solid fa-eye"></i></div></div>
+  {% set section = "campaigns" %}{% include "_signage_nav.html" %}
   <div class="sg-panel">
     <h2>Was zeigt jeder Wegweiser?</h2>
     {% if preview %}
