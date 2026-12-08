@@ -179,7 +179,8 @@ def test_explicit_ai_profile_can_extract_multiple_fields_and_denies_unauthorized
         assert submit(3, "ai", "Brief registrieren. Die Gesamtverantwortung liegt beim Bürgerservice.").status_code == 303
         html = c.get(path).text
         assert "Welche Angabe trifft auf den beschriebenen Ablauf zu?" in html
-        assert "Widersprüchlich – offen" in html and "Bürgerservice" in html
+        assert "Bürgerservice" in html
+        assert "Widersprüchlich – offen" in c.get(path + "?view=review").text
         assert submit(4, "use_proposed").status_code == 303
         assert "Wer registriert den Brief im Posteingang?" in c.get(path).text
         with SessionLocal() as db:
