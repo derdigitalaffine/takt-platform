@@ -8,7 +8,7 @@ Eigene Abwesenheiten und Vertretungen verwalten. Urlaubsanträge und deren Geneh
 
 **Im Portal:** **Personal & Vertretung → Abwesenheiten & Vertretung** (`/abwesenheiten`). Alternativ über **Module entdecken** nach „Vertretung“ suchen.
 
-## Eigene Abwesenheit und Vertretung eintragen
+## Schnellstart: Eigene Abwesenheit und Vertretung eintragen
 
 1. Unter **Eigene Abwesenheit eintragen** die Felder **Von** und **Bis einschließlich** ausfüllen.
 2. Unter **Vertretung** eine Person auswählen oder **– ohne Vertretung –** stehenlassen.

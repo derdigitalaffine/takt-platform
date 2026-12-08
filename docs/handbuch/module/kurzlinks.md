@@ -10,7 +10,7 @@
 
 **Im Portal öffnen:** `/shortlinks` (sofern für dich freigeschaltet). Wenn du den Eintrag nicht siehst, nutze **Module entdecken** oder frage nach deinen Rechten.
 
-## Kurzlink mit QR-Code für einen Aushang erstellen
+## Schnellstart: Kurzlink mit QR-Code für einen Aushang erstellen
 
 1. Im Hauptmenü **Kurzlinks & QR-Codes** öffnen. Die Seite heißt **Kurzlinks**. Falls der Einstieg fehlt: unter **Module entdecken** nach „Kurzlinks“ suchen.
 2. **Neuer Kurzlink** öffnen, **Zieladresse (lange URL)** einfügen und bei Bedarf **Kürzel**, **Titel** und **Schlagwörter** ergänzen. Dann **Kurzlink erzeugen**.
