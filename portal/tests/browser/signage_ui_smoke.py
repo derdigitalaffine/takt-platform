@@ -66,6 +66,9 @@ def exercise_passive_rotation(browser):
                     expect(current).to_have_count(1)
                     expect(counter).to_have_text(f"Seite {n+1} / {count}")
                     assert abs(counter.bounding_box()["y"] - counter_y) <= 1, (design, width, height, n)
+                    expect(current.get_by_role("columnheader", name="Raum", exact=True)).to_have_count(1)
+                    expect(current.get_by_role("columnheader", name="Ziel / Ansprechpersonen", exact=True)).to_be_visible()
+                    expect(current.get_by_role("rowheader").first).to_have_text(re.compile(r"^N-0[1-8]$"))
                     seen += current.locator(".sd-target-room").all_inner_texts()
                     expect(current.locator(".sd-floor-context")).to_have_text("Standort Otterberg")
                     expect(current.locator(".sd-target-location")).to_have_count(0)
@@ -94,7 +97,7 @@ def exercise_passive_rotation(browser):
                         page.locator(".sd-special").evaluate(
                             "(node) => node.dataset.sgSpecialUntil = new Date(Date.now() + 45000).toISOString()")
                     page.clock.fast_forward(15_000)
-                assert seen == [f"Raum N-{n:02d}" for n in range(1, 9)], seen
+                assert seen == [f"N-{n:02d}" for n in range(1, 9)], seen
                 expect(page.locator("[data-sg-target-page]:visible .sd-target-room").first).to_have_text(first)
                 page.set_viewport_size({"width": 720, "height": 900})
                 page.clock.run_for(200)
@@ -194,7 +197,8 @@ def exercise():
             expect(kiosk.get_by_text("Rechts", exact=True)).to_be_visible()
             expect(kiosk.get_by_text("Anja Zander", exact=True)).to_be_visible()
             expect(kiosk.get_by_text("Lars Berg", exact=True)).to_have_count(0)
-            expect(kiosk.locator(".sd-target-room")).to_contain_text("Raum 01")
+            expect(kiosk.get_by_role("columnheader", name="Raum", exact=True)).to_have_count(1)
+            expect(kiosk.get_by_role("rowheader", name="01", exact=True)).to_be_visible()
             expect(kiosk.locator("[data-sg-target-page]:visible")).to_have_count(1)
             expect(kiosk.locator("footer.sd-rotation-footer")).to_be_hidden()
             expect(kiosk.locator(".sd-target-people li")).to_have_count(1)
@@ -320,7 +324,8 @@ def exercise():
         expect(rotation.locator(".sd-special")).not_to_have_attribute("data-sg-special-until", prior_expiry)
         expect(indicator).to_contain_text("Seite 2 /")
         rotation.clock.fast_forward(15_000)
-        expect(indicator).to_contain_text("Seite 3 /")
+        pages_total = rotation.locator("[data-sg-target-page]").count()
+        expect(indicator).to_have_text(f"Seite {2 % pages_total + 1} / {pages_total}")
         rotation.close()
         browser.close()
 

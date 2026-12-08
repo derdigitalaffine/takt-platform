@@ -1,4 +1,4 @@
-{% from "_signage_target.html" import target %}
+{% from "_signage_target.html" import target, target_row %}
 <!doctype html>
 <html lang="de">
 <head>
@@ -56,6 +56,7 @@
           {% set buildings = points|map(attribute='building')|unique|list %}
           {% set floors = points|map(attribute='floor')|unique|list %}
           {% set shared_location = (heading or points|length > 1) and buildings|length == 1 and buildings[0] and floors|length == 1 and floors[0] %}
+          {% set has_directions = points|selectattr('arrow')|first is defined %}
           {% for page in points|batch(3 if special or manual_direction else 4) %}
             <section class="sd-directory-page" data-sg-target-page data-sg-target-group="{{ group_index }}">
               {% if heading %}
@@ -63,7 +64,11 @@
               {% elif shared_location %}
               <p class="sd-scope-line">{{ floors[0] }} · {{ buildings[0] }}</p>
               {% endif %}
-              <ul class="sd-targets">{% for point in page %}{{ target(point, location_shown=shared_location) }}{% endfor %}</ul>
+              <table class="sd-target-table" aria-label="Räume und Ansprechpersonen">
+                <colgroup><col class="sd-target-col-room"><col>{% if has_directions %}<col class="sd-target-col-direction">{% endif %}</colgroup>
+                <thead><tr><th scope="col">Raum</th><th scope="col">Ziel / Ansprechpersonen</th>{% if has_directions %}<th scope="col" class="sd-target-direction-cell">Richtung</th>{% endif %}</tr></thead>
+                <tbody class="sd-target-rows">{% for point in page %}{{ target_row(point, location_shown=shared_location, has_directions=has_directions) }}{% endfor %}</tbody>
+              </table>
             </section>
           {% endfor %}
           {% endfor %}

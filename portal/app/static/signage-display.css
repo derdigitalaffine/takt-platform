@@ -238,3 +238,26 @@ body .sd-passive .sd-manual {grid-template-columns:minmax(0,1fr)}
   .sd-passive-fit .sd-target {min-height:clamp(88px,16vh,138px);padding-block:clamp(8px,1.3vh,16px)}
 }
 .sd-passive-fit .sd-targets > .sd-target:only-child {grid-column:1 / -1}
+
+/* Passive room directory. Shared table columns keep room codes and arrows aligned. */
+.sd-target-table {width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;border:1px solid color-mix(in srgb,var(--sg-fg) 26%,transparent);border-radius:8px;overflow:hidden}
+.sd-target-table .sd-target-col-room {width:18%}
+.sd-target-table .sd-target-col-direction {width:14%}
+.sd-target-table thead th {padding:clamp(6px,1vh,14px) clamp(9px,1.25vw,24px);text-align:start;font-size:clamp(.83rem,1.35vw,1.5rem);color:var(--sg-fg);background:color-mix(in srgb,var(--sg-accent) 15%,var(--sg-bg));overflow-wrap:anywhere}
+body .sd-passive .sd-target-table .sd-target {display:table-row;background:color-mix(in srgb,var(--sg-fg) 5%,var(--sg-bg))}
+body .sd-passive .sd-target-table .sd-target:nth-child(even) {background:color-mix(in srgb,var(--sg-fg) 10%,var(--sg-bg))}
+.sd-target-table tbody :is(td,th) {vertical-align:middle;border-top:1px solid color-mix(in srgb,var(--sg-fg) 18%,transparent);padding:clamp(9px,1.35vh,21px) clamp(9px,1.25vw,24px)}
+.sd-target-table tbody .sd-target-room {text-align:start}
+.sd-target-table .sd-target-direction-cell {text-align:center}
+.sd-target-table .sd-target-arrow strong {font-size:clamp(1.8rem,min(4.5vw,5.4vh),5.5rem)}
+.sd-target-table .sd-target-arrow {gap:3px}
+.sd-design-vg-classic .sd-target-table {border-radius:0;border-color:#8199ac}
+.sd-design-vg-classic .sd-target-table thead th {background:#9db7d6;color:#123c5c}
+.sd-design-civic .sd-target-table thead th {color:#fff;background:#142b42}
+@media (max-width:480px) {
+  .sd-target-table .sd-target-col-room {width:23%}
+  .sd-target-table .sd-target-col-direction {width:20%}
+  .sd-target-table tbody :is(td,th),.sd-target-table thead th {padding-inline:6px}
+  .sd-passive .sd-target-table .sd-target-name {font-size:clamp(1rem,4vw,1.35rem)}
+  .sd-passive .sd-target-table .sd-target-people li {font-size:.85rem}
+}
