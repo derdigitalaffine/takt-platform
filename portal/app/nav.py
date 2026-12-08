@@ -406,9 +406,6 @@ def build(c: Ctx) -> dict:
                 ("Geräte", "/signage/fleet", "fa-desktop", "Player Monitor Gerätekopplung"),
             )
         )
-    agent = next((it for it in allowed if it.id == "ai"), None)
-    if agent:
-        search.append(dict(_entry(agent, c, fav), trail=GROUPS[agent.group]))
     return {"groups": groups, "tasks": entries.get("tasks"), "search": search,
             "breadcrumb": breadcrumb, "admin_active": admin_active,
             "admin_available": any(it.group == "admin" for it in items), "favorites": favorites,
