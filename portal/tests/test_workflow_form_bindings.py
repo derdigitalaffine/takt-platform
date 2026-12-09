@@ -222,3 +222,95 @@ def test_late_form_is_not_matched_by_title_for_explicit_empty_condition(db, work
     assert not wf.evaluate(condition, resp)
     late.schema_json = json.dumps([question("town", "Ort")])
     assert wf.evaluate(condition, resp)
+
+
+def test_late_form_binds_answers_at_start_without_republishing(db, workflow_case):
+    actor, process, add_form = workflow_case
+    add_form("Erstes Formular", question("first"))
+    draft = json.loads(process.draft_json)
+    draft["end_message"] = "Ort: {frage:Ortsgemeinde}."
+    process.draft_json = json.dumps(draft)
+    version = wf.publish(db, process, actor, "")
+    frozen = version.definition_json
+    late = add_form("Später verknüpft", question("late"), question("sibling", "Andere Angabe"))
+    case = FormResponse(form_id=late.id, ref_no="WF-LATE-1", status="received",
+                        answers_json='{"late":"Otterberg","sibling":"Otterbach"}')
+    db.add(case)
+    db.flush()
+    assert wf.start(db, case)
+    case_id = case.id
+    late.schema_json = json.dumps([question("sibling"), question("late", "Wohnort")])
+    db.flush()
+    db.expire_all()
+    case = db.get(FormResponse, case_id)
+    assert case.process_version_id == version.id
+    assert version.definition_json == frozen
+    assert wf.fill(draft["end_message"], case) == "Ort: Otterberg."
+    assert wf.complete(db, wf.open_task(case), actor, "done", "", [], {}) == ""
+    assert wf.open_task(case).step_id == "local"
+
+
+def test_invalid_late_form_stays_received_and_does_not_run_automations(db, workflow_case):
+    actor, process, add_form = workflow_case
+    version = wf.publish(db, process, actor, "")
+    late = add_form("Mehrdeutige Zuordnung", question("first"), question("second"))
+    case = FormResponse(form_id=late.id, ref_no="WF-LATE-2", status="received",
+                        answers_json='{"first":"Otterberg","second":"Otterbach"}')
+    db.add(case)
+    db.flush()
+    assert not wf.start(db, case)
+    assert case.status == "received" and case.process_version_id is None and not case.tasks
+    assert any("mehrdeutig" in event.text and not event.public for event in case.events)
+
+    late.schema_json = json.dumps([question("first")])
+    assert wf.start(db, case)
+    assert case.process_version_id == version.id
+    assert wf.open_task(case).step_id == "review"
+
+
+def test_late_form_uses_exact_ids_even_after_removing_the_field(db, workflow_case):
+    actor, process, add_form = workflow_case
+    draft = json.loads(process.draft_json)
+    draft["steps"][1]["condition"].update(ref="id", key="town", label="Ortsgemeinde")
+    draft["end_message"] = "{frage-id:town} / {frage:Belegnummer}"
+    process.draft_json = json.dumps(draft)
+    version = wf.publish(db, process, actor, "")
+    late = add_form("Später verknüpft", question("wrong"))
+    case = FormResponse(form_id=late.id, ref_no="WF-LATE-3", status="received",
+                        answers_json='{"town":"Otterberg","wrong":"Otterbach","receipt":"Kein Beleg"}')
+    db.add(case)
+    db.flush()
+    with pytest.raises(wf.FormConditionBindingError, match="town.*nicht vorhanden"):
+        wf.start(db, case, raise_binding_error=True)
+    assert case.process_version_id is None and not case.tasks
+
+    late.schema_json = json.dumps([question("town"), question("wrong")])
+    assert wf.start(db, case)
+    late.schema_json = json.dumps([question("wrong"), question("receipt", "Belegnummer")])
+    db.flush()
+    assert case.process_version_id == version.id
+    assert wf.fill(draft["end_message"], case) == "Otterberg / "
+    assert wf.complete(db, wf.open_task(case), actor, "done", "", [], {}) == ""
+    assert wf.open_task(case).step_id == "local"
+
+
+def test_manual_process_start_shows_invalid_binding_without_advancing(db, workflow_case):
+    from conftest import csrf_of, login, settings
+
+    settings(module_forms="1", module_applications="1")
+    actor, process, add_form = workflow_case
+    wf.publish(db, process, actor, "")
+    late = add_form("Antrag mit unklarer Zuordnung", question("a"), question("b"))
+    case = FormResponse(form_id=late.id, ref_no="WF-LATE-UI", status="received")
+    db.add(case)
+    db.commit()
+
+    client = login("admin@example.org", "admin-passwort-123")
+    url = f"/forms/{late.id}/applications/{case.id}"
+    csrf = csrf_of(client.get(url).text)
+    response = client.post(url + "/process", data={"csrf": csrf})
+    assert response.status_code == 303
+    page = client.get(response.headers["location"])
+    assert "Prozess nicht gestartet" in page.text and "mehrdeutig" in page.text
+    db.refresh(case)
+    assert case.status == "received" and case.process_version_id is None and not case.tasks

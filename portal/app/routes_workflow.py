@@ -192,7 +192,12 @@ def process_start(request: Request, form_id: int, resp_id: int, user: User = Dep
     resp, level = _case(db, form_id, resp_id, user)
     if level < 2 or resp.closed_at or resp.process_version_id:
         raise HTTPException(400)
-    if wf.start(db, resp):
+    try:
+        started = wf.start(db, resp, raise_binding_error=True)
+    except wf.FormConditionBindingError as exc:
+        flash(request, f"Prozess nicht gestartet: {exc}", "error")
+        return redirect(_back(form_id, resp_id))
+    if started:
         db.commit()
         worker.wake()
         flash(request, "Prozess gestartet." + _next_hint(resp))

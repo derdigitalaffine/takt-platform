@@ -326,7 +326,7 @@ def _binding_key(source, key):
     return f"{source}:{key}"
 
 
-def _form_bindings(db, process: Process, definition: dict) -> tuple[dict, dict]:
+def _binding_references(definition):
     question_conditions = [step["condition"] for step in definition["steps"]
                            if (step.get("condition") or {}).get("source") == "q"]
     if any(not c["key"] for c in question_conditions):
@@ -334,49 +334,75 @@ def _form_bindings(db, process: Process, definition: dict) -> tuple[dict, dict]:
     conditions = sorted({c["key"] for c in question_conditions if c.get("ref") != "id"})
     stable_conditions = {("frage-id", c["key"]) for c in question_conditions if c.get("ref") == "id"}
     placeholders = sorted(set(_placeholder_keys(definition)) | stable_conditions)
-    if not conditions and not placeholders:
+    return conditions, stable_conditions, placeholders
+
+
+def _bindings_for_form(form, references, previous):
+    conditions, stable_conditions, placeholders = references
+    ref = str(form.id)
+    questions = fm.questions(fm.schema(form))
+    old_conditions = previous.get("form_condition_bindings", {}).get(ref, {})
+    old_placeholders = previous.get("form_placeholder_bindings", {}).get(ref, {})
+
+    def resolve(key, old, *, explicit_id=False, followup_allowed=False, usage):
+        # A reused label must never take over an existing binding.
+        if old or explicit_id:
+            qid = old["id"] if old else key
+            matches = [q for q in questions if q.get("id") == qid]
+        else:
+            matches = [q for q in questions if (q.get("title") or "").strip().lower() == key.strip().lower()]
+        if not matches and followup_allowed and not old:
+            return None  # Legacy ad-hoc follow-up; never consult the live form for this token.
+        if len(matches) != 1 or not matches[0].get("id"):
+            problem = "mehrdeutig" if len(matches) > 1 else "nicht vorhanden"
+            raise FormConditionBindingError(
+                f"Feld „{key}“ im Formular „{form.title}“ (#{form.id}) ist {problem}. "
+                f"Bitte {usage} auf ein eindeutig zugeordnetes, vorhandenes Feld setzen.")
+        return _field_snapshot(matches[0], key)
+
+    condition_bindings = {key: resolve(key, old_conditions.get(key), usage="die Prozessbedingung")
+                          for key in conditions}
+    bound = {}
+    if placeholders:
+        for source, key in placeholders:
+            token = _binding_key(source, key)
+            if token in old_placeholders and old_placeholders[token] is None:
+                bound[token] = None  # This legacy token was previously reserved for a follow-up.
+                continue
+            old = (old_placeholders.get(token) or old_conditions.get(key)) if source == "frage" else None
+            usage = "die Prozessbedingung" if (source, key) in stable_conditions else "den Platzhalter"
+            bound[token] = resolve(key, old, explicit_id=source == "frage-id", followup_allowed=source == "frage",
+                                   usage=usage)
+    return condition_bindings, bound
+
+
+def _form_bindings(db, process: Process, definition: dict) -> tuple[dict, dict]:
+    references = _binding_references(definition)
+    if not (references[0] or references[2]):
         return {}, {}
     previous = version_definition(process.current)
     condition_bindings, placeholder_bindings = {}, {}
     forms = db.scalars(select(Form).where(Form.process_id == process.id).order_by(Form.id))
     for form in forms:
-        ref = str(form.id)
-        questions = fm.questions(fm.schema(form))
-        old_conditions = previous.get("form_condition_bindings", {}).get(ref, {})
-        old_placeholders = previous.get("form_placeholder_bindings", {}).get(ref, {})
-
-        def resolve(key, old, *, explicit_id=False, followup_allowed=False, usage):
-            # A reused label must never take over an existing binding.
-            if old or explicit_id:
-                qid = old["id"] if old else key
-                matches = [q for q in questions if q.get("id") == qid]
-            else:
-                matches = [q for q in questions if (q.get("title") or "").strip().lower() == key.strip().lower()]
-            if not matches and followup_allowed and not old:
-                return None  # Legacy ad-hoc follow-up; never consult the live form for this token.
-            if len(matches) != 1 or not matches[0].get("id"):
-                problem = "mehrdeutig" if len(matches) > 1 else "nicht vorhanden"
-                raise FormConditionBindingError(
-                    f"Feld „{key}“ im Formular „{form.title}“ (#{form.id}) ist {problem}. "
-                    f"Bitte {usage} auf ein eindeutig zugeordnetes, vorhandenes Feld setzen.")
-            return _field_snapshot(matches[0], key)
-
+        conditions, placeholders = _bindings_for_form(form, references, previous)
         if conditions:
-            condition_bindings[ref] = {key: resolve(key, old_conditions.get(key), usage="die Prozessbedingung")
-                                       for key in conditions}
+            condition_bindings[str(form.id)] = conditions
         if placeholders:
-            bound = {}
-            for source, key in placeholders:
-                token = _binding_key(source, key)
-                if token in old_placeholders and old_placeholders[token] is None:
-                    bound[token] = None  # This legacy token was previously reserved for a follow-up.
-                    continue
-                old = (old_placeholders.get(token) or old_conditions.get(key)) if source == "frage" else None
-                usage = "die Prozessbedingung" if (source, key) in stable_conditions else "den Platzhalter"
-                bound[token] = resolve(key, old, explicit_id=source == "frage-id", followup_allowed=source == "frage",
-                                       usage=usage)
-            placeholder_bindings[ref] = bound
+            placeholder_bindings[str(form.id)] = placeholders
     return condition_bindings, placeholder_bindings
+
+
+def _case_form_bindings(resp, definition):
+    """Version metadata wins; a late-linked case can supply its own frozen fields."""
+    ref = str(resp.form_id)
+    try:
+        frozen = json.loads(resp.process_form_bindings_json or "{}")
+    except (ValueError, TypeError):
+        frozen = {}
+    if not isinstance(frozen, dict):
+        frozen = {}
+    return (definition.get("form_condition_bindings", {}).get(ref, frozen.get("conditions")),
+            definition.get("form_placeholder_bindings", {}).get(ref, frozen.get("placeholders", {})))
 
 
 def publish(db, process: Process, actor: User, note: str) -> ProcessVersion:
@@ -522,7 +548,7 @@ def fill(text: str, resp: FormResponse, actor_name: str = "") -> str:
     """Render fixed variables, internal fields, and frozen form-answer placeholders."""
     base = placeholders(resp, actor_name)
     definition = version_definition(resp.process_version)
-    bindings = definition.get("form_placeholder_bindings", {}).get(str(resp.form_id), {})
+    _, bindings = _case_form_bindings(resp, definition)
 
     def repl(m):
         if m.group(1):
@@ -547,25 +573,24 @@ def evaluate(cond: dict | None, resp: FormResponse, *, definition: dict | None =
     if cond["source"] == "q":
         key = cond["key"]
         version = definition if definition is not None else version_definition(resp.process_version)
+        bound, snapshots = _case_form_bindings(resp, version)
         if cond.get("ref") == "id":
-            snapshots = version.get("form_placeholder_bindings", {}).get(str(resp.form_id), {})
             token = _binding_key("frage-id", key)
             if token not in snapshots:
-                # A form linked after publishing has no snapshot; use the exact ID, never a title.
+                # Older cases may lack a snapshot; use the exact ID, never a title.
                 matches = [q for q in fm.questions(fm.schema(resp.form)) if q["id"] == key]
                 if len(matches) != 1:
                     return False
             elif not snapshots[token]:
                 return False
             return evaluate_value(cond, current_answers(resp).get(key))
-        bound = version.get("form_condition_bindings", {}).get(str(resp.form_id))
         if bound is not None:
             # A bound condition never consults today's form, even when the question has been removed.
             question = bound.get(key)
             if not question:
                 return False
         else:
-            # Existing versions and forms linked after publication have no historical binding yet.
+            # Older cases without a stored snapshot keep their historical fallback.
             question = _question_by_title(resp.form, key)
         value = current_answers(resp).get(question["id"]) if question else None
     elif cond["source"] == "f":
@@ -712,11 +737,27 @@ def _event(resp, kind, text="", actor=None, status="", public=False, actor_name=
     return apps._event(resp, kind, text, actor, status=status, public=public, actor_name=actor_name or "Prozess")
 
 
-def start(db, resp: FormResponse) -> bool:
+def start(db, resp: FormResponse, *, raise_binding_error=False) -> bool:
     """Startet den Prozess des Antragsformulars (aktuelle veröffentlichte Version)."""
     process = resp.form.process
     if process is None or process.current is None or resp.process_version_id:
         return False
+    definition = version_definition(process.current)
+    ref = str(resp.form_id)
+    if all(ref not in definition.get(section, {}) for section in (
+            "form_condition_bindings", "form_placeholder_bindings")):
+        try:
+            references = _binding_references(definition)
+            if references[0] or references[2]:
+                conditions, placeholders = _bindings_for_form(resp.form, references, definition)
+                resp.process_form_bindings_json = json.dumps(
+                    {"conditions": conditions, "placeholders": placeholders}, ensure_ascii=False
+                )
+        except FormConditionBindingError as exc:
+            if raise_binding_error:
+                raise
+            _event(resp, "process", f"Prozess nicht gestartet: {exc}")
+            return False
     resp.process_version = process.current
     _event(resp, "process", f"Prozess „{process.name}“ (Version {process.current.version}) gestartet")
     db.flush()
