@@ -42,6 +42,51 @@ def test_questions_follow_gaps_and_only_copy_literal_evidence():
     assert flow.parse("Hier ist dein Text") == {}
 
 
+def test_model_role_evidence_rejects_denied_uncertain_and_partial_names():
+    field = "general.owner"
+    allowed = {field: "Prozessverantwortung"}
+    for answer, quote in [
+        ("Die Poststelle ist nicht verantwortlich.", "Die Poststelle"),
+        ("Nicht die Poststelle, sondern der Bürgerservice ist zuständig.", "Poststelle"),
+        ("Nicht die Poststelle sondern der Bürgerservice ist zuständig.", "Poststelle"),
+        ("Vielleicht die Poststelle.", "Poststelle"),
+        ("Poststelle, glaube ich.", "Poststelle"),
+        ("Poststelle?", "Poststelle"),
+        ("Poststelle?", "Poststelle?"),
+        ("Die Poststellenleitung ist zuständig.", "Poststelle"),
+        ("Poststelle ist nicht zuständig. Früher war Poststelle zuständig.", "Poststelle"),
+    ]:
+        state = flow.initial()
+        assert flow.apply_turn(state, {"evidence": {field: quote}}, answer, allowed, {}) == 0, (answer, quote)
+        assert not state["facts"] and question(state) == "general.trigger"
+
+
+def test_model_accepts_clear_role_and_ignores_negative_conflict_suggestion():
+    field = "general.owner"
+    allowed = {field: "Prozessverantwortung"}
+    for answer, quote in [
+        ("Poststelle", "Poststelle"),
+        ("Nicht die Poststelle, sondern der Bürgerservice ist zuständig.", "Bürgerservice"),
+        ("Nicht die Poststelle sondern der Bürgerservice ist zuständig.", "Bürgerservice"),
+        ("Poststelle ist nicht zuständig. Der Bürgerservice übernimmt.", "Bürgerservice"),
+        ("Die Poststelle ist nicht nur für den Eingang verantwortlich.", "Poststelle"),
+    ]:
+        state = flow.initial()
+        assert flow.apply_turn(state, {"evidence": {field: quote}}, answer, allowed, {}) == 1, (answer, quote)
+        assert state["facts"]["owner"] == quote
+        assert flow.apply_turn(state, {"conflicts": {field: "Kämmerei"}}, "Nicht die Kämmerei.", {},
+                               {field: quote}) == 0
+        assert not state["conflicts"]
+
+
+def test_manual_role_note_can_keep_its_full_qualification():
+    state = flow.initial()
+    text = "Die Poststelle ist nicht allein zuständig; wir klären die Abgrenzung noch."
+    assert flow.apply(state, {"general.owner": text}, text, {"general.owner": "Prozessverantwortung"},
+                      model=False) == 1
+    assert state["facts"]["owner"] == text
+
+
 def start(space_id):
     c = login("wissen-reader@example.org", "knowledge-test-123")
     home = c.get("/wissen")
@@ -156,8 +201,8 @@ def test_explicit_ai_profile_can_extract_multiple_fields_and_denies_unauthorized
                 assert context["rollenhinweise"]["stellenbezeichnung"] == "Sachbearbeitung Poststelle"
                 assert context["rollenhinweise"]["bereichsrollen"] == ["Bereichsplanung"]
                 return json.dumps({"next": {"field":"general.trigger", "question":"Wie landet ein Brief bei der Poststelle?"}})
-            if context["antwort"] == "Ein unklarer erster Versuch.":
-                return json.dumps({"evidence":{"general.trigger":"Nicht im Nutzertext"},
+            if context["antwort"] == "Die Poststelle ist nicht verantwortlich.":
+                return json.dumps({"evidence":{"general.owner":"Poststelle"},
                                    "next":{"field":"general.owner",
                                            "question":"Welche Stelle verantwortet den gesamten Prozess?"}})
             if context["antwort"] == "Ein unklarer zweiter Versuch.":
@@ -183,9 +228,9 @@ def test_explicit_ai_profile_can_extract_multiple_fields_and_denies_unauthorized
         assert "Wie landet ein Brief bei der Poststelle?" in c.get(path).text
         with SessionLocal() as db:
             before = db.get(KnowledgeInterview, row_id).state_json
-        unrelated = submit(2, "ai", "Ein unklarer erster Versuch.")
+        unrelated = submit(2, "ai", "Die Poststelle ist nicht verantwortlich.")
         assert unrelated.status_code == 422 and unrelated.headers["cache-control"] == "no-store, private"
-        assert "Ein unklarer erster Versuch.</textarea>" in unrelated.text
+        assert "Die Poststelle ist nicht verantwortlich.</textarea>" in unrelated.text
         assert "Wie landet ein Brief bei der Poststelle?" in unrelated.text
         assert "Welche Stelle verantwortet den gesamten Prozess?" not in unrelated.text
         assert "KI-Auswertung erneut versuchen" in unrelated.text

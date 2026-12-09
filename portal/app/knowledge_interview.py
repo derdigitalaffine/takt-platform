@@ -146,7 +146,9 @@ def prompt(allowed):
         "evidence: kurze wörtliche Ausschnitte aus antwort für offene Felder. conflicts: wörtliche "
         "abweichende Angabe für genau dieselbe Rolle, denselben Schritt und dieselbe Situation. "
         "Unterschiedliche Rollen (z. B. Ausführung und Freigabe), Sonderfälle und Synonyme sind kein Widerspruch. "
-        "Unbekanntes und Vermutungen werden ausgelassen. In next wähle aus fragefelder das nächste "
+        "Unbekanntes und Vermutungen werden ausgelassen. Verwende keine verneinten oder bloß beispielhaft "
+        "genannten Rollen als Zuständigkeit; zitiere bei mehrdeutigen Rollennamen die bestätigende Aussage mit. "
+        "In next wähle aus fragefelder das nächste "
         "relevante Feld, das nach dieser Antwort noch offen ist, und formuliere dazu eine kurze konkrete Rückfrage. "
         "Wenn du aus einer nichtleeren Antwort keine sichere Angabe ableiten kannst, frage zum aktuellen Feld nach, "
         "statt zu einem anderen Thema zu springen. "
@@ -198,25 +200,67 @@ def clean_fact(value):
     return clean
 
 
-def _quote(evidence, field, key, answer):
+_ROLE_FIELDS = {"owner", "executor", "responsible"}
+_ROLE_CLAUSE_BREAK = re.compile(r"[.;!?\n,]|\bsondern\b", re.I)
+_ROLE_DENIAL = re.compile(
+    r"\b(?:nicht(?!\s+nur\b)|kein(?:e|en|em|er|es)?|niemand|weder|unzusta\u0308ndig|unzuständig|"
+    r"vielleicht|vermutlich|wahrscheinlich|möglicherweise|unklar|unbekannt|eventuell|"
+    r"glaube\s+ich|denke\s+ich|weiß\s+ich\s+nicht|weiss\s+ich\s+nicht)\b",
+    re.I,
+)
+_ROLE_TRAILING_HEDGE = re.compile(
+    r"^,\s*(?:glaube\s+ich|denke\s+ich|bin\s+mir\s+nicht\s+sicher|weiß\s+ich\s+nicht)\b", re.I,
+)
+
+
+def _grounded_role_quote(value, answer):
+    """Conservative check: a literal role name alone may omit a denial or doubt."""
+    if "?" in value:
+        return False
+    prefix = r"(?<!\w)" if re.match(r"\w", value[0]) else ""
+    suffix = r"(?!\w)" if re.match(r"\w", value[-1]) else ""
+    occurrences = list(re.finditer(prefix + re.escape(value) + suffix, answer))
+    if not occurrences:
+        return False
+
+    for occurrence in occurrences:
+        start, end = occurrence.span()
+        prior = list(_ROLE_CLAUSE_BREAK.finditer(answer, 0, start))
+        left = prior[-1].end() if prior else 0
+        following = _ROLE_CLAUSE_BREAK.search(answer, end)
+        right = following.start() if following else len(answer)
+        if (_ROLE_DENIAL.search(answer[left:right])
+                or (following and following.group() == "?")
+                or _ROLE_TRAILING_HEDGE.match(answer[right:])):
+            # Repeated bare role names can occur in incompatible contexts. Ask
+            # for a clearer excerpt rather than choosing an occurrence silently.
+            return False
+    return True
+
+
+def _quote(evidence, field, key, answer, *, model=True):
     value = evidence.get(field)
-    if not isinstance(value, str) or value.strip() not in answer:
+    if not isinstance(value, str):
+        return ""
+    value = value.strip()
+    if not value or value not in answer:
         return ""
     clean = clean_fact(value)
     # Bare yes/no or an explicitly unknown role isn't ownership evidence.
-    if key in {"owner", "executor", "responsible"} and re.match(
-            r"^(?:ja|nein|niemand|keine[nrms]?)(?:\s|[.!?]|$)", clean, re.I):
+    if key in _ROLE_FIELDS and (re.match(
+            r"^(?:ja|nein|niemand|keine[nrms]?)(?:\s|[.!?]|$)", clean, re.I)
+            or (model and clean and not _grounded_role_quote(value, answer))):
         return ""
     return clean
 
 
-def apply(state, evidence, answer, allowed):
-    """Accept only unfilled fields backed by literal excerpts of this answer."""
+def apply(state, evidence, answer, allowed, *, model=True):
+    """Accept unfilled fields backed by literal excerpts of this answer."""
     applied = 0
     for field, _, _, target, key in fields(state):
         if field not in allowed or target.get(key):
             continue
-        clean = _quote(evidence, field, key, answer)
+        clean = _quote(evidence, field, key, answer, model=model)
         if clean:
             target[key] = clean
             applied += 1
