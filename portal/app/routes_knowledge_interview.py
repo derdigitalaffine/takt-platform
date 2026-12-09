@@ -130,6 +130,10 @@ def _failure_message(exc):
     if isinstance(exc, (TimeoutError, ai_provider.AIProviderTimeout)):
         return ("Das Modell hat nicht rechtzeitig geantwortet. Versuche es erneut, nachdem das Modell "
                 "gestartet ist, oder sende einen kürzeren Abschnitt.")
+    if isinstance(exc, ai_provider.AIOutputBlocked):
+        return "Der Modellanbieter hat die Antwort verweigert oder gefiltert. Deine Eingabe wurde nicht ausgewertet; du kannst sie manuell übernehmen."
+    if isinstance(exc, ai_provider.AIUnexpectedToolCall):
+        return "Das Modell hat einen Werkzeugaufruf statt einer Interviewantwort geliefert. Prüfe das zugewiesene Interviewmodell oder übernimm die Antwort manuell."
     if isinstance(exc, ai_provider.AIOutputTruncated):
         return "Das Modell hat seine Ausgabe abgebrochen, bevor die fertige Antwort vorlag. Versuche einen kürzeren Abschnitt."
     if isinstance(exc, ai_provider.AIContextLimit):
