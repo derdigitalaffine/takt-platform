@@ -47,7 +47,7 @@ def project(db, user, kind, start, end, *, channel="web", booking_busy_only=Fals
     b = end.astimezone(timezone.utc).replace(tzinfo=None)
     out = []
 
-    def add(key, title, s, e, url, all_day=False, description="", status=""):
+    def add(key, title, s, e, url, all_day=False, description="", status="", *, sequence=None):
         if not s or not e:
             return
         if isinstance(s, datetime):
@@ -58,18 +58,19 @@ def project(db, user, kind, start, end, *, channel="web", booking_busy_only=Fals
         else:
             if e <= start.date() or s >= end.date():
                 return
-        out.append(
-            dict(
-                id=kind + ":" + str(key),
-                title=title,
-                start=s.isoformat(),
-                end=e.isoformat(),
-                allDay=all_day,
-                extendedProps=dict(
-                    source=kind, url=url, description=description, status=status
-                ),
-            )
+        props = dict(source=kind, url=url, description=description, status=status)
+        if sequence is not None:
+            props["sequence"] = sequence
+        item = dict(
+            id=kind + ":" + str(key),
+            title=title,
+            start=s.isoformat(),
+            end=e.isoformat(),
+            allDay=all_day,
+            extendedProps=props,
         )
+        out.append(item)
+        return item
 
     if kind == "meetings":
         from . import booking_integration, seminar_hybrid, shares
@@ -110,6 +111,7 @@ def project(db, user, kind, start, end, *, channel="web", booking_busy_only=Fals
                     add(
                         row.id, booking_integration.EXTERNAL_BUSY_TITLE,
                         row.starts_at, row.ends_at, "", status=related.status,
+                        sequence=related.sequence,
                     )
                     continue
             add(
@@ -245,16 +247,17 @@ def project(db, user, kind, start, end, *, channel="web", booking_busy_only=Fals
                     title = (row.type.name if row.type is not None else page.title) + ": " + row.name
                 else:
                     title = booking_integration.EXTERNAL_BUSY_TITLE
-                add(
+                item = add(
                     row.id,
                     ("Anfrage: " if row.status == "requested" and channel == "web" else "") + title,
                     row.starts_at,
                     row.ends_at,
                     "/kalender/buchungen/" + str(row.id) if channel == "web" else "",
                     status="requested" if row.status == "requested" else "booked",
+                    sequence=row.sequence if channel in ("ics", "caldav") else None,
                 )
-                if channel == "web" and out:
-                    out[-1]["classNames"] = [
+                if channel == "web" and item is not None:
+                    item["classNames"] = [
                         "takt-booking-event",
                         "takt-booking-requested" if row.status == "requested" else "takt-booking-confirmed",
                     ]
@@ -383,6 +386,8 @@ def to_ics(events, name):
             ),
             "status": "TENTATIVE" if props.get("status") == "requested" else "CONFIRMED",
         }
+        if "sequence" in props:
+            event["sequence"] = props["sequence"]
         for key, prop in [("start", "dtstart"), ("end", "dtend")]:
             event[prop] = (
                 date.fromisoformat(item[key][:10])
