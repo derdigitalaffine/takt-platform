@@ -79,6 +79,14 @@ def role(db,user,row):
     return 'planner' if may_plan(db,user,row) else 'lecturer' if may_teach(db,user,row) else ''
 
 
+def catalog_access(user, row):
+    """Ordinary seminar detail access, independent of staff or personal links."""
+    channels = row.channels.split(',')
+    return row.status == 'published' and (
+        'public' in channels or (user is not None and 'internal' in channels)
+    )
+
+
 def sessions(db,row,active=True):
     q=select(SeminarSession).where(SeminarSession.seminar_id==row.id)
     if active:q=q.where(SeminarSession.cancelled.is_(False),SeminarSession.published.is_(True))

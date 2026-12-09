@@ -28,6 +28,13 @@
 3. Kontrolliere oder ändere die Angaben und wähle **Vorschlag prüfen**. Prüfe die endgültige Vorschau und wähle erst dann **Diesen Schritt verbindlich speichern**. Bei mehreren Schritten wiederholst du die Prüfung und Bestätigung für jeden Schritt.
 4. Prüfe das Ergebnis im Fachmodul, nicht nur den Chatverlauf. Wenn der Vorschlag falsch ist, speichere ihn nicht.
 
+## Seminare finden
+
+Mit `/takt Suche Seminar Datenschutz` findest du veröffentlichte Seminare nach Titel.
+Gleichnamige Treffer bleiben getrennt. Klicke auf das gewünschte Seminar, um Termine
+und Anmeldemöglichkeiten auf der Fachseite zu prüfen. Die Suche meldet niemanden an
+und übergibt weder die Suchanfrage noch Treffer an ein Sprachmodell.
+
 ## Quellen, Datenschutz und Fehlersuche
 
 - Sofern freigeschaltet, kannst du in den Chat-Optionen die **freigegebene interne TAKT-Wissensdatenbank** einbeziehen und eine verfügbare **Websuche** zuschalten. Prüfe wichtige Aussagen gegen die Originalquelle.

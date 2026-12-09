@@ -138,6 +138,16 @@ def exercise(page):
     expect(page.locator('#anliegen-review')).to_have_attribute('open', '')
     expect(page.locator('#anliegen-final-description')).to_have_value(re.compile('Mobbing'))
     expect(page.locator('#anliegen-ai')).to_have_count(0)
+    page.goto(chat_url)
+    page.locator('#ai-prompt').fill('/takt Suche Seminar Datenschutz')
+    page.get_by_role('button', name='Nachricht senden', exact=True).click()
+    seminar = page.get_by_role('link', name=re.compile(r'^Datenschutz im Rathaus'))
+    expect(seminar).to_be_visible()
+    expect(page.get_by_role('link', name=re.compile(r'^Datenschutz interner Entwurf'))).to_have_count(0)
+    expect(page).to_have_url(re.compile(r'/agent\?chat='))
+    seminar.click()
+    expect(page).to_have_url(re.compile(r'/seminare/[0-9]+$'))
+    expect(page.get_by_role('heading', name='Datenschutz im Rathaus', exact=True)).to_be_visible()
     page.goto(BASE + '/urlaub/planer')
     unit_id = page.locator('select[name="unit"] option').filter(has_text='Agent Urlaubsbereich').first.get_attribute('value')
     page.goto(BASE + '/urlaub/planer?unit=' + unit_id)
@@ -269,7 +279,7 @@ with tempfile.TemporaryDirectory(prefix='takt-agent-browser-') as root:
             else:
                 raise RuntimeError('Agent fixture startup timed out')
             with sync_playwright() as p:
-                browser = p.chromium.launch()
+                browser = p.chromium.launch(executable_path=os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH") or None)
                 try:
                     page = browser.new_page(viewport=dict(width=1440, height=1000))
                     exercise(page)
