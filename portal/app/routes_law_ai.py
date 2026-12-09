@@ -90,6 +90,67 @@ def _own(db: Session, draft_id: int, user: User) -> LawAiDraft:
     return row
 
 
+def _pdf_markdown_ranges(pages: list, source: str) -> list:
+    """Accept an exact full page-by-page reconstruction, including blank pages."""
+    cursor = 0
+    ranges = []
+    for number, page in enumerate(pages, 1):
+        text = page.get("text")
+        bounds = page.get("markdown_range")
+        if (type(page.get("page")) is not int or page["page"] != number
+                or page.get("engine") not in ("tesseract", "native-pdf")
+                or not isinstance(text, str) or not isinstance(bounds, list)
+                or len(bounds) != 2 or any(type(value) is not int for value in bounds)):
+            return []
+        end = cursor + len(text)
+        if bounds != [cursor, end] or end > len(source) or source[cursor:end] != text:
+            return []
+        ranges.append(bounds)
+        cursor = end
+        if number < len(pages):
+            if source[cursor:cursor + 2] != "\n\n":
+                return []
+            cursor += 2
+    return ranges if cursor == len(source) else []
+
+
+def _attach_original_pages(results: dict, pages: list, source: str, source_sha: str) -> None:
+    ranges = [(page["page"], *page["markdown_range"]) for page in pages
+              if isinstance(page, dict) and page.get("markdown_sha256") == source_sha
+              and type(page.get("page")) is int and page["page"] > 0
+              and isinstance(page.get("markdown_range"), list)
+              and len(page["markdown_range"]) == 2
+              and all(type(value) is int for value in page["markdown_range"])]
+    unique_quotes = {}
+    for stage, key, quote_key in (("structure", "headings", "quote"),
+                                  ("metadata", "fields", "evidence"),
+                                  ("verification", "findings", "quote")):
+        entries = results.get(stage, {}).get(key)
+        if not isinstance(entries, list):
+            continue
+        for item in entries:
+            if not isinstance(item, dict):
+                continue
+            item.pop("original_pdf_page", None)
+            if not ranges:
+                continue
+            start, end, quote = item.get("source_start"), item.get("source_end"), item.get(quote_key)
+            if (item.get("quote_occurrences") != 1
+                    or type(start) is not int or type(end) is not int
+                    or not 0 <= start < end <= len(source)
+                    or not isinstance(quote, str) or source[start:end] != quote):
+                continue
+            matches = [number for number, lo, hi in ranges if lo <= start < end <= hi]
+            if len(matches) != 1:
+                continue
+            if quote not in unique_quotes:
+                # Also exclude repeats in the TOC, page headings and overlaps.
+                first = source.find(quote)
+                unique_quotes[quote] = first if source.find(quote, first + 1) == -1 else -1
+            if unique_quotes[quote] == start:
+                item["original_pdf_page"] = matches[0]
+
+
 def _render(request, db, user, selected=None, bereich="uebersicht", analysis_id=None):
     if bereich not in ("uebersicht", "import", "ki", "editor"):
         bereich = "uebersicht"
@@ -121,10 +182,9 @@ def _render(request, db, user, selected=None, bereich="uebersicht", analysis_id=
                 raise HTTPException(404, "KI-Prüfauftrag nicht gefunden.")
     elif analysis_id is not None:
         raise HTTPException(404, "KI-Prüfauftrag nicht gefunden.")
-    analysis_current = bool(
-        analysis and selected and
-        analysis.source_sha256 == law_ai_agents.source_hash(selected.proposed_md or "")
-    )
+    source = (selected.proposed_md or "") if analysis and selected else ""
+    source_sha = law_ai_agents.source_hash(source) if analysis and selected else ""
+    analysis_current = bool(analysis and source_sha and analysis.source_sha256 == source_sha)
     analysis_results = {}
     analysis_routes = {}
     if analysis:
@@ -149,6 +209,8 @@ def _render(request, db, user, selected=None, bereich="uebersicht", analysis_id=
                 analysis_results[key] = decoded if isinstance(decoded, dict) else {}
             except ValueError:
                 analysis_results[key] = {}
+        pdf_pages = ocr_pages if selected.original_mime == "application/pdf" and isinstance(ocr_pages, list) else []
+        _attach_original_pages(analysis_results, pdf_pages, source, source_sha)
     response = render(request, "law_ai_workspace.html", user,
                       drafts=rows, selected=selected, bereich=bereich,
                       doc_types=lx.DOC_TYPES,
@@ -211,6 +273,12 @@ def _apply_ocr_result(db: Session, draft: LawAiDraft) -> bool:
                 "text_excerpt": str(page.get("text", ""))[:300],
                 "words": boxes[:200] if isinstance(boxes, list) else [],
             })
+        if draft.original_mime == "application/pdf":
+            ranges = _pdf_markdown_ranges(pages, text)
+            if ranges:
+                markdown_sha = law_ai_agents.source_hash(text)
+                for page, bounds in zip(summary, ranges):
+                    page.update(markdown_sha256=markdown_sha, markdown_range=bounds)
         changes.update(status="ocr_review", proposed_md=text,
                        ocr_pages_json=json.dumps(summary, ensure_ascii=False),
                        ocr_warnings_json=json.dumps([str(w)[:200] for w in warnings],

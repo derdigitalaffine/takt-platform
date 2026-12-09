@@ -90,6 +90,20 @@ def test_mixed_pdf_combines_native_pages_and_tesseract(monkeypatch, tmp_path):
     assert [page["engine"] for page in result["pages"]] == ["native-pdf", "tesseract"]
     assert "§ 2" in result["markdown"]
     assert result["pages"][1]["page"] == 2
+    for page in result["pages"]:
+        start, end = page["markdown_range"]
+        assert result["markdown"][start:end] == page["text"]
+    assert result["pages"][1]["markdown_range"][0] == len(result["pages"][0]["text"]) + 2
+
+    # Successful document-wide Markdown conversion intentionally has no page map.
+    monkeypatch.setattr(PDF, "load_page", lambda self, i: Page("Digitaler Text " * 15))
+    monkeypatch.setattr(worker, "_markdown", lambda path: "# Vom Konverter umformatiert")
+    digital = worker.extract(original, ".pdf")
+    assert digital["markdown"] == "# Vom Konverter umformatiert"
+    assert all("markdown_range" not in p for p in digital["pages"])
+    monkeypatch.setattr(worker, "_markdown", lambda path: "")
+    fallback = worker.extract(original, ".pdf")
+    assert all("markdown_range" in p for p in fallback["pages"])
     assert "OCR-Quelle" not in result["markdown"]
     assert any("unsicher" in note for note in result["warnings"])
 
