@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Privater Formularentwurf · {{ form.title }}{% endblock %}
+{% block content %}
+<div class="ds-form-page mx-auto">
+  {% call m.page_header('Privater Formularentwurf', form.title) %}{% endcall %}
+  {% if error %}<p class="alert alert-warning" role="alert">{{ error }}</p>{% endif %}
+  <section class="card">
+    <div class="card-body">
+      {% if active_draft %}
+        <h2 class="h5">Fortsetzungslink sichern</h2>
+        <p>Der Entwurf ist gespeichert, aber nicht abgesendet. Der Link funktioniert bis {{ active_draft.expires_at | local }}.</p>
+        <label class="form-label" for="draft-link">Privater Fortsetzungslink</label>
+        <div class="input-group mb-3">
+          <input class="form-control" id="draft-link" readonly value="{{ share_link }}">
+          <button type="button" class="btn btn-outline-secondary" data-copy="#draft-link">Kopieren</button>
+        </div>
+        <p class="small text-secondary">Jede Person mit diesem Link kann den Entwurf lesen. Teile ihn nicht öffentlich.</p>
+        <a class="btn btn-primary" href="/f/{{ form.public_token }}">Weiter ausfüllen</a>
+        <form class="d-inline" method="post" action="/f/{{ form.public_token }}/entwurf">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="draft_revision" value="{{ active_draft.revision }}">
+          <button class="btn btn-outline-secondary my-1" type="submit" name="draft_action" value="rotate">Neuen Link erzeugen</button>
+        </form>
+        <p class="small text-secondary mb-0">Ein neuer Link macht den bisherigen Link ungültig.</p>
+      {% else %}
+        <h2 class="h5">Gespeicherten Entwurf öffnen</h2>
+        <p>Öffne nur einen Entwurf, den du selbst gespeichert hast. Wer den privaten Link hat, kann die Angaben sehen.</p>
+        <form method="post" action="/f/{{ form.public_token }}/entwurf">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <div class="mb-3" id="draft-code-field">
+            <label class="form-label" for="draft-resume-code">Fortsetzungscode</label>
+            <input id="draft-resume-code" class="form-control" name="resume_code" autocomplete="off" required
+                   aria-describedby="draft-code-help" maxlength="32" pattern="[A-Za-z0-9_\-]{32}">
+            <div class="form-text" id="draft-code-help">Falls das Formular den Link nicht automatisch erkennt: den Teil hinter # eingeben.</div>
+          </div>
+          <button class="btn btn-primary" type="submit" name="draft_action" value="resume">Entwurf öffnen</button>
+          <a class="btn btn-outline-secondary" href="/f/{{ form.public_token }}">Zum Formular</a>
+        </form>
+      {% endif %}
+    </div>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/form-draft-link.js"></script>{% endblock %}
