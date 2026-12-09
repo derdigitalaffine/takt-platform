@@ -312,7 +312,7 @@ def _field_snapshot(question, label):
 
 
 def _placeholder_keys(definition):
-    texts = [definition["end_message"]]
+    texts = [definition.get("end_message", "")]
     for step in definition["steps"]:
         texts.append(step.get("message", ""))
         for action in step.get("actions", []):
