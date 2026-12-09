@@ -99,7 +99,7 @@
               </div>
             {% else %}
               <label class="form-label fw-semibold" for="interview-answer">Deine Antwort</label>
-              <textarea class="form-control" id="interview-answer" name="answer" rows="5" maxlength="{{2400 if provider_name else 500}}" aria-describedby="interview-answer-hint" required>{{answer}}</textarea>
+              <textarea class="form-control" id="interview-answer" name="answer" rows="5" maxlength="{{2400 if provider_name or answer|length > manual_answer_limit else 500}}" aria-describedby="interview-answer-hint" required>{{answer}}</textarea>
               <p class="small text-secondary mt-2" id="interview-answer-hint">{% if answer_mode=='ai' %}Sendet die Antwort an {{provider_name}}. Die KI wertet sie aus und stellt die nächste Frage. Übernommene Angaben bleiben im privaten Interview.{% else %}Speichert die Antwort auf diese Frage im privaten Interview und öffnet die nächste Frage. Maximal 500 Zeichen, kein Versand an ein KI-Modell.{% endif %}</p>
               <div class="interview-actions">
                 {% if ai_error and provider_name %}
@@ -107,7 +107,7 @@
                   {% if answer and answer|length <= manual_answer_limit %}<button class="btn btn-outline-secondary" name="command" value="manual">Diese Antwort ohne KI speichern</button>
                   {% elif not answer %}<button class="btn btn-outline-secondary" name="command" value="manual_mode" formnovalidate>Ohne KI fortfahren</button>{% endif %}
                 {% elif answer_mode=='ai' %}<button class="btn btn-primary" name="command" value="ai">Antwort mit KI auswerten</button>
-                {% else %}<button class="btn btn-primary" name="command" value="manual">Antwort speichern und weiter</button>{% endif %}
+                {% else %}<button class="btn btn-primary" name="command" value="manual">{{'Antwort ohne KI speichern' if ai_error else 'Antwort speichern und weiter'}}</button>{% endif %}
                 <button class="btn btn-link" name="command" value="skip" formnovalidate>Ohne Antwort weiter</button>
               </div>
               {% if ai_error and answer|length > manual_answer_limit %}

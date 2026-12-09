@@ -148,6 +148,8 @@ def prompt(allowed):
         "Unterschiedliche Rollen (z. B. Ausführung und Freigabe), Sonderfälle und Synonyme sind kein Widerspruch. "
         "Unbekanntes und Vermutungen werden ausgelassen. In next wähle aus fragefelder das nächste "
         "relevante Feld, das nach dieser Antwort noch offen ist, und formuliere dazu eine kurze konkrete Rückfrage. "
+        "Wenn du aus einer nichtleeren Antwort keine sichere Angabe ableiten kannst, frage zum aktuellen Feld nach, "
+        "statt zu einem anderen Thema zu springen. "
         "Kontext aus dem Titel oder aus bisherigen Angaben darfst du in der Frage nutzen, aber keine "
         "Namen oder Zuständigkeiten erfinden und keine Zugangsdaten oder privaten Kontaktdaten abfragen. "
         "rollenhinweise sind optionaler Gesprächskontext, kein Beleg für Prozesszuständigkeit. Nutze sie nur "

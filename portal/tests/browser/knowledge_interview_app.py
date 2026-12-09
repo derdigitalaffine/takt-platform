@@ -44,6 +44,10 @@ async def mock_complete(provider, messages, **options):
             raise ai_provider.AIUnsupportedReasoning()
         return json.dumps({"evidence": {}, "conflicts": {},
                            "next": {"field": "general.trigger", "question": "Über welchen Kanal erreicht euch der Antrag?"}})
+    if answer == "Das kommt darauf an.":
+        return json.dumps({"evidence": {}, "conflicts": {},
+                           "next": {"field": "general.trigger",
+                                    "question": "Kannst du einen konkreten Eingangskanal nennen?"}})
     if answer == "Dieser Text bleibt nach einer Störung erhalten.":
         raise ai_provider.AIProviderTimeout("Testdetail das nicht angezeigt wird")
     assert options["reasoning_effort"] == "low"
