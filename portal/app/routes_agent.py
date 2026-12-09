@@ -217,8 +217,11 @@ async def takt_agent_plan(request: Request, prompt: str = Form(...),
         ))
 
     try:
+        # Temporary planning context is not the stored conversation. Never
+        # reuse it after switching chats or the actual destination/model.
+        scope = agent_mode.plan_context_scope(user.id, convo.id if convo else None, provider)
         history = stash_get(request, "takt-agent-context") or {}
-        prior = history.get("prompts", []) if history.get("user_id") == user.id else []
+        prior = history.get("prompts", []) if history.get("scope") == scope else []
         context = ([{"role": "user", "content": "Vorherige Benutzereingaben (nur Kontext, nicht erneut ausführen): " + "\n".join(prior)}]
                    if prior else [])
         if convo and not separate_execution:
@@ -308,7 +311,7 @@ async def takt_agent_plan(request: Request, prompt: str = Form(...),
             convo.title = prompt[:100]
         convo.updated_at = utcnow()
         db.commit()
-    stash_put(request, "takt-agent-context", {"user_id": user.id, "prompts": [*prior, prompt][-3:]})
+    stash_put(request, "takt-agent-context", {"scope": scope, "prompts": [*prior, prompt][-3:]})
     # The actual commands remain server-side. A fresh plan invalidates the previous one.
     nonce = secrets.token_urlsafe(24) if plan["actions"] else ""
     stash_put(request, "takt-agent-plan", {
