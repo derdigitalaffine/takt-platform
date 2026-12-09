@@ -21,11 +21,11 @@
       {{ sw('anonymous', 'Anonym', form.anonymous, 'Name und E-Mail von Eingeladenen und angemeldeten Personen werden nicht zur Antwort gespeichert. Bei Einladungen ist trotzdem sichtbar, wer schon geantwortet hat (für Erinnerungen).') }}
       {{ sw('internal', 'Nur berechtigte angemeldete Beschäftigte', form.internal, 'Erfordert das Benutzerrecht „Interne Formulare ausfüllen“. Vorgangslinks bleiben auf die eigene Person und berechtigte Bearbeitende beschränkt.') }}
       <div class="my-3">
-        <label class="form-label" for="s-draft-days">Entwürfe im Benutzerkonto</label>
+        <label class="form-label" for="s-draft-days">Speichern und später fortsetzen</label>
         <select class="form-select" id="s-draft-days" name="draft_days">
           {% for n in (0, 7, 30, 90) %}<option value="{{ n }}" {% if form.draft_days == n %}selected{% endif %}>{{ ('Aufbewahrung: ' ~ n ~ ' Tage') if n else 'Ausgeschaltet' }}</option>{% endfor %}
         </select>
-        <p class="form-text mb-0">Nur für interne, nicht anonyme Formulare über den allgemeinen Teilnahmelink. Beim Ausschalten oder Ändern der Frist werden bestehende Kontoentwürfe dieses Formulars gelöscht.</p>
+        <p class="form-text mb-0">Für nicht anonyme Formulare über den allgemeinen Teilnahmelink: intern im Konto, öffentlich über einen privaten Fortsetzungslink. Beim Ausschalten oder Wechsel der Frist oder der Zugangsart werden bestehende Entwürfe gelöscht.</p>
       </div>
       {{ sw('multiple', 'Mehrfach ausfüllen erlaubt', form.multiple, 'Erlaubt wiederholte Antworten auch über öffentliche Links. Ohne diese Option werden angemeldete Personen, persönliche Einladungen und bereits genutzte Browser nach Möglichkeit wiedererkannt. Ohne Anmeldung oder persönlichen Link ist eine garantierte Einmalteilnahme nicht möglich.') }}
       {{ sw('review', 'Übersicht vor dem Absenden', form.review, 'Ab drei Fragen zeigt die letzte Seite alle Angaben zur Kontrolle, mit Sprung zum Ändern.') }}

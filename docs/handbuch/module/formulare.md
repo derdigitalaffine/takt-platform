@@ -295,6 +295,12 @@ Du willst Informationen von anderen einsammeln?
 
 ### Interne Formulare auf einem anderen Gerät fortsetzen
 
-Für interne Formulare können Verantwortliche unter **Einstellungen → Entwürfe im Benutzerkonto** 7, 30 oder 90 Tage wählen. Die Funktion ist standardmäßig aus. Öffne den allgemeinen Teilnahmelink und wähle **Im Konto speichern und später fortsetzen**. Auf dem anderen Gerät findest du den Stand nach der Anmeldung unter **Formulare → Zum Ausfüllen → Meine Entwürfe**.
+Für interne Formulare können Verantwortliche unter **Einstellungen → Speichern und später fortsetzen** 7, 30 oder 90 Tage wählen. Die Funktion ist standardmäßig aus. Öffne den allgemeinen Teilnahmelink und wähle **Im Konto speichern und später fortsetzen**. Auf dem anderen Gerät findest du den Stand nach der Anmeldung unter **Formulare → Zum Ausfüllen → Meine Entwürfe**.
 
-Entwürfe sind keine Einsendungen. Dateien, Unterschriften, Karteneingaben und Spezialfelder müssen beim Fortsetzen neu eingegeben werden. Persönliche Einladungslinks und öffentliche Formulare ohne Anmeldung unterstützen diese Funktion noch nicht.
+Entwürfe sind keine Einsendungen. Dateien, Unterschriften, Karteneingaben und Spezialfelder müssen beim Fortsetzen neu eingegeben werden. Persönliche Einladungslinks unterstützen diese Funktion noch nicht.
+
+![Interner Formularentwurf auf einem zweiten Gerät in Schritt zwei geöffnet](../bilder/arbeitsablaeufe/formular-entwurf-mobil.webp)
+
+### Öffentliche Formulare per privatem Link fortsetzen
+
+Bei nicht anonymen Formularen kann der Betreiber die gleiche Einstellung für den öffentlichen Teilnahmelink aktivieren. Wähle **Speichern und später fortsetzen**, kopiere den privaten Fortsetzungslink und öffne ihn auf dem anderen Gerät. Wer den Link hat, kann den Entwurf lesen: nicht öffentlich teilen. Über **Neuen Link erzeugen** wird der alte Link ungültig. Auch Löschen, Ablauf und erfolgreiches Absenden beenden den Zugang. Dateien und Unterschriften bleiben von der Entwurfsspeicherung ausgeschlossen.

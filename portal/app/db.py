@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import (
-    Boolean, Date, DateTime, Float, UniqueConstraint, ForeignKey, Integer, String, Text, create_engine, event, inspect, select, text,
+    Boolean, CheckConstraint, Date, DateTime, Float, UniqueConstraint, ForeignKey, Integer, String, Text, create_engine, event, inspect, select, text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker, object_session
 
@@ -926,8 +926,14 @@ class FormFillDraft(Base):
     """Private, expiring draft; deliberately separate from submitted responses."""
     __tablename__ = "form_fill_drafts"
 
-    form_id: Mapped[int] = mapped_column(ForeignKey("forms.id", ondelete="CASCADE"), primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    __table_args__ = (
+        UniqueConstraint("form_id", "user_id", name="uq_form_fill_draft_account"),
+        CheckConstraint("(user_id IS NULL) != (guest_hash IS NULL)", name="ck_form_fill_draft_owner"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    form_id: Mapped[int] = mapped_column(ForeignKey("forms.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    guest_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
     revision: Mapped[str] = mapped_column(String(64))
     schema_hash: Mapped[str] = mapped_column(String(64))
     payload_enc: Mapped[str] = mapped_column(Text)
@@ -3295,6 +3301,21 @@ def _migrate() -> None:
                           "WHERE state = 'active' AND org_id IS NOT NULL"))
 
 
+def _migrate_form_fill_draft_owners() -> None:
+    """Preserve existing account drafts while introducing optional guest ownership."""
+    with engine.begin() as conn:
+        conn.exec_driver_sql("BEGIN IMMEDIATE")
+        names = {column["name"] for column in inspect(conn).get_columns("form_fill_drafts")}
+        if "guest_hash" in names:
+            return
+        conn.exec_driver_sql("ALTER TABLE form_fill_drafts RENAME TO form_fill_drafts_account_old")
+        conn.exec_driver_sql("DROP INDEX IF EXISTS ix_form_fill_drafts_expires_at")
+        FormFillDraft.__table__.create(conn)
+        columns = "form_id, user_id, revision, schema_hash, payload_enc, page, expires_at"
+        conn.exec_driver_sql(f"INSERT INTO form_fill_drafts ({columns}) SELECT {columns} FROM form_fill_drafts_account_old")
+        conn.exec_driver_sql("DROP TABLE form_fill_drafts_account_old")
+
+
 def init_db() -> None:
     from . import org_models, leave_models, calendar_models, leave_extensions  # noqa: F401
     from . import kita_be_models  # noqa: F401
@@ -3314,6 +3335,7 @@ def init_db() -> None:
     from . import anliegen_process_models  # noqa: F401 – register opt-in process binding tables
     Base.metadata.create_all(engine)
     _migrate()
+    _migrate_form_fill_draft_owners()
     # Idempotently re-encrypt confidential complaints created before this update.
     # Original sensitive text must never remain in general searchable fields.
     from .anliegen_models import Anliegen

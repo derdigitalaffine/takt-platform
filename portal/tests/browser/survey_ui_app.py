@@ -26,4 +26,6 @@ with SessionLocal() as db:
                            {'id': 'note', 'type': 'long', 'title': 'Notiz', 'required': True}])
     db.add(Form(owner_id=user.id, title='Interner Fortbildungsantrag', schema_json=json.dumps(fields),
                 internal=True, active=True, draft_days=30, public_token='browser-form-draft-example'))
+    db.add(Form(owner_id=user.id, title='Öffentlicher Musterantrag', schema_json=json.dumps(fields),
+                internal=False, active=True, draft_days=30, public_token='browser-form-public-draft'))
     db.commit()
