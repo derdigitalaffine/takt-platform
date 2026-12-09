@@ -21,7 +21,7 @@ from .main import (
 )
 from .planning import parse_emails
 from .security import new_link_token
-from . import form_lifecycle as lifecycle
+from . import form_lifecycle as lifecycle, form_fill_drafts as drafts
 
 forms_user = require("forms")
 
@@ -107,8 +107,8 @@ def forms_create(request: Request, title: str = FormField(...), kind: str = Form
 def forms_inbox(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
     invites = [i for i in fm.user_invites(db, user) if i.form is not None]
     answered = fm.completed_form_ids(db, user, invites)
-    return render(request, "forms_inbox.html", user, invites=invites, answered=answered,
-                  is_open=fm.is_open, link=fm.invite_link)
+    return _private_draft_page(render(request, "forms_inbox.html", user, invites=invites, answered=answered,
+                                      is_open=fm.is_open, link=fm.invite_link, account_drafts=drafts.own_open(db, user)))
 
 
 # --- Baukasten -------------------------------------------------------------------
@@ -284,6 +284,12 @@ async def form_settings_save(request: Request, form_id: int, user: User = Depend
         form.published_at = utcnow()
     form.expires_at = _parse_local(str(data.get("expires_at", "")))
     form.anonymous = flag("anonymous") and not form.internal
+    old_days = form.draft_days
+    choices = {str(days): days for days in drafts.RETENTION}
+    form.draft_days = choices.get(data.get("draft_days"), 0) if form.internal else 0
+    if old_days and old_days != form.draft_days:
+        # Revoking or changing retention must not leave the previous copies behind.
+        drafts.invalidate(db, form.id)
     form.multiple = flag("multiple")
     form.confirm_mail = flag("confirm_mail")
     form.review = flag("review")
@@ -643,16 +649,23 @@ def form_restore(request: Request, form_id: int, user: User = Depends(current_us
 
 # --- Ausfüllen (öffentlich bzw. per persönlichem Link) ------------------------------
 
+def _private_draft_page(response):
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Robots-Tag"] = "noindex, nofollow"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
 def _fill_page(request: Request, form: Form, *, preview: bool = False, action: str = "", invite: FormInvite | None = None,
                values: dict | None = None, errors: dict | None = None, page_index: int = 0, status: int = 200,
-               previously_submitted: bool = False):
-    if form.internal and not preview:
-        from .form_access import submitting_user
-        with SessionLocal() as db:
-            submitting_user(request, db, form)
-    items = fm.schema(form)
+               previously_submitted: bool = False, account_draft=None, draft_problem=False):
+    from .form_access import submitting_user
     with SessionLocal() as db:
-        values = fm.form_fields.profile_values(items, values, session_user(request,db))
+        member = submitting_user(request, db, form) if form.internal and not preview else session_user(request, db)
+    items = fm.schema(form)
+    allow_account_draft = not preview and invite is None and action == f"/f/{form.public_token}" and drafts.eligible(form)
+    draft_schema = drafts.schema_hash(items) if allow_account_draft else ""
+    values = fm.form_fields.profile_values(items, values, member)
     page_list = fm.pages(items)
     for p in page_list:
         for item in p["items"]:
@@ -668,11 +681,15 @@ def _fill_page(request: Request, form: Form, *, preview: bool = False, action: s
         from . import laws
         with SessionLocal() as db:
             legal = laws.form_refs(db, form)
-    response = render(request, "form_fill.html", None, form=form, pages=page_list, preview=preview, action=action,
+    response = render(request, "form_fill.html", member if form.internal and not preview else None,
+                      form=form, pages=page_list, preview=preview, action=action,
                       review=form.review and len(fm.questions(items)) >= 3, legal=legal,
                       invite=invite, values=values or {}, errors=errors or {}, page_index=page_index,
                       types=fm.TYPES, other=fm.OTHER, geo_bundle=geo_bundle,
-                      previously_submitted=previously_submitted)
+                      previously_submitted=previously_submitted, account_draft=account_draft,
+                      draft_problem=draft_problem, allow_account_draft=allow_account_draft, draft_schema=draft_schema)
+    if form.internal and not preview:
+        _private_draft_page(response)
     response.status_code = status
     return response
 
@@ -704,23 +721,33 @@ def _values_for_redisplay(items: list[dict], data) -> dict:
     return values
 
 
-async def _submit(request: Request, db: Session, form: Form, invite: FormInvite | None, action: str, on_complete=None):
+async def _submit(request: Request, db: Session, form: Form, invite: FormInvite | None, action: str, on_complete=None,
+                  account_draft=None, draft_member=None):
     from .form_access import submitting_user
-    submitting_user(request, db, form)
+    member = draft_member if draft_member is not None else submitting_user(request, db, form)
     rate_limit(request, "form-submit", limit=30)
     data = await request.form()
+    if data.get("draft_revision") and not account_draft:
+        raise drafts.conflict()
     if data.get("website"):  # Honigtopf gegen Spam-Bots
         return _message(request, form, "thanks")
     items = fm.schema(form)
+    if (invite is None and action == f"/f/{form.public_token}" and drafts.eligible(form)
+            and data.get("draft_schema") != drafts.schema_hash(items)):
+        raise drafts.conflict()
     files = {key: [f for f in data.getlist(key) if hasattr(f, "filename")] for key in data.keys()
              if key.startswith("q_")}
     answers, errors, uploads = fm.validate(items, data, files)
     if errors:
         first = next((i for i, p in enumerate(fm.pages(items)) if any(it["id"] in errors for it in p["items"])), 0)
         flash(request, "Bitte prüfen Sie die markierten Angaben.", "error")
+        if draft_member is not None:
+            db.rollback()  # Release the draft lock before rendering.
         return _fill_page(request, form, action=action, invite=invite, values=_values_for_redisplay(items, data),
-                          errors=errors, page_index=first, status=422)
-    member = session_user(request, db)
+                          errors=errors, page_index=first, status=422, account_draft=account_draft)
+    if account_draft:
+        # The compare-and-delete is in the same transaction as the response.
+        drafts.remove(db, form, draft_member, str(data.get("draft_revision", "")))
     resp = FormResponse(form_id=form.id, answers_json="{}")
     if invite is not None:
         resp.source = "invite"
@@ -849,13 +876,26 @@ def form_public_fill(request: Request, token: str, db: Session = Depends(get_db)
     # after the collection closes, without reopening any submission route.
     if form is None:
         return _message(request, None, "invalid", 404)
-    submitting_user(request, db, form)
+    member = submitting_user(request, db, form)
     already, completed_at, device_only = _submission_state(request, db, form)
     if already and (not form.multiple or not fm.is_open(form)):
         return _message(request, form, "done", completed_at=completed_at, device_only=device_only)
     if not fm.is_open(form):
         return _message(request, form, "closed")
-    return _fill_page(request, form, action=f"/f/{token}", previously_submitted=already)
+    draft = drafts.current(db, form.id, member.id) if member and drafts.eligible(form) else None
+    values, page, problem = None, 0, False
+    if draft:
+        items = fm.schema(form)
+        if draft.schema_hash == drafts.schema_hash(items):
+            try:
+                values = drafts.values(draft)
+                page = max(0, min(draft.page, len(fm.pages(items)) - 1))
+            except ValueError:
+                problem = True
+        else:
+            problem = True
+    return _fill_page(request, form, action=f"/f/{token}", previously_submitted=already,
+                      values=values, page_index=page, account_draft=draft, draft_problem=problem)
 
 
 @app.post("/f/{token}", dependencies=[Depends(check_csrf)])
@@ -865,11 +905,75 @@ async def form_public_submit(request: Request, token: str, db: Session = Depends
     blocked = _closed_or_none(request, form)
     if blocked:
         return blocked
-    submitting_user(request, db, form)
+    member = submitting_user(request, db, form)
     already, completed_at, device_only = _submission_state(request, db, form)
     if already and not form.multiple:
         return _message(request, form, "done", completed_at=completed_at, device_only=device_only)
-    return await _submit(request, db, form, None, f"/f/{token}")
+    if not form.internal:
+        return await _submit(request, db, form, None, f"/f/{token}")
+    data = await request.form()
+    revision = str(data.get("draft_revision", ""))[:64]
+    if revision or drafts.eligible(form):
+        drafts.lock_form(db, form, token)
+        drafts.check_member(db, member)
+        current = drafts.current(db, form.id, member.id)
+        if (current.revision if current else "") != revision:
+            raise drafts.conflict()
+        # The result might have been submitted from a second tab before we obtained the lock.
+        previous = _account_response(db, form, member)
+        if previous is not None and not form.multiple:
+            return _message(request, form, "done", completed_at=previous.created_at)
+    else:
+        current = None
+    return await _submit(request, db, form, None, f"/f/{token}", account_draft=current, draft_member=member)
+
+
+@app.post("/f/{token}/entwurf", dependencies=[Depends(check_csrf)])
+async def form_account_draft(request: Request, token: str, db: Session = Depends(get_db)):
+    from .form_access import submitting_user
+    rate_limit(request, "form-account-draft", limit=30)
+    data = await request.form()
+    form = db.scalar(select(Form).where(Form.public_token == token)) if len(token) > 10 else None
+    if form is None or not drafts.eligible(form):
+        raise HTTPException(404, "Für dieses Formular sind keine Kontoentwürfe verfügbar.")
+    member = submitting_user(request, db, form)
+    drafts.lock_form(db, form, token)
+    drafts.check_member(db, member)
+    revision = str(data.get("draft_revision", ""))[:64]
+    if data.get("draft_action") == "delete":
+        drafts.remove(db, form, member, revision)
+        flash(request, "Der Entwurf wurde gelöscht.")
+    elif data.get("draft_action") == "save":
+        previous = _account_response(db, form, member)
+        if previous is not None and not form.multiple:
+            return _message(request, form, "done", completed_at=previous.created_at)
+        items = fm.schema(form)
+        if data.get("draft_schema") != drafts.schema_hash(items):
+            raise drafts.conflict()
+        keys = set()
+        for item in fm.questions(items):
+            if item["type"] not in drafts.TYPES:
+                continue
+            field = f"q_{item['id']}"
+            keys.add(field)
+            if item["type"] == "address":
+                keys.update(f"{field}__{part}" for part in (*fm.ADDRESS_PARTS, "lat", "lon"))
+            if item["type"] in fm.CHOICE_TYPES:
+                keys.add(f"{field}__other")
+        # No uploads, signatures, declarations, or foreign form fields in account drafts.
+        from starlette.datastructures import FormData
+        to_save = FormData((key, value) for key, value in data.multi_items() if key in keys and isinstance(value, str))
+        values = _values_for_redisplay([q for q in fm.questions(items) if q["type"] in drafts.TYPES], to_save)
+        try:
+            page = int(str(data.get("draft_page", "0"))[:8])
+        except ValueError:
+            page = 0
+        drafts.save(db, form, member, revision, items, max(0, min(page, len(fm.pages(items)) - 1)), values)
+        flash(request, "Entwurf im Konto gespeichert. Das Formular wurde noch nicht abgesendet.")
+    else:
+        raise HTTPException(400, "Unbekannte Entwurfsaktion.")
+    db.commit()
+    return _private_draft_page(redirect(f"/f/{token}"))
 
 
 def _invite(db: Session, token: str) -> FormInvite | None:

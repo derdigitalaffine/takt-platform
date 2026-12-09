@@ -4,6 +4,21 @@
 {% block title %}Zum Ausfüllen{% endblock %}
 {% block content %}
 {{ m.page_head('Zum Ausfüllen', 'Formulare, zu denen Sie eingeladen wurden – direkt oder über eine Gruppe.') }}
+{% if account_drafts %}
+<section class="card mb-4" id="my-form-drafts">
+  <div class="card-body">
+    <h2 class="h5">Meine Entwürfe</h2>
+    <ul class="list-group list-group-flush">
+      {% for draft, f in account_drafts %}
+      <li class="list-group-item px-0 d-flex flex-wrap gap-2 align-items-center justify-content-between">
+        <div><strong>{{ f.title }}</strong><div class="small text-secondary">Noch nicht abgesendet · gespeichert bis {{ draft.expires_at | local }}</div></div>
+        <a class="btn btn-sm btn-outline-primary" href="/f/{{ f.public_token }}">Entwurf fortsetzen<span class="visually-hidden">: {{ f.title }}</span></a>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+</section>
+{% endif %}
 <div class="card"><div class="card-body">
 {% if invites %}
 <table class="table table-hover align-middle js-table w-100" data-order='[]'>

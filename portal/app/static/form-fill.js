@@ -374,6 +374,11 @@
     if (go && !go.disabled) { show(parseInt(go.dataset.goto, 10)); window.scrollTo({ top: form.getBoundingClientRect().top + window.scrollY - 80, behavior: 'smooth' }); }
   });
   form.addEventListener('submit', function (ev) {
+    if (ev.submitter && ev.submitter.name === 'draft_action') {
+      form.elements.draft_page.value = String(current);
+      form.querySelectorAll('input[type="file"]').forEach(function (field) { field.disabled = true; });
+      return;
+    }
     var vis = visiblePages();
     for (var k = 0; k < vis.length; k++) {
       if (!valid(pages[vis[k]])) { ev.preventDefault(); show(vis[k]); valid(pages[vis[k]]); return; }

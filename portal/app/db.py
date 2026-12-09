@@ -859,6 +859,7 @@ class Form(Base):
     title: Mapped[str] = mapped_column(String(255))
     description: Mapped[str] = mapped_column(Text, default="")
     schema_json: Mapped[str] = mapped_column(Text, default="[]")
+    draft_days: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     internal: Mapped[bool] = mapped_column(Boolean, default=False)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -919,6 +920,19 @@ class Form(Base):
                                                            order_by="FormResponse.id", passive_deletes=True)
     shares: Mapped[list["FormShare"]] = relationship(back_populates="form", cascade="all, delete-orphan",
                                                      passive_deletes=True)
+
+
+class FormFillDraft(Base):
+    """Private, expiring draft; deliberately separate from submitted responses."""
+    __tablename__ = "form_fill_drafts"
+
+    form_id: Mapped[int] = mapped_column(ForeignKey("forms.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    revision: Mapped[str] = mapped_column(String(64))
+    schema_hash: Mapped[str] = mapped_column(String(64))
+    payload_enc: Mapped[str] = mapped_column(Text)
+    page: Mapped[int] = mapped_column(Integer, default=0)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
 
 
 class FormShare(Base):
@@ -3162,7 +3176,7 @@ _NEW_COLUMNS = {
                  "ics_uid": "VARCHAR(255)", "ics_sequence": "INTEGER NOT NULL DEFAULT 0",
                  "cancelled_at": "DATETIME", "guest_token": "VARCHAR(64)"},
     "notifications": {"reply_to": "VARCHAR(255)", "attachments_json": "TEXT", "guard_json": "TEXT"},
-    "forms": {"published_at": "DATETIME", "archived_at": "DATETIME", "deleted_at": "DATETIME", "internal": "BOOLEAN NOT NULL DEFAULT 0", "notify_pdf": "BOOLEAN NOT NULL DEFAULT 0", "notify_files": "BOOLEAN NOT NULL DEFAULT 0",
+    "forms": {"draft_days": "INTEGER NOT NULL DEFAULT 0", "published_at": "DATETIME", "archived_at": "DATETIME", "deleted_at": "DATETIME", "internal": "BOOLEAN NOT NULL DEFAULT 0", "notify_pdf": "BOOLEAN NOT NULL DEFAULT 0", "notify_files": "BOOLEAN NOT NULL DEFAULT 0",
               "pdf_uploads": "BOOLEAN NOT NULL DEFAULT 1", "confirm_csv": "BOOLEAN NOT NULL DEFAULT 0",
               "confirm_json": "BOOLEAN NOT NULL DEFAULT 0", "confirm_pdf": "BOOLEAN NOT NULL DEFAULT 1",
               "confirm_files": "BOOLEAN NOT NULL DEFAULT 0", "kind": "VARCHAR(12) NOT NULL DEFAULT 'survey'", "app_prefix": "VARCHAR(12) NOT NULL DEFAULT ''",
