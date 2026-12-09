@@ -5,11 +5,12 @@ import json
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import poll_lifecycle as lifecycle, links, live as lv, shortlinks as sl, survey_editor_drafts as sd
 from .config import settings
-from .db import LivePoll, LiveQuestion, User, utcnow
+from .db import LiveAnswer, LivePoll, LiveQuestion, User, utcnow
 from .main import app, check_csrf, flash, get_db, rate_limit, redirect, render, require, session_user
 from .routes_votes import _module_on
 from .security import new_link_token
@@ -43,6 +44,33 @@ async def live_create(request: Request, user: User = Depends(vote_user), db: Ses
     db.commit()
     flash(request, "Live-Umfrage angelegt – jetzt Fragen hinzufügen.")
     return redirect(f"/votes/live/{poll.id}?tab=build#neu" if data.get("workspace") == "1" else f"/votes/live/{poll.id}")
+
+
+@app.post("/votes/live/{poll_id:int}/kopieren", dependencies=[Depends(check_csrf)])
+def live_copy(request: Request, poll_id: int, user: User = Depends(vote_user), db: Session = Depends(get_db)):
+    source = _poll(db, poll_id, user)
+    copy = lv.copy_definition(source, user.id, new_link_token())
+    db.add(copy)
+    db.commit()
+    flash(request, "Kopie als Entwurf angelegt. Sie hat einen eigenen Teilnahmelink und noch keine Antworten.")
+    return redirect(f"/votes/live/{copy.id}?tab=build")
+
+
+@app.get("/votes/live/{poll_id:int}/bericht")
+def live_report(request: Request, poll_id: int, user: User = Depends(vote_user), db: Session = Depends(get_db)):
+    poll = _poll(db, poll_id, user)
+    total, last_response = db.execute(select(func.count(LiveAnswer.id), func.max(LiveAnswer.updated_at))
+                                      .where(LiveAnswer.poll_id == poll.id)).one()
+    response = render(request, "live_report.html", user, poll=poll, total=total,
+                      last_response=last_response, generated_at=utcnow(),
+                      kinds=lv.KINDS, pacing=lv.PACING, statuses=lv.STATUSES,
+                      opts=lv.opts, settings_of=lv.settings,
+                      results={q.id: lv.tally(db, q) for q in poll.questions},
+                      words={q.id: lv.raw_words(db, q) for q in poll.questions if q.kind == "words"},
+                      entries={q.id: lv.entry_payload(db, q, None, True)["entries"]
+                               for q in poll.questions if q.kind in lv.ENTRY_KINDS})
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @app.get("/votes/live/{poll_id:int}")

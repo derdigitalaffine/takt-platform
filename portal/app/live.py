@@ -168,6 +168,22 @@ def apply_question(q: LiveQuestion, data) -> str:
     return ""
 
 
+def copy_definition(poll: LivePoll, owner_id: int, public_token: str) -> LivePoll:
+    """Copy the reusable definition, never results, timers or moderation decisions."""
+    suffix = " (Kopie)"
+    copy = LivePoll(owner_id=owner_id, public_token=public_token,
+                    title=poll.title[:255-len(suffix)].rstrip() + suffix,
+                    description=poll.description, pacing=poll.pacing, status="draft")
+    for position, q in enumerate(poll.questions):
+        config = settings(q)
+        for key in ("started", "merge", "hidden"):
+            config.pop(key, None)
+        copy.questions.append(LiveQuestion(position=position, kind=q.kind, title=q.title,
+                                           options_json=q.options_json, chart=q.chart, show_results=q.show_results,
+                                           settings_json=json.dumps(config, ensure_ascii=False)))
+    return copy
+
+
 # --- Antworten -------------------------------------------------------------------------------------
 
 def read_answer(q: LiveQuestion, raw) -> tuple[dict | None, str]:
