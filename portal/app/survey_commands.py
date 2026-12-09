@@ -64,6 +64,8 @@ def validate_state(db, user, kind, row, operation):
 
 def state(db, user, kind, row, operation):
     validate_state(db, user, kind, row, operation)
+    if kind == "live_poll" and not live.claim_round(db, row, row.round_number):
+        raise HTTPException(409, "Die Runde wurde inzwischen geändert. Bitte laden Sie die Seite neu.")
     count = 0
     if kind == "poll":
         if operation in ("publish", "reopen"):
@@ -85,12 +87,15 @@ def state(db, user, kind, row, operation):
     elif operation == "open":
         row.status = "open"
         row.opened_at = row.opened_at or utcnow()
+        row.closed_at = None
         if row.current_id is None:
             row.current_id = row.questions[0].id
         for q in row.questions:
             if row.pacing == "free" or q.id == row.current_id:
                 live.start_timer(q)
     else:
+        if row.status == "open":
+            row.closed_at = utcnow()
         row.status = "closed"
     return count
 

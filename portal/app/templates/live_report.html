@@ -21,6 +21,9 @@
         <dt>Ablauf</dt><dd>{{ pacing[poll.pacing][0] }}</dd>
         <dt>Status</dt><dd>{{ 'Archiviert' if poll.archived_at else statuses[poll.status][0]|capitalize }}</dd>
         <dt>Gestartet</dt><dd>{{ poll.opened_at|local('%d.%m.%Y, %H:%M %Z') if poll.opened_at else 'Noch nicht gestartet' }}</dd>
+        {% if poll.status == 'closed' %}
+        <dt>Beendet</dt><dd>{{ poll.closed_at|local('%d.%m.%Y, %H:%M %Z') if poll.closed_at else 'Zeitpunkt nicht aufgezeichnet' }}</dd>
+        {% endif %}
         <dt>Letzte Antwort</dt><dd>{{ last_response|local('%d.%m.%Y, %H:%M %Z') if last_response else 'Noch keine Antwort' }}</dd>
         <dt>Antworten und Beiträge</dt><dd>{{ total }} insgesamt, auch ausgeblendete Beiträge</dd>
         <dt>Erstellt am</dt><dd>{{ generated_at|local('%d.%m.%Y, %H:%M %Z') }}</dd>
@@ -32,7 +35,9 @@
     {% for q in poll.questions %}
     <section>
       <h2>{{ loop.index }}. {{ q.title }}</h2>
-      <p>{{ kinds[q.kind][0] }} · {% if q.kind in ('open', 'qa') %}{{ entries[q.id]|length }} Beiträge{% else %}{{ results[q.id].total }} Antworten{% endif %}</p>
+      {% set entry_kind = q.kind in ('open', 'qa') %}
+      {% set count = entries[q.id]|length if entry_kind else results[q.id].total %}
+      <p>{{ kinds[q.kind][0] }} · {{ count }} {{ ('Beitrag' if count == 1 else 'Beiträge') if entry_kind else ('Antwort' if count == 1 else 'Antworten') }}</p>
       {% include '_live_result.html' %}
       {% if not results[q.id].rows and q.kind not in ('open', 'qa', 'words') %}<p>Keine auswertbaren Antworten.</p>{% endif %}
     </section>

@@ -70,6 +70,8 @@ def archive(db, kind, obj):
         if obj.status != 'closed':
             close(db, obj)
     else:
+        if obj.status == 'open':
+            obj.closed_at = utcnow()
         obj.status = 'closed'
     obj.archived_at = utcnow()
 
