@@ -292,3 +292,9 @@ Du willst Informationen von anderen einsammeln?
 5. Eingegangene Antworten im berechtigten Bereich ansehen und auswerten.
 
 **Merksatz:** Erst testen, dann verteilen. Sonst merken die ersten Teilnehmenden, was du vergessen hast.
+
+### Interne Formulare auf einem anderen Gerät fortsetzen
+
+Für interne Formulare können Verantwortliche unter **Einstellungen → Entwürfe im Benutzerkonto** 7, 30 oder 90 Tage wählen. Die Funktion ist standardmäßig aus. Öffne den allgemeinen Teilnahmelink und wähle **Im Konto speichern und später fortsetzen**. Auf dem anderen Gerät findest du den Stand nach der Anmeldung unter **Formulare → Zum Ausfüllen → Meine Entwürfe**.
+
+Entwürfe sind keine Einsendungen. Dateien, Unterschriften, Karteneingaben und Spezialfelder müssen beim Fortsetzen neu eingegeben werden. Persönliche Einladungslinks und öffentliche Formulare ohne Anmeldung unterstützen diese Funktion noch nicht.

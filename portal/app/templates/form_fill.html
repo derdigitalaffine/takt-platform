@@ -18,9 +18,16 @@
     </div>
   </div></div>
 
-  <form method="post" {% if action %}action="{{ action }}"{% endif %} enctype="multipart/form-data" id="fill-form" class="js-fill" data-start="{{ page_index }}" {% if not preview and not errors %}data-draft-key="form-{{ form.id }}"{% endif %} {% if review %}data-review="1"{% endif %} novalidate>
+  <form method="post" {% if action %}action="{{ action }}"{% endif %} enctype="multipart/form-data" id="fill-form" class="js-fill" data-start="{{ page_index }}" {% if not preview and not errors and not allow_account_draft %}data-draft-key="form-{{ form.id }}"{% endif %} {% if review %}data-review="1"{% endif %} novalidate>
     {% set error_items = answer_fields %}{% include '_form_error_summary.html' %}
     <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if allow_account_draft %}
+    <input type="hidden" name="draft_revision" value="{{ account_draft.revision if account_draft else '' }}">
+    <input type="hidden" name="draft_page" value="{{ page_index }}">
+    <input type="hidden" name="draft_schema" value="{{ draft_schema }}">
+    {% if draft_problem %}<p class="alert alert-warning">Das Formular wurde geändert oder der alte Entwurf kann nicht mehr gelesen werden. Gespeicherte Angaben wurden nicht übernommen.</p>
+    {% elif account_draft %}<p class="alert alert-info" role="status">Entwurf geladen. Noch nicht abgesendet. Gespeichert bis {{ account_draft.expires_at | local }}.</p>{% endif %}
+    {% endif %}
     <div class="d-none" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></div>
     {% if pages | length > 1 %}
     <ol class="fill-steps mb-3" aria-label="Seiten des Formulars">
@@ -50,8 +57,13 @@
       <button type="button" class="ds-back btn btn-outline-secondary js-prev d-none"><i class="fa-solid fa-arrow-left me-1"></i>Zurück</button>
       <button type="button" class="btn btn-primary js-next d-none">Weiter<i class="fa-solid fa-arrow-right ms-1"></i></button>
       <span class="small text-secondary align-self-center ms-auto js-draft-state"></span>
+      {% if allow_account_draft %}
+        <button type="submit" class="btn btn-outline-primary" name="draft_action" value="save" formaction="{{ action }}/entwurf" formnovalidate>Im Konto speichern und später fortsetzen</button>
+        {% if account_draft %}<button type="submit" class="btn btn-outline-secondary" name="draft_action" value="delete" formaction="{{ action }}/entwurf" formnovalidate>Entwurf löschen</button>{% endif %}
+      {% endif %}
       <button type="submit" class="btn btn-primary btn-lg js-submit" {% if preview %}disabled{% endif %}><i class="fa-solid fa-paper-plane me-1"></i>Absenden</button>
     </div>
+    {% if allow_account_draft %}<p class="small text-secondary">Kontospeicherung: {{ form.draft_days }} Tage. Dateien, Unterschriften, Karten und Spezialfelder werden nicht gespeichert. <a href="/forms/inbox#my-form-drafts">Meine Entwürfe</a></p>{% endif %}
   </form>
 </div>
 {% endblock %}

@@ -398,9 +398,10 @@ def _poll_rsvp() -> None:
 
 def purge_form_drafts() -> None:
     """Commit expired draft removal before deleting its associated storage."""
-    from . import form_lifecycle
+    from . import form_lifecycle, form_fill_drafts
     with SessionLocal() as db:
         ids = form_lifecycle.purge(db)
+        form_fill_drafts.purge(db)
         db.commit()
     form_lifecycle.purge_files(ids)
 
