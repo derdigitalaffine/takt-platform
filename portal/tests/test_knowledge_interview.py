@@ -55,6 +55,11 @@ def test_model_role_evidence_rejects_denied_uncertain_and_partial_names():
         ("Poststelle?", "Poststelle?"),
         ("Die Poststellenleitung ist zuständig.", "Poststelle"),
         ("Poststelle ist nicht zuständig. Früher war Poststelle zuständig.", "Poststelle"),
+        ("Die Poststelle, die hier nicht zuständig ist, leitet nur weiter.", "Poststelle"),
+        ("Als Beispiel: die Poststelle.", "Poststelle"),
+        ("Die Poststelle, die im Rathaus sitzt, ist nicht zuständig.", "Poststelle"),
+        ("Eine Option wäre z. B. die Poststelle.", "Poststelle"),
+        ("Für diesen Vorgang käme die Poststelle, zum Beispiel, infrage.", "Poststelle"),
     ]:
         state = flow.initial()
         assert flow.apply_turn(state, {"evidence": {field: quote}}, answer, allowed, {}) == 0, (answer, quote)
@@ -70,12 +75,28 @@ def test_model_accepts_clear_role_and_ignores_negative_conflict_suggestion():
         ("Nicht die Poststelle sondern der Bürgerservice ist zuständig.", "Bürgerservice"),
         ("Poststelle ist nicht zuständig. Der Bürgerservice übernimmt.", "Bürgerservice"),
         ("Die Poststelle ist nicht nur für den Eingang verantwortlich.", "Poststelle"),
+        ("Die Poststelle, die im Rathaus sitzt, ist zuständig.", "Poststelle"),
+        ("Die Poststelle prüft, zum Beispiel Papierakten.", "Poststelle"),
+        ("Die Poststelle prüft, die Kämmerei ist nicht zuständig.", "Poststelle"),
+        ("Als Beispiel: die Poststelle. Tatsächlich übernimmt der Bürgerservice.", "Bürgerservice"),
     ]:
         state = flow.initial()
         assert flow.apply_turn(state, {"evidence": {field: quote}}, answer, allowed, {}) == 1, (answer, quote)
         assert state["facts"]["owner"] == quote
         assert flow.apply_turn(state, {"conflicts": {field: "Kämmerei"}}, "Nicht die Kämmerei.", {},
                                {field: quote}) == 0
+        assert not state["conflicts"]
+
+
+def test_model_rejects_contextual_denials_and_examples_as_conflict_suggestions():
+    field = "general.owner"
+    state = flow.initial()
+    state["facts"]["owner"] = "Bürgerservice"
+    for answer in ("Die Poststelle, die nicht zuständig ist, leitet weiter.",
+                   "Als Beispiel: die Poststelle."):
+        assert flow.apply_turn(state, {"conflicts": {field: "Poststelle"}}, answer, {},
+                               {field: "Bürgerservice"}) == 0
+        assert state["facts"]["owner"] == "Bürgerservice"
         assert not state["conflicts"]
 
 
@@ -191,6 +212,12 @@ def test_explicit_ai_profile_can_extract_multiple_fields_and_denies_unauthorized
         assert 'value="ai">Antwort mit KI auswerten</button>' not in c.get(path).text
         row_id = int(path.rsplit("/", 1)[1])
 
+        denied_answers = (
+            "Die Poststelle ist nicht verantwortlich.",
+            "Die Poststelle, die hier nicht zuständig ist, leitet nur weiter.",
+            "Als Beispiel: die Poststelle.",
+        )
+
         async def mock_complete(provider, messages, **kwargs):
             assert provider.name == "Testprofil"
             assert kwargs["reasoning_effort"] == "low" and kwargs["max_tokens"] >= 2048
@@ -201,7 +228,7 @@ def test_explicit_ai_profile_can_extract_multiple_fields_and_denies_unauthorized
                 assert context["rollenhinweise"]["stellenbezeichnung"] == "Sachbearbeitung Poststelle"
                 assert context["rollenhinweise"]["bereichsrollen"] == ["Bereichsplanung"]
                 return json.dumps({"next": {"field":"general.trigger", "question":"Wie landet ein Brief bei der Poststelle?"}})
-            if context["antwort"] == "Die Poststelle ist nicht verantwortlich.":
+            if context["antwort"] in denied_answers:
                 return json.dumps({"evidence":{"general.owner":"Poststelle"},
                                    "next":{"field":"general.owner",
                                            "question":"Welche Stelle verantwortet den gesamten Prozess?"}})
@@ -228,12 +255,13 @@ def test_explicit_ai_profile_can_extract_multiple_fields_and_denies_unauthorized
         assert "Wie landet ein Brief bei der Poststelle?" in c.get(path).text
         with SessionLocal() as db:
             before = db.get(KnowledgeInterview, row_id).state_json
-        unrelated = submit(2, "ai", "Die Poststelle ist nicht verantwortlich.")
-        assert unrelated.status_code == 422 and unrelated.headers["cache-control"] == "no-store, private"
-        assert "Die Poststelle ist nicht verantwortlich.</textarea>" in unrelated.text
-        assert "Wie landet ein Brief bei der Poststelle?" in unrelated.text
-        assert "Welche Stelle verantwortet den gesamten Prozess?" not in unrelated.text
-        assert "KI-Auswertung erneut versuchen" in unrelated.text
+        for answer in denied_answers:
+            unrelated = submit(2, "ai", answer)
+            assert unrelated.status_code == 422 and unrelated.headers["cache-control"] == "no-store, private"
+            assert answer + "</textarea>" in unrelated.text
+            assert "Wie landet ein Brief bei der Poststelle?" in unrelated.text
+            assert "Welche Stelle verantwortet den gesamten Prozess?" not in unrelated.text
+            assert "KI-Auswertung erneut versuchen" in unrelated.text
         followup = submit(2, "ai", "Ein unklarer zweiter Versuch.")
         assert followup.status_code == 422
         assert "Welches konkrete Ereignis löst diesen Ablauf aus?" in followup.text

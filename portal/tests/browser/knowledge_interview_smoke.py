@@ -139,8 +139,16 @@ with tempfile.TemporaryDirectory(prefix="takt-interview-") as root, open(Path(ro
             ai_page.get_by_label("Deine Antwort", exact=True).fill("Der Antrag geht über das Onlineformular ein.")
             ai_page.get_by_role("button", name="KI-Auswertung erneut versuchen", exact=True).click()
             expect(ai_page.get_by_role("heading", name="Wer trägt die Verantwortung für diesen Antragseingang?")).to_be_visible()
+            submit = "Antwort mit KI auswerten"
+            for rejected in ("Als Beispiel: die Poststelle.", "Die Poststelle, die hier nicht zuständig ist, leitet nur weiter."):
+                ai_page.get_by_label("Deine Antwort", exact=True).fill(rejected)
+                ai_page.get_by_role("button", name=submit, exact=True).click()
+                expect(ai_page.get_by_role("heading", name="Welche Stelle ist tatsächlich zuständig?")).to_be_visible()
+                expect(ai_page.get_by_label("Deine Antwort", exact=True)).to_have_value(rejected)
+                expect(ai_page.get_by_role("alert").filter(has_text="Es wurde keine neue Interviewantwort gespeichert")).to_be_visible()
+                submit = "KI-Auswertung erneut versuchen"
             ai_page.get_by_label("Deine Antwort", exact=True).fill("Tatsächlich geht der Antrag per Post ein. Zuständig ist der Bürgerservice.")
-            ai_page.get_by_role("button", name="Antwort mit KI auswerten", exact=True).click()
+            ai_page.get_by_role("button", name=submit, exact=True).click()
             expect(ai_page.get_by_role("heading", name="Welche Angabe trifft auf den beschriebenen Ablauf zu?")).to_be_visible()
             expect(ai_page.get_by_text("per Post", exact=True)).to_be_visible()
             ai_page.get_by_role("button", name="Erste durch neue Aussage ersetzen", exact=True).click()

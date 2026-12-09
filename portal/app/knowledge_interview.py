@@ -202,6 +202,17 @@ def clean_fact(value):
 
 _ROLE_FIELDS = {"owner", "executor", "responsible"}
 _ROLE_CLAUSE_BREAK = re.compile(r"[.;!?\n,]|\bsondern\b", re.I)
+_ROLE_SENTENCE_BREAK = re.compile(r"[.;!?\n]|\bsondern\b", re.I)
+_ROLE_EXAMPLE_ABBR = re.compile(r"\bz\.\s*b\.", re.I)
+_ROLE_EXAMPLE_MARKER = r"(?:z\.\s*b\.|zum\s+beispiel\b|beispielsweise\b)"
+_ROLE_EXAMPLE = re.compile(
+    r"\b(?:" + _ROLE_EXAMPLE_MARKER + r"|als\s+beispiel\b|beispiel\s*:|beispielhaft\b)", re.I,
+)
+_ROLE_TRAILING_EXAMPLE = re.compile(
+    r"^\s*,?\s*" + _ROLE_EXAMPLE_MARKER + r"(?=\s*(?:[,.;!?\n]|$))", re.I,
+)
+_ROLE_RELATIVE = re.compile(r"^,\s*(?:der|die|das|welche[rs]?)\s+[^,.;!?\n]+", re.I)
+
 _ROLE_DENIAL = re.compile(
     r"\b(?:nicht(?!\s+nur\b)|kein(?:e|en|em|er|es)?|niemand|weder|unzusta\u0308ndig|unzuständig|"
     r"vielleicht|vermutlich|wahrscheinlich|möglicherweise|unklar|unbekannt|eventuell|"
@@ -214,7 +225,7 @@ _ROLE_TRAILING_HEDGE = re.compile(
 
 
 def _grounded_role_quote(value, answer):
-    """Conservative check: a literal role name alone may omit a denial or doubt."""
+    """Reject literal role quotes that omit example, denial or uncertainty context."""
     if "?" in value:
         return False
     prefix = r"(?<!\w)" if re.match(r"\w", value[0]) else ""
@@ -223,13 +234,28 @@ def _grounded_role_quote(value, answer):
     if not occurrences:
         return False
 
+    # Abbreviation dots must not end the sentence or shift quotation offsets.
+    sentence_text = _ROLE_EXAMPLE_ABBR.sub(lambda match: match.group().replace(".", " "), answer)
     for occurrence in occurrences:
         start, end = occurrence.span()
         prior = list(_ROLE_CLAUSE_BREAK.finditer(answer, 0, start))
         left = prior[-1].end() if prior else 0
         following = _ROLE_CLAUSE_BREAK.search(answer, end)
         right = following.start() if following else len(answer)
-        if (_ROLE_DENIAL.search(answer[left:right])
+        sentence_breaks = list(_ROLE_SENTENCE_BREAK.finditer(sentence_text, 0, start))
+        sentence_start = sentence_breaks[-1].end() if sentence_breaks else 0
+        # Only an immediately attached clause belongs to the quoted role;
+        # an already stated action can precede a separate role in the next clause.
+        relative = _ROLE_RELATIVE.match(answer[right:]) if not answer[end:right].strip() else None
+        relative_text = relative.group() if relative else ""
+        if relative and answer[right + relative.end():].startswith(","):
+            resumed = right + relative.end() + 1
+            clause_end = _ROLE_CLAUSE_BREAK.search(answer, resumed)
+            relative_text += " " + answer[resumed:clause_end.start() if clause_end else len(answer)]
+        if (_ROLE_EXAMPLE.search(answer[sentence_start:end])
+                or _ROLE_TRAILING_EXAMPLE.match(answer[end:])
+                or _ROLE_DENIAL.search(relative_text)
+                or _ROLE_DENIAL.search(answer[left:right])
                 or (following and following.group() == "?")
                 or _ROLE_TRAILING_HEDGE.match(answer[right:])):
             # Repeated bare role names can occur in incompatible contexts. Ask
