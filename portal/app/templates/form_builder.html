@@ -16,6 +16,27 @@
 <form method="post" action="{% if agent_new %}/agent/draft/review{% else %}/forms/{{ form.id }}/schema{% endif %}" id="builder-form" data-agent-editor>
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="items_json" id="schema-json">
+  {% if workflow_ack %}
+  <input type="hidden" name="workflow_ack" value="{{ workflow_ack }}">
+  <section class="alert alert-warning" role="alert" aria-labelledby="builder-workflow-warning">
+    <h2 class="h6" id="builder-workflow-warning">Noch nicht gespeichert: Auswirkungen auf Prozesse prüfen</h2>
+    {% if workflow_impact %}
+      <p class="mb-2">Bedingungen oder Textbausteine verwenden diese Felder. Bei neuen Anträgen ändern sich dadurch möglicherweise Bearbeitungswege oder Texte. Bei älteren Vorgängen ohne feste Feldbindung kann sich das ebenfalls auswirken.</p>
+      <ul class="mb-2">
+        {% for change in workflow_impact %}<li>
+          <strong>{{ change.title }}</strong> {{ change.action }}.
+          {% if workflow_scope_visible %}
+            <ul>{% for process in change.processes %}<li><a href="/processes/{{ process.id }}">{{ process.name }}</a> · {{ process.label }}</li>{% endfor %}</ul>
+          {% endif %}
+        </li>{% endfor %}
+      </ul>
+      {% if not workflow_scope_visible %}<p class="mb-2">Für die Prozessdetails fehlen dir die Rechte. Stimme die Änderung bei Bedarf mit der Prozessverwaltung ab.</p>{% endif %}
+    {% else %}
+      <p class="mb-2">Seit der letzten Bestätigung hat sich der Formularstand geändert. Prüfe deine Eingaben erneut.</p>
+    {% endif %}
+    <p class="mb-0">Du kannst weiterbearbeiten oder unten bewusst speichern. <a href="/forms/{{ form.id }}">Ungespeicherte Änderung verwerfen</a></p>
+  </section>
+  {% endif %}
   <div class="row g-4">
     <div class="col-lg-3 order-lg-2">
       <div class="builder-palette card position-sticky" style="top: 5rem">
@@ -39,8 +60,8 @@
     </div>
     <div class="col-lg-9 order-lg-1">
       <div class="card mb-3 border-primary-subtle"><div class="card-body">
-        <input class="form-control form-control-lg fw-semibold mb-2 border-0 border-bottom rounded-0 px-0" name="title" value="{{ form.title }}" maxlength="255" required aria-label="Titel des Formulars" placeholder="Titel des Formulars">
-        <textarea class="form-control border-0 px-0" name="description" rows="2" maxlength="5000" placeholder="Beschreibung (optional). Links werden anklickbar, **fett** wird fett, [[HStS § 4]] verlinkt einen Paragrafen." aria-label="Beschreibung">{{ form.description }}</textarea>
+        <input class="form-control form-control-lg fw-semibold mb-2 border-0 border-bottom rounded-0 px-0" name="title" value="{{ proposed_title | default(form.title) }}" maxlength="255" required aria-label="Titel des Formulars" placeholder="Titel des Formulars">
+        <textarea class="form-control border-0 px-0" name="description" rows="2" maxlength="5000" placeholder="Beschreibung (optional). Links werden anklickbar, **fett** wird fett, [[HStS § 4]] verlinkt einen Paragrafen." aria-label="Beschreibung">{{ proposed_description | default(form.description) }}</textarea>
       </div></div>
       {% if ai_allowed %}
       <details class="card mb-3 form-ai-panel" id="form-ai-panel" data-endpoint="/forms/{{ form.id }}/ai-draft">
@@ -117,8 +138,8 @@
     </div>
   </div>
   <div class="builder-savebar d-flex align-items-center gap-3">
-    <button class="btn btn-primary" type="submit"{% if agent_new %} disabled{% endif %}><i class="fa-solid fa-floppy-disk me-1"></i>Speichern</button>
-    <span class="small text-secondary" id="builder-state">{% if not agent_new %}Alle Änderungen gespeichert{% endif %}</span>
+    <button class="btn btn-primary" type="submit"{% if agent_new %} disabled{% endif %}><i class="fa-solid fa-floppy-disk me-1"></i>{{ "Änderung trotzdem speichern" if workflow_ack else "Speichern" }}</button>
+    <span class="small text-secondary" id="builder-state">{% if workflow_ack %}Bestätigung ausstehend{% elif not agent_new %}Alle Änderungen gespeichert{% endif %}</span>
     <span class="small text-secondary ms-auto d-none d-md-inline" id="builder-count"></span>
   </div>
 </form>

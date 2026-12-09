@@ -136,16 +136,21 @@ def form_new_proposal(request: Request, agent_plan: str, agent_step: int = 0,
 @app.get("/forms/{form_id}")
 def form_builder(request: Request, form_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     form, level = _form(db, form_id, user, fm.EDIT)
+    return _render_builder(request, db, user, form, level)
+
+
+def _render_builder(request, db, user, form, level, *, proposed=None, **extra):
     ai_allowed = "ai" in enabled_modules() and user.can("ai_chat")
     ai_providers = (list(db.scalars(select(AIProvider).where(
         AIProvider.active.is_(True), AIProvider.text_key_enc != "").order_by(AIProvider.name)))
         if ai_allowed else [])
     return render(request, "form_builder.html", user, **_ctx(db, form, "build", level),
-                  schema=fm.raw_schema(form), subtypes=fm.SUBTYPES, max_file_mb=fm.MAX_FILE_MB,
+                  schema=fm.raw_schema(form) if proposed is None else proposed,
+                  subtypes=fm.SUBTYPES, max_file_mb=fm.MAX_FILE_MB,
                   ai_allowed=ai_allowed, ai_providers=ai_providers,
                   ai_knowledge_allowed=(ai_allowed and user.can("ai_knowledge")
                                         and get_settings(db).get("ai_knowledge_enabled") == "1"),
-                  **builder_extras(db, user))
+                  **builder_extras(db, user), **extra)
 
 
 def builder_extras(db, user: User | None = None) -> dict:
@@ -233,8 +238,10 @@ async def form_ai_draft(
 
 @app.post("/forms/{form_id}/schema", dependencies=[Depends(check_csrf)])
 def form_save_schema(request: Request, form_id: int, title: str = FormField(""), description: str = FormField(""),
-                     items_json: str = FormField("[]"), user: User = Depends(current_user),
-                     db: Session = Depends(get_db)):
+                     items_json: str = FormField("[]"), workflow_ack: str = FormField(""),
+                     user: User = Depends(current_user), db: Session = Depends(get_db)):
+    from .workflow_schema_review import schema_impact
+
     form, level = _form(db, form_id, user, fm.EDIT)
     items = fm.clean_schema(items_json)
     rule_errors = fm.form_validation.schema_errors(items)
@@ -243,6 +250,23 @@ def form_save_schema(request: Request, form_id: int, title: str = FormField(""),
         raise HTTPException(400, ' · '.join(f"{labels[qid]}: {message}" for qid, message in rule_errors.items()))
     values = fm.schema_values(title, description, items)
     values["title"] = values["title"] or form.title
+    impact = schema_impact(db, form, items)
+    if impact or workflow_ack:
+        # The second submit confirms only this account, exact saved baseline,
+        # exact edit and exact set of affected process definitions.
+        confirmation_data = json.dumps([
+            "form-workflow-schema-v1", user.id, form.id, form.updated_at.isoformat(),
+            form.schema_json, values["title"], values["description"], values["schema_json"], impact,
+        ], ensure_ascii=False, separators=(",", ":")).encode()
+        expected = hmac.new(settings.secret_key.encode(), confirmation_data, hashlib.sha256).hexdigest()
+        if not (re.fullmatch(r"[a-f0-9]{64}", workflow_ack) and hmac.compare_digest(workflow_ack, expected)):
+            response = _render_builder(request, db, user, form, level, proposed=items,
+                                       proposed_title=values["title"], proposed_description=values["description"],
+                                       workflow_impact=impact, workflow_ack=expected,
+                                       workflow_scope_visible=("applications" in enabled_modules()
+                                                               and user.can("processes")))
+            response.headers["Cache-Control"] = "private, no-store"
+            return response
     for key, value in values.items():
         setattr(form, key, value)
     db.commit()
