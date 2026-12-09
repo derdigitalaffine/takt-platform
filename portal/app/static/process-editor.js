@@ -162,8 +162,20 @@
     if (!c) { return h; }
     var keyHtml;
     if (c.source === 'q') {
-      keyHtml = '<input class="form-control form-control-sm" data-p="condition.key" value="' + esc(c.key) + '" list="pe-questions" placeholder="Titel der Frage">' +
+      var isId = c.ref === 'id';
+      var opts = [['', isId ? '– Formularfeld auswählen –' : '– Auf feste Feld-ID umstellen –']];
+      stableFields.forEach(function (field) { opts.push([field.id, field.label + ' · ' + field.id]); });
+      if (isId && c.key && !stableFields.some(function (field) { return field.id === c.key; })) {
+        opts.push([c.key, (c.label || c.key) + ' (nicht in allen Formularen verfügbar)']);
+      }
+      var stableSelect = (stableFields.length || isId) ? sel('condition_field', opts, isId ? c.key : '', 'aria-label="Formularfeld für Bedingung"') : '';
+      var legacyInput = isId ? '' : '<input class="form-control form-control-sm" aria-label="Bisheriger Fragetitel" data-p="condition.key" value="' +
+        esc(c.key) + '" list="pe-questions" placeholder="In allen Formularen gleicher Fragetitel">' +
         '<datalist id="pe-questions">' + D.questions.map(function (q) { return '<option value="' + esc(q) + '">'; }).join('') + '</datalist>';
+      keyHtml = stableSelect + (legacyInput ? '<div class="mt-1">' + legacyInput + '</div>' : '');
+      if (!isId && !stableFields.length) {
+        keyHtml += '<div class="form-text">Ohne gemeinsame ID muss der Titel in jedem verknüpften Formular eindeutig vorkommen.</div>';
+      }
     } else if (c.source === 'f') {
       var fs = fieldsBefore(s);
       keyHtml = fs.length ? sel('condition.key', [['', '– Feld wählen –']].concat(fs), c.key) : '<div class="small text-danger">Kein früherer Schritt erfasst interne Felder.</div>';
@@ -343,7 +355,7 @@
     return el.value;
   }
   // Änderungen, die den Aufbau des Panels verändern → neu zeichnen
-  var STRUCTURAL = /^(compose|assign\.mode|condition\.source|condition\.op|on_reject|cond_on|actions\.\d+\.to|fields\.\d+\.type)$/;
+  var STRUCTURAL = /^(compose|assign\.mode|condition\.source|condition_field|condition\.op|on_reject|cond_on|actions\.\d+\.to|fields\.\d+\.type)$/;
 
   function onInput(ev) {
     var el = ev.target, p = el.dataset.p;
@@ -356,7 +368,14 @@
     var target = selected === 'end' ? def : current();
     var value = readValue(el);
     if (p === 'cond_on') {
-      target.condition = value ? { source: D.questions.length ? 'q' : 'f', key: D.questions[0] || '', op: 'eq', value: '' } : null;
+      target.condition = value ? { source: D.questions.length ? 'q' : 'f', key: '', op: 'eq', value: '' } : null;
+      if (target.condition && target.condition.source === 'q' && stableFields.length) { target.condition.ref = 'id'; }
+    } else if (p === 'condition_field') {
+      if (!value && target.condition.ref !== 'id') { return; }
+      var field = stableFields.find(function (q) { return q.id === value; });
+      target.condition.key = value;
+      target.condition.ref = 'id';
+      target.condition.label = field ? field.label : (value ? target.condition.label : '');
     } else if (p === 'checklist') {
       target.checklist = el.value.split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
     } else if (/^fields\.\d+\.options$/.test(p)) {
@@ -372,7 +391,11 @@
     } else {
       setPath(target, p, value);
     }
-    if (p === 'condition.source' && target.condition) { target.condition.key = ''; target.condition.value = ''; }
+    if (p === 'condition.source' && target.condition) {
+      target.condition.key = ''; target.condition.value = '';
+      delete target.condition.ref; delete target.condition.label;
+      if (value === 'q' && stableFields.length) { target.condition.ref = 'id'; }
+    }
     markDirty();
     if (ev.type === 'change' && STRUCTURAL.test(p)) { renderPanel(); }
     renderList();
