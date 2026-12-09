@@ -314,3 +314,97 @@ def test_manual_process_start_shows_invalid_binding_without_advancing(db, workfl
     assert "Prozess nicht gestartet" in page.text and "mehrdeutig" in page.text
     db.refresh(case)
     assert case.status == "received" and case.process_version_id is None and not case.tasks
+
+
+def test_application_settings_reject_incompatible_link_and_keep_other_settings(db, workflow_case):
+    from conftest import csrf_of, login, settings
+
+    settings(module_forms="1", module_applications="1")
+    actor, candidate, add_form = workflow_case
+    published = wf.publish(db, candidate, actor, "")
+    previous = Process(owner_id=actor.id, name="Bisheriger Prozess")
+    db.add(previous)
+    db.flush()
+    old_version = wf.publish(db, previous, actor, "")
+    form = add_form("Antrag mit mehreren Ortsfeldern", question("a"), question("b"))
+    form.process_id = previous.id
+    case = FormResponse(form_id=form.id, ref_no="WF-LINK-1", status="received", process_version=old_version)
+    db.add(case)
+    db.commit()
+
+    client = login("admin@example.org", "admin-passwort-123")
+    url = f"/forms/{form.id}/application"
+
+    def link(pid, info):
+        reply = client.post(url, data={
+            "csrf": csrf_of(client.get(url).text), "is_application": "1",
+            "process_id": pid, "app_info": info,
+        })
+        assert reply.status_code == 303
+        db.expire_all()
+        return client.get(reply.headers["location"]).text
+
+    error = link(str(candidate.id), "Neue Hinweise bleiben gespeichert.")
+    assert "Prozesszuordnung nicht geändert" in error and "mehrdeutig" in error
+    assert form.process_id == previous.id and form.app_info == "Neue Hinweise bleiben gespeichert."
+    assert case.process_version_id == old_version.id
+    assert not wf.version_definition(published).get("form_condition_bindings")
+
+    form.schema_json = json.dumps([question("a"), question("b", "Andere Angabe")])
+    db.commit()
+    assert "Prozesszuordnung nicht geändert" not in link(str(candidate.id), "Korrigierte Hinweise")
+    assert form.process_id == candidate.id and form.app_info == "Korrigierte Hinweise"
+    assert case.process_version_id == old_version.id
+
+    assert "Prozesszuordnung nicht geändert" in link("9999999999999999999", "Weitere Hinweise")
+    assert form.process_id == candidate.id
+    link("", "Ohne Prozess")
+    assert form.process_id is None and case.process_version_id == old_version.id
+
+
+def test_form_editor_without_process_rights_does_not_see_binding_details(db, workflow_case):
+    from app.security import hash_password
+    from conftest import csrf_of, login, settings
+
+    settings(module_forms="1", module_applications="1")
+    actor, candidate, add_form = workflow_case
+    draft = json.loads(candidate.draft_json)
+    draft["steps"][1]["condition"]["key"] = "Interne Feldreferenz"
+    candidate.draft_json = json.dumps(draft)
+    wf.publish(db, candidate, actor, "")
+    editor = User(name="Formularredaktion", email="link-form-editor@example.org",
+                  password_hash=hash_password("test-link-editor-123"),
+                  permissions="forms", must_change_password=False)
+    db.add(editor)
+    db.flush()
+    form = add_form("Freigegebenes Formular", question("a"))
+    form.owner_id = editor.id
+    form.process_id = None
+    db.commit()
+
+    client = login(editor.email, "test-link-editor-123")
+    url = f"/forms/{form.id}/application"
+    response = client.post(url, data={
+        "csrf": csrf_of(client.get(url).text), "is_application": "1",
+        "process_id": str(candidate.id), "app_prefix": "NEU",
+    })
+    assert response.status_code == 303
+    page = client.get(response.headers["location"]).text
+    assert "Prozesszuordnung nicht geändert" in page
+    assert "Interne Feldreferenz" not in page
+    db.expire_all()
+    assert form.process_id is None and form.app_prefix == "NEU"
+
+
+def test_relink_checks_published_field_identity_not_a_reused_title(db, workflow_case):
+    actor, process, add_form = workflow_case
+    form = add_form("Erneut verknüpft", question("bound"))
+    version = wf.publish(db, process, actor, "")
+    frozen = version.definition_json
+    form.process_id = None
+    form.schema_json = json.dumps([question("bound", "Wohnort"), question("new")])
+    wf.check_form_process_link(form, process)
+    assert form.process_id is None and version.definition_json == frozen
+    form.schema_json = json.dumps([question("new")])
+    with pytest.raises(wf.FormConditionBindingError, match="nicht vorhanden"):
+        wf.check_form_process_link(form, process)

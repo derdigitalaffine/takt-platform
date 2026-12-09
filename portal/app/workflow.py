@@ -392,6 +392,16 @@ def _form_bindings(db, process: Process, definition: dict) -> tuple[dict, dict]:
     return condition_bindings, placeholder_bindings
 
 
+def check_form_process_link(form: Form, process: Process) -> None:
+    """Check proposed links without publishing or changing existing cases."""
+    if process.current is None:
+        return
+    definition = version_definition(process.current)
+    references = _binding_references(definition)
+    if references[0] or references[2]:
+        _bindings_for_form(form, references, definition)
+
+
 def _case_form_bindings(resp, definition):
     """Version metadata wins; a late-linked case can supply its own frozen fields."""
     ref = str(resp.form_id)
