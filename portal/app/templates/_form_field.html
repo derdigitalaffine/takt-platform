@@ -1,7 +1,7 @@
 {# Ein Element im Ausfüllformular. Erwartet: item, values, errors, other #}
 {% set qid = item.id %}{% set name = 'q_' ~ qid %}{% set err = errors.get(qid) %}{% set val = values.get(qid) %}
 {% set wcls = {'half': 'col-md-6', 'third': 'col-md-4', 'two_thirds': 'col-md-8'}.get(item.width, '') %}
-<div class="fill-item col-12 {{ wcls }}" data-qid="{{ qid }}"{% if item.show_if %} data-show-if="{{ item.show_if | tojson | forceescape }}"{% endif %}{% if item.show_if2 %} data-show-if2="{{ item.show_if2 | tojson | forceescape }}"{% endif %}{% if item.required_if %} data-required-if="{{ item.required_if | tojson | forceescape }}"{% endif %}{% if item.required %} data-required-base="1"{% endif %}>
+<div class="fill-item col-12 {{ wcls }}" data-qid="{{ qid }}"{% if autosave_types is defined and item.type in autosave_types %} data-draft-auto-field{% endif %}{% if item.show_if %} data-show-if="{{ item.show_if | tojson | forceescape }}"{% endif %}{% if item.show_if2 %} data-show-if2="{{ item.show_if2 | tojson | forceescape }}"{% endif %}{% if item.required_if %} data-required-if="{{ item.required_if | tojson | forceescape }}"{% endif %}{% if item.required %} data-required-base="1"{% endif %}>
 {% if item.type == 'heading' %}
   <h2 class="h4 mt-3 mb-1">{{ item.title }}</h2>{% if item.description %}<p class="text-secondary">{{ item.description | richtext }}</p>{% endif %}
 {% elif item.type == 'subheading' and item.block %}

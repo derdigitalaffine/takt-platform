@@ -938,6 +938,7 @@ class FormFillDraft(Base):
     schema_hash: Mapped[str] = mapped_column(String(64))
     payload_enc: Mapped[str] = mapped_column(Text)
     page: Mapped[int] = mapped_column(Integer, default=0)
+    saved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
 
 
@@ -3077,6 +3078,7 @@ DEFAULT_SETTINGS = {
 
 # Spalten, die in späteren Versionen dazukamen (SQLite: ALTER TABLE ADD COLUMN)
 _NEW_COLUMNS = {
+    "form_fill_drafts": {"saved_at": "DATETIME"},
     # Preserve the permitted label for existing subscriptions; new ones default
     # to busy in the application form. This setting never expands source rights.
     "calendar_devices": {"booking_busy_only": "BOOLEAN NOT NULL DEFAULT 0"},

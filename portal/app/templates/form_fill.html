@@ -25,8 +25,18 @@
     <input type="hidden" name="draft_revision" value="{{ fill_draft.revision if fill_draft else '' }}">
     <input type="hidden" name="draft_page" value="{{ page_index }}">
     <input type="hidden" name="draft_schema" value="{{ draft_schema }}">
-    {% if draft_problem %}<p class="alert alert-warning">Das Formular wurde geändert oder der alte Entwurf kann nicht mehr gelesen werden. Gespeicherte Angaben wurden nicht übernommen.</p>
-    {% elif fill_draft %}<p class="alert alert-info" role="status">Entwurf geladen. Noch nicht abgesendet. Gespeichert bis {{ fill_draft.expires_at | local }}.</p>{% endif %}
+    {% if draft_problem %}
+    <p class="alert alert-warning">Das Formular wurde geändert oder der alte Entwurf kann nicht mehr gelesen werden. Gespeicherte Angaben wurden nicht übernommen.</p>
+    {% elif fill_draft %}
+    <div class="alert alert-info" data-draft-server-status>
+      <strong>Entwurf · Noch nicht eingereicht</strong>
+      <p class="small mb-1">Letzter bestätigter Speicherstand:
+        <time data-draft-last-saved{% if fill_draft.saved_at %} datetime="{{ fill_draft.saved_at.strftime('%Y-%m-%dT%H:%M:%SZ') }}"{% endif %}>{% if fill_draft.saved_at %}{{ fill_draft.saved_at | local('%d.%m.%Y um %H:%M') }}{% else %}Zeitpunkt nicht aufgezeichnet{% endif %}</time>
+        · Verfügbar bis <span data-draft-expiry>{{ fill_draft.expires_at | local }}</span>
+      </p>
+      <p class="mb-0 small" data-draft-feedback role="status" aria-atomic="true">Der Server hat den Entwurf geladen.</p>
+    </div>
+    {% endif %}
     {% endif %}
     <div class="d-none" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></div>
     {% if pages | length > 1 %}
@@ -66,6 +76,8 @@
     {% if allow_saved_draft %}
     <p class="small text-secondary">{{ 'Kontospeicherung' if form.internal else 'Privater Fortsetzungslink' }}: {{ form.draft_days }} Tage.
       Anhänge bleiben bis insgesamt {{ draft_file_limit }} MB im Entwurf. Unterschriften, Karten und Spezialfelder werden nicht gespeichert.
+      {% if fill_draft and not draft_problem %}<span data-draft-auto-help hidden>Nach dem ersten Speichern werden Text- und Auswahlfelder sowie die Seite automatisch gespeichert. Neue oder entfernte Anhänge bitte bewusst speichern.</span>
+      {% else %}Nach dem ersten Speichern kann der Browser weitere Änderungen automatisch sichern.{% endif %}
       {% if form.internal %}<a href="/forms/inbox#my-form-drafts">Meine Entwürfe</a>
       {% elif fill_draft %}<a href="{{ action }}/entwurf?link=1">Fortsetzungslink anzeigen</a>{% endif %}
     </p>
@@ -74,4 +86,6 @@
 </div>
 {% endblock %}
 {% block head %}{{ answer_assets.styles(geo_bundle) }}{% endblock %}
-{% block scripts %}{{ answer_assets.scripts(answer_fields | map(attribute='type') | list, geo_bundle) }}{% endblock %}
+{% block scripts %}{{ answer_assets.scripts(answer_fields | map(attribute='type') | list, geo_bundle) }}
+{% if allow_saved_draft and fill_draft and not draft_problem %}<script src="/static/form-draft-autosave.js"></script>{% endif %}
+{% endblock %}

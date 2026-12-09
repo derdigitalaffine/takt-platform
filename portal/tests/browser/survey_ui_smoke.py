@@ -250,7 +250,7 @@ def exercise(page):
     expect(page.get_by_role('heading', name='Details', exact=True)).to_be_visible()
     # Saving an incomplete form must not run submission validation.
     page.get_by_role('button', name='Im Konto speichern und später fortsetzen', exact=True).click()
-    expect(page.get_by_text('Entwurf geladen.', exact=False)).to_be_visible()
+    expect(page.get_by_text('Entwurf · Noch nicht eingereicht', exact=True)).to_be_visible()
     second_device = page.context.browser.new_context(viewport={'width':390,'height':844})
     second = second_device.new_page()
     second.goto(BASE+'/login')
@@ -280,7 +280,7 @@ def exercise(page):
         'name': 'beispiel-nachweis.pdf', 'mimeType': 'application/pdf', 'buffer': b'%PDF-1.4 example',
     })
     guest.get_by_role('button', name='Speichern und später fortsetzen', exact=True).click()
-    expect(guest.get_by_role('heading', name='Fortsetzungslink sichern', exact=True)).to_be_visible()
+    expect(guest.get_by_role('heading', name='Noch nicht eingereicht', exact=True)).to_be_visible()
     no_horizontal_scroll(guest)
     share_field = guest.get_by_label('Privater Fortsetzungslink', exact=True)
     share = share_field.input_value()
@@ -297,6 +297,24 @@ def exercise(page):
     expect(again.get_by_label('Entfernen: beispiel-nachweis.pdf', exact=True)).to_be_visible()
     no_horizontal_scroll(again)
     capture(again, 'form-draft-attachment-mobile')
+    before = again.locator('[data-draft-last-saved]').get_attribute('datetime')
+    pending_file = again.locator('input[type="file"][name="q_proof"]')
+    pending_file.set_input_files({'name': 'noch-nicht-gesichert.pdf', 'mimeType': 'application/pdf', 'buffer': b'%PDF-1.4 example'})
+    expect(again.locator('[data-draft-feedback]')).to_contain_text('Änderungen an Anhängen noch nicht gespeichert')
+    failed_pattern = '**/f/browser-form-public-draft/entwurf'
+    again.route(failed_pattern, lambda route: route.abort())
+    again.get_by_label('Notiz', exact=False).fill('Ungesichert')
+    expect(again.locator('[data-draft-feedback]')).to_contain_text('Automatisches Speichern fehlgeschlagen')
+    assert again.locator('[data-draft-last-saved]').get_attribute('datetime') == before
+    again.unroute(failed_pattern)
+    again.get_by_label('Notiz', exact=False).fill('Bestätigt gespeichert')
+    expect(again.locator('[data-draft-feedback]')).to_contain_text('Angaben automatisch gespeichert')
+    assert again.locator('[data-draft-last-saved]').get_attribute('datetime') != before
+    guest.get_by_role('link', name='Weiter ausfüllen', exact=True).click()
+    expect(guest.get_by_label('Notiz', exact=False)).to_have_value('Bestätigt gespeichert')
+    expect(guest.get_by_label('Entfernen: beispiel-nachweis.pdf', exact=True)).to_be_visible()
+    expect(guest.get_by_text('noch-nicht-gesichert.pdf', exact=False)).to_have_count(0)
+    pending_file.set_input_files([])
     again.get_by_role('button', name='Weiter zur Übersicht', exact=True).click()
     expect(again.locator('.js-review-body')).to_contain_text('beispiel-nachweis.pdf')
     again.get_by_role('button', name='Absenden', exact=True).click()

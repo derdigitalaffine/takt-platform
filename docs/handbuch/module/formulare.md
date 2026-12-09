@@ -312,3 +312,9 @@ Bei nicht anonymen Formularen kann der Betreiber die gleiche Einstellung für de
 Wähle die Anhänge wie gewohnt aus und speichere den Entwurf. Beim Fortsetzen werden gespeicherte Dateien am jeweiligen Feld angezeigt. Mit **Entfernen** markierst du eine Datei zum Löschen; die Änderung gilt beim nächsten Speichern oder Absenden. Eine neue Dateiauswahl ersetzt die zuvor gespeicherten Dateien in diesem Feld.
 
 Für einen Entwurf gilt zusätzlich zu den Einstellungen je Feld eine Grenze von **10 MB insgesamt**. Bei größeren Dateien kannst du die übrigen Angaben als Entwurf speichern und diese Dateien erst beim Absenden hinzufügen. Das Speichern eines Entwurfs löst keine Einsendung aus. Beim Löschen oder Ablauf werden die Entwurfsdateien ebenfalls gelöscht.
+
+### Wann ist ein Entwurf wirklich gespeichert?
+
+**Noch nicht eingereicht** bedeutet: Es liegt noch kein Antrag und keine Antwort vor. Im Formular steht der letzte vom Server bestätigte Speicherzeitpunkt. Nach dem ersten bewussten Speichern werden Text- und Auswahlfelder sowie die aktuelle Seite beim Weiterarbeiten automatisch gesichert. Schlägt das fehl, bleibt der letzte bestätigte Zeitpunkt sichtbar. Mit **Speichern und später fortsetzen** kannst du es erneut versuchen.
+
+Neue oder zum Entfernen markierte Anhänge werden erst beim bewussten Speichern oder Absenden verarbeitet. Das Formular zeigt an, wenn diese Änderungen noch nicht gesichert sind.
