@@ -107,3 +107,23 @@ def test_reasoning_only_is_not_a_final_answer(monkeypatch):
     monkeypatch.setattr(ai_provider, "_request", reply)
     with pytest.raises(ai_provider.AIOutputTruncated):
         asyncio.run(ai_provider.complete(provider(), MESSAGES, reasoning_effort="low"))
+
+
+@pytest.mark.parametrize("failure, text", [
+    (ai_provider.AIOutputBlocked, "gefiltert"),
+    (ai_provider.AIUnexpectedToolCall, "Werkzeugaufruf"),
+])
+def test_interview_does_not_retry_rejected_or_non_text_completion(monkeypatch, failure, text):
+    target = provider()
+    calls = []
+
+    async def complete(*args, **kwargs):
+        calls.append(kwargs)
+        raise failure("Providerrohdaten nicht übernehmen")
+
+    monkeypatch.setattr(ai_provider, "complete", complete)
+    with pytest.raises(failure) as result:
+        asyncio.run(_complete_turn(target, MESSAGES, lambda: pytest.fail("unerwarteter Retry")))
+    assert len(calls) == 1
+    assert text in _failure_message(result.value)
+    assert "Providerrohdaten" not in _failure_message(result.value)

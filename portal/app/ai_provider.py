@@ -25,6 +25,14 @@ class AIOutputTruncated(AIProviderError):
     """Model stopped at token/output limit; partial JSON must never be used."""
 
 
+class AIOutputBlocked(AIProviderError):
+    """The provider refused or filtered the completion; never reuse fragments."""
+
+
+class AIUnexpectedToolCall(AIProviderError):
+    """A text-only request must never be treated as a tool invocation."""
+
+
 class AIContextLimit(AIProviderError):
     """Provider explicitly rejected the submitted input context length."""
 
@@ -107,12 +115,6 @@ def _context_error(data):
     } for name in ("code", "type"))
 
 
-async def _known_context_error(response) -> bool:
-    # Some gateways use 400 instead of 413 for a known context-limit code.
-    return response.status_code == 413 or (response.status_code == 400
-                                            and _context_error(await _error_object(response)))
-
-
 def _unsupported_reasoning(data):
     error = data.get("error")
     codes = {"unsupported_parameter", "unsupported_value", "unknown_parameter",
@@ -126,6 +128,28 @@ def _unsupported_reasoning(data):
         isinstance(item, dict) and item.get("type") == "extra_forbidden"
         and item.get("loc") == ["body", "reasoning_effort"] for item in details
     )
+
+
+async def _check_response(response, *, payload=None):
+    if response.status_code in (301, 302, 303, 307, 308):
+        raise AIProviderError("Der Provider hat eine nicht zugelassene Weiterleitung gesendet.")
+    if response.status_code == 401:
+        raise AIProviderHTTPError(401, "Der KI-Provider hat den API-Schlüssel abgelehnt (401).")
+    if response.status_code == 403:
+        raise AIProviderHTTPError(403, "Der KI-Provider hat den Zugriff verweigert (403).")
+    if response.status_code == 429:
+        raise AIProviderHTTPError(429, "Das Anfragelimit des KI-Providers ist erreicht (429).")
+    if response.status_code == 413:
+        raise AIContextLimit("Das KI-Modell hat das Eingabekontextlimit überschritten.")
+    if response.status_code in (400, 422):
+        details = await _error_object(response)
+        if _context_error(details):
+            raise AIContextLimit("Das KI-Modell hat das Eingabekontextlimit überschritten.")
+        if payload and "reasoning_effort" in payload and _unsupported_reasoning(details):
+            raise AIUnsupportedReasoning("Der KI-Provider unterstützt die angeforderte Thinking-Option nicht.")
+    if response.status_code >= 400:
+        raise AIProviderHTTPError(response.status_code,
+                                  f"Der KI-Provider meldet einen Fehler (HTTP {response.status_code}).")
 
 
 async def _request(provider, operation: str, key_enc: str, *, payload: dict | None = None,
@@ -149,25 +173,7 @@ async def _request(provider, operation: str, key_enc: str, *, payload: dict | No
                 headers=headers,
                 json=payload,
             ) as response:
-                if response.status_code in (301, 302, 303, 307, 308):
-                    raise AIProviderError("Der Provider hat eine nicht zugelassene Weiterleitung gesendet.")
-                if response.status_code == 401:
-                    raise AIProviderHTTPError(401, "Der KI-Provider hat den API-Schlüssel abgelehnt (401).")
-                if response.status_code == 403:
-                    raise AIProviderHTTPError(403, "Der KI-Provider hat den Zugriff verweigert (403).")
-                if response.status_code == 429:
-                    raise AIProviderHTTPError(429, "Das Anfragelimit des KI-Providers ist erreicht (429).")
-                if response.status_code == 413:
-                    raise AIContextLimit("Das KI-Modell hat das Eingabekontextlimit überschritten.")
-                if response.status_code in (400, 422):
-                    details = await _error_object(response)
-                    if _context_error(details):
-                        raise AIContextLimit("Das KI-Modell hat das Eingabekontextlimit überschritten.")
-                    if payload and "reasoning_effort" in payload and _unsupported_reasoning(details):
-                        raise AIUnsupportedReasoning("Der KI-Provider unterstützt die angeforderte Thinking-Option nicht.")
-                if response.status_code >= 400:
-                    raise AIProviderHTTPError(response.status_code,
-                                              f"Der KI-Provider meldet einen Fehler (HTTP {response.status_code}).")
+                await _check_response(response, payload=payload)
                 if "json" not in response.headers.get("content-type", "").lower():
                     raise AIProviderError("Der KI-Provider hat kein JSON geliefert (API-Pfad prüfen).")
                 chunks = bytearray()
@@ -259,6 +265,30 @@ async def list_model_details(provider) -> list[dict]:
     return models
 
 
+def _check_text_choice(choice: dict, message: object) -> bool:
+    """Reject explicit non-text terminal states in both transport modes."""
+    reason = choice.get("finish_reason")
+    fields = message if isinstance(message, dict) else {}
+    if reason in ("content_filter", "safety", "refusal") or fields.get("refusal"):
+        raise AIOutputBlocked("Der KI-Provider hat die Antwort abgelehnt oder gefiltert.")
+    if reason in ("tool_calls", "function_call") or fields.get("tool_calls") or fields.get("function_call"):
+        raise AIUnexpectedToolCall("Das Modell hat statt einer Textantwort einen Werkzeugaufruf zurückgegeben.")
+    if reason in ("length", "max_tokens"):
+        raise AIOutputTruncated("Das KI-Modell hat die Antwort am Tokenlimit abgeschnitten.")
+    if reason is None or reason == "":
+        return False  # Legacy JSON and streaming role/usage packets can omit it.
+    if reason == "stop":
+        return True
+    raise AIProviderError("Der KI-Provider meldet keinen erkannten Abschluss der Textantwort.")
+
+
+def _has_thinking(message: object) -> bool:
+    return isinstance(message, dict) and any(
+        isinstance(message.get(key), str) and message[key].strip()
+        for key in ("reasoning", "reasoning_content", "thinking")
+    )
+
+
 async def complete(provider, messages: list[dict], *, image: bool = False,
                    max_tokens: int = 1024, timeout_seconds: int | None = None,
                    reasoning_effort: str | None = None) -> str:
@@ -283,16 +313,14 @@ async def complete(provider, messages: list[dict], *, image: bool = False,
     choices = result.get("choices")
     if not isinstance(choices, list) or not choices:
         raise AIProviderError("Der KI-Provider hat keine Textantwort zurückgegeben.")
-    if isinstance(choices[0], dict) and choices[0].get("finish_reason") in ("length", "max_tokens"):
-        raise AIOutputTruncated("Das KI-Modell hat die Antwort am Tokenlimit abgeschnitten.")
-    msg = choices[0].get("message") if isinstance(choices[0], dict) else None
+    choice = choices[0] if isinstance(choices[0], dict) else {}
+    msg = choice.get("message")
+    _check_text_choice(choice, msg)
     content = msg.get("content") if isinstance(msg, dict) else None
-    if reasoning_effort is not None and isinstance(msg, dict) and (content is None or content == "") and any(
-            isinstance(msg.get(key), str) and msg[key] for key in ("reasoning", "reasoning_content", "thinking")
-    ):
-        raise AIOutputTruncated("Der Provider hat nur Denktext und keine fertige Antwort geliefert.")
-    if not isinstance(content, str):
-        raise AIProviderError("Der KI-Provider hat kein lesbares Nachrichtenfeld geliefert.")
+    if not isinstance(content, str) or not content.strip():
+        if _has_thinking(msg):
+            raise AIOutputTruncated("Der Provider hat nur Denktext und keine fertige Antwort geliefert.")
+        raise AIProviderError("Der KI-Provider hat keinen Antworttext geliefert.")
     if len(content) > 40_000:
         raise AIOutputTruncated("Die KI-Antwort hat das sichere Ausgabelimit überschritten.")
     return content
@@ -319,6 +347,10 @@ async def stream_completion(provider, messages: list[dict], *, image: bool = Fal
     timeout = max(5, min(int(timeout_seconds if timeout_seconds is not None
                              else (provider.timeout_seconds or 180)), 1800))
     total = 0
+    wire_chars = 0
+    event_chars = 0
+    has_text = False
+    has_thinking = False
     done = False
     data_lines = []
     try:
@@ -327,32 +359,26 @@ async def stream_completion(provider, messages: list[dict], *, image: bool = Fal
                 "POST", endpoint(provider.base_url, "chat/completions"),
                 headers=headers, json=payload,
             ) as response:
-                if response.status_code in (301, 302, 303, 307, 308):
-                    raise AIProviderError("Der Provider hat eine nicht zugelassene Weiterleitung gesendet.")
-                if response.status_code == 401:
-                    raise AIProviderError("Der KI-Provider hat den API-Schlüssel abgelehnt (401).")
-                if response.status_code == 403:
-                    raise AIProviderError("Der KI-Provider hat den Zugriff verweigert (403).")
-                if response.status_code == 429:
-                    raise AIProviderError("Das Anfragelimit des KI-Providers ist erreicht (429).")
-                if response.status_code in (400, 413) and await _known_context_error(response):
-                    raise AIContextLimit("Das KI-Modell hat das Eingabekontextlimit überschritten.")
-                if response.status_code >= 400:
-                    raise AIProviderError(f"Der KI-Provider meldet einen Fehler (HTTP {response.status_code}).")
+                await _check_response(response)
                 if "text/event-stream" not in response.headers.get("content-type", "").lower():
                     raise AIProviderError(
                         "Dieser Provider liefert keinen SSE-Stream. Streaming in der KI-Verwaltung deaktivieren."
                     )
                 async for line in response.aiter_lines():
-                    if len(line) > 100_000:
-                        raise AIProviderError("Der KI-Provider hat eine zu große Streaming-Nachricht geliefert.")
+                    wire_chars += len(line) + 1
+                    if len(line) > 100_000 or wire_chars > MAX_RESPONSE_BYTES:
+                        raise AIProviderError("Der KI-Provider hat zu viele Streaming-Daten geliefert.")
                     if line.startswith("data:"):
+                        event_chars += len(line) + 1
+                        if event_chars > 100_000:
+                            raise AIProviderError("Der KI-Provider hat eine zu große Streaming-Nachricht geliefert.")
                         data_lines.append(line[5:].lstrip())
                     elif not line.strip():
                         if not data_lines:
                             continue
                         payload_text = "\n".join(data_lines)
                         data_lines.clear()
+                        event_chars = 0
                         if payload_text == "[DONE]":
                             done = True
                             break
@@ -369,22 +395,30 @@ async def stream_completion(provider, messages: list[dict], *, image: bool = Fal
                             continue
                         choice = choices[0] if isinstance(choices[0], dict) else {}
                         delta = choice.get("delta")
+                        terminal = _check_text_choice(choice, delta)
+                        has_thinking |= _has_thinking(delta)
                         content = delta.get("content") if isinstance(delta, dict) else None
                         if isinstance(content, str) and content:
+                            if done:
+                                raise AIProviderError("Der KI-Provider hat nach dem Abschluss weiteren Text gesendet.")
                             total += len(content)
                             if total > 40_000:
                                 raise AIOutputTruncated("Die Streaming-Antwort überschreitet das Ausgabelimit.")
+                            has_text |= bool(content.strip())
                             yield content
-                        if choice.get("finish_reason") in ("length", "max_tokens"):
-                            raise AIOutputTruncated("Das Streaming-Modell hat die Antwort am Tokenlimit abgeschnitten.")
-                        if choice.get("finish_reason"):
-                            done = True
-                if not done:
+                        done |= terminal
+                if data_lines or not done:
                     raise AIProviderError("Die Streaming-Verbindung wurde unvollständig beendet.")
+                if not has_text:
+                    if has_thinking:
+                        raise AIOutputTruncated("Der Provider hat nur Denktext und keine fertige Antwort geliefert.")
+                    raise AIProviderError("Der KI-Provider hat keinen Antworttext geliefert.")
     except AIProviderError:
         raise
-    except (httpx.TimeoutException, httpx.TransportError) as exc:
-        raise AIProviderError("Der KI-Provider ist nicht erreichbar oder antwortet zu langsam.") from exc
+    except httpx.TimeoutException as exc:
+        raise AIProviderTimeout("Der KI-Provider hat nicht rechtzeitig geantwortet.") from exc
+    except httpx.TransportError as exc:
+        raise AIProviderUnavailable("Der KI-Provider ist nicht erreichbar.") from exc
 
 
 async def embed(provider, texts: list[str], model_id: str) -> list[list[float]]:
