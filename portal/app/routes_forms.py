@@ -21,7 +21,7 @@ from .main import (
 )
 from .planning import parse_emails
 from .security import new_link_token
-from . import form_lifecycle as lifecycle, form_fill_drafts as drafts
+from . import form_lifecycle as lifecycle, form_fill_drafts as drafts, form_draft_files
 
 forms_user = require("forms")
 
@@ -661,9 +661,10 @@ def _fill_page(request: Request, form: Form, *, preview: bool = False, action: s
                values: dict | None = None, errors: dict | None = None, page_index: int = 0, status: int = 200,
                previously_submitted: bool = False, fill_draft=None, draft_problem=False):
     from .form_access import submitting_user
+    items = fm.schema(form)
     with SessionLocal() as db:
         member = submitting_user(request, db, form) if form.internal and not preview else session_user(request, db)
-    items = fm.schema(form)
+        staged_files = form_draft_files.display(db, fill_draft, items)
     allow_saved_draft = not preview and invite is None and action == f"/f/{form.public_token}" and drafts.eligible(form)
     draft_schema = drafts.schema_hash(items) if allow_saved_draft else ""
     values = fm.form_fields.profile_values(items, values, member)
@@ -688,7 +689,8 @@ def _fill_page(request: Request, form: Form, *, preview: bool = False, action: s
                       invite=invite, values=values or {}, errors=errors or {}, page_index=page_index,
                       types=fm.TYPES, other=fm.OTHER, geo_bundle=geo_bundle,
                       previously_submitted=previously_submitted, fill_draft=fill_draft,
-                      draft_problem=draft_problem, allow_saved_draft=allow_saved_draft, draft_schema=draft_schema)
+                      draft_problem=draft_problem, allow_saved_draft=allow_saved_draft, draft_schema=draft_schema,
+                      staged_files=staged_files, draft_file_limit=form_draft_files.LIMIT_MB)
     if not preview and (form.internal or allow_saved_draft):
         _private_draft_page(response)
     response.status_code = status
@@ -738,6 +740,7 @@ async def _submit(request: Request, db: Session, form: Form, invite: FormInvite 
         raise drafts.conflict()
     files = {key: [f for f in data.getlist(key) if hasattr(f, "filename")] for key in data.keys()
              if key.startswith("q_")}
+    files.update(form_draft_files.for_submission(db, fill_draft, items, data, files))
     answers, errors, uploads = fm.validate(items, data, files)
     if errors:
         first = next((i for i, p in enumerate(fm.pages(items)) if any(it["id"] in errors for it in p["items"])), 0)
@@ -763,39 +766,46 @@ async def _submit(request: Request, db: Session, form: Form, invite: FormInvite 
     form.published_at = form.published_at or utcnow()
     db.add(resp)
     db.flush()
-    if uploads:
-        answers.update(await fm.store_uploads(resp, uploads))
-    resp.answers_json = json.dumps(answers, ensure_ascii=False)
-    db.flush()
-    # A member submitting through the public survey link also completes any
-    # invitation addressed to that account. Keep this outside anonymous surveys:
-    # an invitation must never be connected to an anonymous answer.
-    if invite is None and action.startswith("/f/") and form.kind == "survey" and not form.anonymous and member:
-        for existing in db.scalars(select(FormInvite).where(
-                FormInvite.form_id == form.id,
-                or_(FormInvite.user_id == member.id, FormInvite.email == member.email))):
-            if existing.submitted_at is None:
-                existing.submitted_at = utcnow()
-    if apps.is_application(form):
-        # Online-Antrag: Aktenzeichen, Zuständigkeit, Frist, Eingangsbestätigung mit PDF
-        if not resp.name:
-            resp.name = (invite.name if invite else member.name if member else "") or _guess_name(form, answers)
-        apps.on_submit(db, form, resp)
+    submission_path = (resp.form_id, resp.id)
+    application = apps.is_application(form)
+    completion, payment = None, None
+    try:
+        if uploads:
+            answers.update(await fm.store_uploads(resp, uploads))
+        resp.answers_json = json.dumps(answers, ensure_ascii=False)
+        db.flush()
+        # The general link may complete an account's invitation, except for anonymous surveys.
+        if invite is None and action.startswith("/f/") and form.kind == "survey" and not form.anonymous and member:
+            for existing in db.scalars(select(FormInvite).where(
+                    FormInvite.form_id == form.id,
+                    or_(FormInvite.user_id == member.id, FormInvite.email == member.email))):
+                if existing.submitted_at is None:
+                    existing.submitted_at = utcnow()
+        if application:
+            if not resp.name:
+                resp.name = (invite.name if invite else member.name if member else "") or _guess_name(form, answers)
+            apps.on_submit(db, form, resp)
+        else:
+            fm.notify_new_response(db, form, resp)
+            email = (invite.email if invite else member.email if member else "") or fm.respondent_email(form, answers)
+            fm.confirm_to_respondent(db, form, resp, email, invite.name if invite else member.name if member else "")
+            payment = fees.on_submit(db, form, resp)
+            if payment is not None and payment.status == "open":
+                payments.request_payment(db, payment)
+            completion = on_complete(resp) if on_complete else None
         db.commit()
-        worker.wake()
+    except BaseException:
+        # Keep the draft and its attachments on rollback; remove only newly written response files.
+        if uploads:
+            fm.delete_files(*submission_path)
+        db.rollback()
+        raise
+    worker.wake()
+    if application:
         payment = fees.payment_of(db, resp)
         return _message(request, form, "thanks", application=resp, track_link=apps.track_link(resp),
                         mail_sent=bool(resp.email) and apps.mail_ready(db), payment=payment,
                         payment_required=resp.status == "payment", money=payments.money)
-    fm.notify_new_response(db, form, resp)
-    email = (invite.email if invite else member.email if member else "") or fm.respondent_email(form, answers)
-    fm.confirm_to_respondent(db, form, resp, email, invite.name if invite else member.name if member else "")
-    payment = fees.on_submit(db, form, resp)
-    if payment is not None and payment.status == "open":
-        payments.request_payment(db, payment)
-    completion = on_complete(resp) if on_complete else None
-    db.commit()
-    worker.wake()
     if completion is not None:
         return completion
     response = _message(request, form, "thanks", payment=payment, money=payments.money,
@@ -1036,17 +1046,26 @@ async def form_draft(request: Request, token: str, db: Session = Depends(get_db)
         if data.get("website"):
             return _message(request, form, "thanks")
         items, page, entries = _draft_input(form, data)
+        try:
+            file_plan = form_draft_files.prepare_save(db, current, items, data)
+        except HTTPException as error:
+            db.rollback()
+            flash(request, str(error.detail), "error")
+            return _fill_page(request, form, action=f"/f/{token}", values=entries, page_index=page,
+                              status=error.status_code, fill_draft=current)
         if form.internal:
             drafts.save(db, form, member, revision, items, page, entries)
+            saved_draft = drafts.current(db, form.id, member.id)
             flash(request, "Entwurf im Konto gespeichert. Das Formular wurde noch nicht abgesendet.")
         else:
             raw = drafts.save_guest(db, form, request.cookies.get(drafts.guest_cookie(form)),
                                     current, revision, items, page, entries)
             db.flush()
-            existing = drafts.guest(db, form.id, raw)
+            saved_draft = drafts.guest(db, form.id, raw)
             response = _guest_cookie(_private_draft_page(redirect(f"/f/{token}/entwurf?link=1")), form, raw,
-                                     existing.expires_at)
+                                     saved_draft.expires_at)
             flash(request, "Entwurf gespeichert. Das Formular wurde noch nicht abgesendet.")
+        form_draft_files.persist(db, saved_draft, file_plan)
     else:
         raise HTTPException(400, "Unbekannte Entwurfsaktion.")
     db.commit()

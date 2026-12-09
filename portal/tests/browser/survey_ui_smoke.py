@@ -276,6 +276,9 @@ def exercise(page):
     guest.get_by_label('Zweck', exact=False).fill('Nutzung des Dorfgemeinschaftshauses')
     guest.get_by_role('button', name='Weiter', exact=True).click()
     guest.get_by_label('Notiz', exact=False).fill('Termin nächste Woche')
+    guest.get_by_label('Nachweis', exact=False).set_input_files({
+        'name': 'beispiel-nachweis.pdf', 'mimeType': 'application/pdf', 'buffer': b'%PDF-1.4 example',
+    })
     guest.get_by_role('button', name='Speichern und später fortsetzen', exact=True).click()
     expect(guest.get_by_role('heading', name='Fortsetzungslink sichern', exact=True)).to_be_visible()
     no_horizontal_scroll(guest)
@@ -291,6 +294,11 @@ def exercise(page):
     assert '#' not in again.url
     again.get_by_role('button', name='Entwurf öffnen', exact=True).click()
     expect(again.get_by_label('Notiz', exact=False)).to_have_value('Termin nächste Woche')
+    expect(again.get_by_label('Entfernen: beispiel-nachweis.pdf', exact=True)).to_be_visible()
+    no_horizontal_scroll(again)
+    capture(again, 'form-draft-attachment-mobile')
+    again.get_by_role('button', name='Weiter zur Übersicht', exact=True).click()
+    expect(again.locator('.js-review-body')).to_contain_text('beispiel-nachweis.pdf')
     again.get_by_role('button', name='Absenden', exact=True).click()
     again.goto(share)
     again.get_by_role('button', name='Entwurf öffnen', exact=True).click()

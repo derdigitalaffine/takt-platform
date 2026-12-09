@@ -65,7 +65,7 @@
     </div>
     {% if allow_saved_draft %}
     <p class="small text-secondary">{{ 'Kontospeicherung' if form.internal else 'Privater Fortsetzungslink' }}: {{ form.draft_days }} Tage.
-      Dateien, Unterschriften, Karten und Spezialfelder werden nicht gespeichert.
+      Anhänge bleiben bis insgesamt {{ draft_file_limit }} MB im Entwurf. Unterschriften, Karten und Spezialfelder werden nicht gespeichert.
       {% if form.internal %}<a href="/forms/inbox#my-form-drafts">Meine Entwürfe</a>
       {% elif fill_draft %}<a href="{{ action }}/entwurf?link=1">Fortsetzungslink anzeigen</a>{% endif %}
     </p>
