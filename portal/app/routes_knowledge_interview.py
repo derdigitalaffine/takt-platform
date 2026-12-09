@@ -300,7 +300,7 @@ async def answer_interview(request: Request, interview_id: int, version: int = F
             state.pop("agent_next", None)
             state["answer_mode"] = "manual"
             allowed = {question["id"]: question["label"]}
-            applied = interview.apply(state, {question["id"]: answer}, answer, allowed)
+            applied = interview.apply(state, {question["id"]: answer}, answer, allowed, model=False)
             next_selected = False
         if not applied and not next_selected:
             return _page(request, db, user, row, space, answer=answer, code=422,
