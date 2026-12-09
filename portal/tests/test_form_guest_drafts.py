@@ -138,6 +138,7 @@ def test_migration_preserves_existing_account_draft_rows(tmp_path, monkeypatch):
     try:
         database.Base.metadata.create_all(legacy)
         with legacy.begin() as conn:
+            conn.execute(text("DROP TABLE form_fill_draft_files"))
             conn.execute(text("DROP TABLE form_fill_drafts"))
             conn.execute(text("""CREATE TABLE form_fill_drafts
                 (form_id INTEGER NOT NULL, user_id INTEGER NOT NULL, revision VARCHAR(64) NOT NULL,
@@ -148,7 +149,9 @@ def test_migration_preserves_existing_account_draft_rows(tmp_path, monkeypatch):
         monkeypatch.setattr(database, "engine", legacy)
         database._migrate_form_fill_draft_owners()
         database._migrate_form_fill_draft_owners()
+        database.Base.metadata.create_all(legacy)
         with legacy.connect() as conn:
+            assert conn.exec_driver_sql("PRAGMA foreign_key_list(form_fill_draft_files)").one()[2] == "form_fill_drafts"
             assert conn.execute(text("""
                 SELECT form_id, user_id, guest_hash, revision, payload_enc, page FROM form_fill_drafts
             """)).one() == (1, 21, None, "rev", "encrypted", 4)

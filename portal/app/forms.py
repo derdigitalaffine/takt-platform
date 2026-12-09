@@ -419,6 +419,22 @@ def validate(items: list[dict], data, files, base_answers=None) -> tuple[dict, d
     return _validate(effective, data, files, base_answers)
 
 
+def upload_error(item, given, required=False):
+    """The same per-field restrictions apply to drafts and submitted files."""
+    if required and not given:
+        return "Bitte eine Datei hochladen."
+    if len(given) > item.get("max_files", 1):
+        return f"Höchstens {item.get('max_files', 1)} Datei(en)."
+    error = ""
+    for f in given:
+        ext = Path(f.filename).suffix.lower().lstrip(".")
+        if item.get("file_types") and ext not in item["file_types"]:
+            error = "Erlaubt sind nur: " + ", ".join(item["file_types"])
+        elif (f.size or 0) > item.get("max_size_mb", 10) * 1024 * 1024:
+            error = f"Die Datei „{f.filename}“ ist größer als {item.get('max_size_mb', 10)} MB."
+    return error
+
+
 def _validate(items: list[dict], data, files, base_answers=None) -> tuple[dict, dict, dict]:
     answers, errors, uploads = {}, {}, {}
     for item in questions(items):
@@ -459,19 +475,11 @@ def _validate(items: list[dict], data, files, base_answers=None) -> tuple[dict, 
             value = chosen or None
         elif kind == "file":
             given = [f for f in files.get(name, []) if getattr(f, "filename", "")]
-            if required and not given:
-                errors[qid] = "Bitte eine Datei hochladen."
-            elif len(given) > item.get("max_files", 1):
-                errors[qid] = f"Höchstens {item.get('max_files', 1)} Datei(en)."
-            else:
-                for f in given:
-                    ext = Path(f.filename).suffix.lower().lstrip(".")
-                    if item.get("file_types") and ext not in item["file_types"]:
-                        errors[qid] = "Erlaubt sind nur: " + ", ".join(item["file_types"])
-                    elif (f.size or 0) > item.get("max_size_mb", 10) * 1024 * 1024:
-                        errors[qid] = f"Die Datei „{f.filename}“ ist größer als {item.get('max_size_mb', 10)} MB."
-                if qid not in errors and given:
-                    uploads[qid] = given
+            error = upload_error(item, given, required)
+            if error:
+                errors[qid] = error
+            elif given:
+                uploads[qid] = given
             continue
         else:
             raw = _str(data.get(name), 20000)

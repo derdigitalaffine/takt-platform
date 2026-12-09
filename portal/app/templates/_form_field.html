@@ -74,8 +74,22 @@
   {% elif item.type == 'color' %}
     <input class="form-control form-control-color" type="color" id="{{ name }}" name="{{ name }}" value="{{ val or '#1f5fa8' }}" {% if item.required %}required{% endif %}>
   {% elif item.type == 'file' %}
+    {% set saved = staged_files.get(item.id, []) if staged_files is defined else [] %}
+    {% if saved %}
+      <div class="border rounded p-2 mb-2">
+        <p class="small fw-semibold mb-1">Im Entwurf gespeicherte Dateien</p>
+        {% for file in saved %}
+          <div class="form-check">
+            <input id="remove-draft-file-{{ file.id }}" class="form-check-input" type="checkbox" name="remove_draft_file" value="{{ file.id }}" data-staged-name="{{ file.name }}">
+            <label class="form-check-label text-break" for="remove-draft-file-{{ file.id }}">Entfernen: {{ file.name }}</label>
+          </div>
+        {% endfor %}
+        <p class="form-text mb-0">Eine neue Auswahl ersetzt die gespeicherten Dateien in diesem Feld.</p>
+      </div>
+    {% endif %}
     <input class="form-control {{ 'is-invalid' if err }}" type="file" id="{{ name }}" name="{{ name }}" {% if item.max_files > 1 %}multiple{% endif %}
-      {% if item.file_types %}accept=".{{ item.file_types | join(',.') }}"{% endif %} data-max-mb="{{ item.max_size_mb }}" data-max-files="{{ item.max_files }}" {% if item.required %}required{% endif %}>
+      {% if item.file_types %}accept=".{{ item.file_types | join(',.') }}"{% endif %} data-max-mb="{{ item.max_size_mb }}" data-max-files="{{ item.max_files }}"
+      {% if saved %}data-staged-required="{{ '1' if item.required else '0' }}"{% elif item.required %}required{% endif %}>
     <div class="form-text">{% if item.file_types %}Erlaubt: {{ item.file_types | join(', ') }} · {% endif %}max. {{ item.max_size_mb }} MB{% if item.max_files > 1 %} je Datei, bis zu {{ item.max_files }} Dateien{% endif %}</div>
   {% elif item.type == 'address' %}
     {% set a = val if val is mapping else {} %}{% set full = item.mode != 'zip_city' %}

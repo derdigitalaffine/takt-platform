@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import (
-    Boolean, CheckConstraint, Date, DateTime, Float, UniqueConstraint, ForeignKey, Integer, String, Text, create_engine, event, inspect, select, text,
+    Boolean, CheckConstraint, Date, DateTime, Float, UniqueConstraint, ForeignKey, Integer, LargeBinary, String, Text, create_engine, event, inspect, select, text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker, object_session
 
@@ -939,6 +939,18 @@ class FormFillDraft(Base):
     payload_enc: Mapped[str] = mapped_column(Text)
     page: Mapped[int] = mapped_column(Integer, default=0)
     expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+
+class FormFillDraftFile(Base):
+    """Bounded, encrypted attachment staged only for the life of a draft."""
+    __tablename__ = "form_fill_draft_files"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    draft_id: Mapped[int] = mapped_column(ForeignKey("form_fill_drafts.id", ondelete="CASCADE"), index=True)
+    question_id: Mapped[str] = mapped_column(String(150))
+    metadata_enc: Mapped[str] = mapped_column(Text)
+    content_enc: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    size: Mapped[int] = mapped_column(Integer)
 
 
 class FormShare(Base):
@@ -3305,7 +3317,10 @@ def _migrate_form_fill_draft_owners() -> None:
     """Preserve existing account drafts while introducing optional guest ownership."""
     with engine.begin() as conn:
         conn.exec_driver_sql("BEGIN IMMEDIATE")
-        names = {column["name"] for column in inspect(conn).get_columns("form_fill_drafts")}
+        schema = inspect(conn)
+        if not schema.has_table("form_fill_drafts"):
+            return
+        names = {column["name"] for column in schema.get_columns("form_fill_drafts")}
         if "guest_hash" in names:
             return
         conn.exec_driver_sql("ALTER TABLE form_fill_drafts RENAME TO form_fill_drafts_account_old")
@@ -3333,9 +3348,9 @@ def init_db() -> None:
     from . import signage_models  # noqa: F401 – additive signage models
     from . import anliegen_models  # noqa: F401 – register additive internal request tables
     from . import anliegen_process_models  # noqa: F401 – register opt-in process binding tables
+    _migrate_form_fill_draft_owners()
     Base.metadata.create_all(engine)
     _migrate()
-    _migrate_form_fill_draft_owners()
     # Idempotently re-encrypt confidential complaints created before this update.
     # Original sensitive text must never remain in general searchable fields.
     from .anliegen_models import Anliegen

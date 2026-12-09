@@ -297,10 +297,18 @@ Du willst Informationen von anderen einsammeln?
 
 Für interne Formulare können Verantwortliche unter **Einstellungen → Speichern und später fortsetzen** 7, 30 oder 90 Tage wählen. Die Funktion ist standardmäßig aus. Öffne den allgemeinen Teilnahmelink und wähle **Im Konto speichern und später fortsetzen**. Auf dem anderen Gerät findest du den Stand nach der Anmeldung unter **Formulare → Zum Ausfüllen → Meine Entwürfe**.
 
-Entwürfe sind keine Einsendungen. Dateien, Unterschriften, Karteneingaben und Spezialfelder müssen beim Fortsetzen neu eingegeben werden. Persönliche Einladungslinks unterstützen diese Funktion noch nicht.
+Entwürfe sind keine Einsendungen. Unterschriften, Karteneingaben und Spezialfelder müssen beim Fortsetzen neu eingegeben werden. Persönliche Einladungslinks unterstützen diese Funktion noch nicht.
 
 ![Interner Formularentwurf auf einem zweiten Gerät in Schritt zwei geöffnet](../bilder/arbeitsablaeufe/formular-entwurf-mobil.webp)
 
 ### Öffentliche Formulare per privatem Link fortsetzen
 
-Bei nicht anonymen Formularen kann der Betreiber die gleiche Einstellung für den öffentlichen Teilnahmelink aktivieren. Wähle **Speichern und später fortsetzen**, kopiere den privaten Fortsetzungslink und öffne ihn auf dem anderen Gerät. Wer den Link hat, kann den Entwurf lesen: nicht öffentlich teilen. Über **Neuen Link erzeugen** wird der alte Link ungültig. Auch Löschen, Ablauf und erfolgreiches Absenden beenden den Zugang. Dateien und Unterschriften bleiben von der Entwurfsspeicherung ausgeschlossen.
+Bei nicht anonymen Formularen kann der Betreiber die gleiche Einstellung für den öffentlichen Teilnahmelink aktivieren. Wähle **Speichern und später fortsetzen**, kopiere den privaten Fortsetzungslink und öffne ihn auf dem anderen Gerät. Wer den Link hat, kann den Entwurf lesen: nicht öffentlich teilen. Über **Neuen Link erzeugen** wird der alte Link ungültig. Auch Löschen, Ablauf und erfolgreiches Absenden beenden den Zugang. Unterschriften bleiben von der Entwurfsspeicherung ausgeschlossen.
+
+![Mobiler Dialog zum Sichern des privaten Fortsetzungslinks mit Beispieldaten](../bilder/arbeitsablaeufe/formular-fortsetzungslink-mobil.webp)
+
+### Anhänge im Entwurf behalten
+
+Wähle die Anhänge wie gewohnt aus und speichere den Entwurf. Beim Fortsetzen werden gespeicherte Dateien am jeweiligen Feld angezeigt. Mit **Entfernen** markierst du eine Datei zum Löschen; die Änderung gilt beim nächsten Speichern oder Absenden. Eine neue Dateiauswahl ersetzt die zuvor gespeicherten Dateien in diesem Feld.
+
+Für einen Entwurf gilt zusätzlich zu den Einstellungen je Feld eine Grenze von **10 MB insgesamt**. Bei größeren Dateien kannst du die übrigen Angaben als Entwurf speichern und diese Dateien erst beim Absenden hinzufügen. Das Speichern eines Entwurfs löst keine Einsendung aus. Beim Löschen oder Ablauf werden die Entwurfsdateien ebenfalls gelöscht.
