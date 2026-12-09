@@ -40,7 +40,7 @@ def personal_of(request,db,token):
 
 
 def can_read(db,user,row):
-    return bool(sm.may_teach(db,user,row) or (row.status=='published' and ('public' in row.channels.split(',') or (user and 'internal' in row.channels.split(',')))))
+    return bool(sm.may_teach(db,user,row) or sm.catalog_access(user,row))
 
 
 def edit_context(db,user,row):

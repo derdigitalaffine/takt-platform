@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import agent, agent_intent, ai_provider, agent_mode, ai_task_routing
+from . import agent, agent_intent, ai_provider, agent_mode, ai_task_routing, agent_seminars
 from .ai_models import AIProvider, AIConversation, AIMessage
 from .db import User
 from .main import app, check_csrf, current_user, get_db, rate_limit, stash_get, stash_put
@@ -167,6 +167,11 @@ async def takt_agent_plan(request: Request, prompt: str = Form(...),
         stash_get(request, "takt-agent-context", pop=True)
         rate_limit(request, "takt-agent-health", limit=24, window=60, key=str(user.id))
         return _response(agent_krank.prepare(request, db, user, prompt))
+    seminar_query = agent_seminars.search_term(prompt) if portal_command else None
+    if seminar_query is not None:
+        rate_limit(request, "takt-agent-plan", limit=24, window=60, key=str(user.id))
+        agent_mode.clear_pending(request)
+        return _response(agent_seminars.find(db, user, seminar_query))
     intent = "operate" if portal_command else "chat"
     if portal_command and agent_intent.navigation(prompt, user) is not None:
         intent = "navigate"

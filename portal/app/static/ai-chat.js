@@ -312,9 +312,10 @@
       addAnswerMetadata(assistantBubble.bubble, data);
       const list = document.createElement('ul');
       for (const result of data.results || []) {
-        if (!/^\/(?:(?:aufgaben|anliegen|forms|processes)\/\d+|dms\/r\/\d+|urlaub\/vorgang\/\d+|kalender\?ansicht=termine)$/.test(result.url || '')) continue;
+        if (!/^\/(?:(?:aufgaben|anliegen|forms|processes|seminare)\/\d+|dms\/r\/\d+|urlaub\/vorgang\/\d+|kalender\?ansicht=termine)$/.test(result.url || '')) continue;
         const li = document.createElement('li'); const link = document.createElement('a');
         link.href = result.url; link.textContent = result.title || result.name || 'TAKT-Bereich';
+        if (window.self !== window.top && result.url.startsWith('/seminare/')) link.target = '_top';
         li.appendChild(link); list.appendChild(li);
       }
       if (list.children.length) assistantBubble.bubble.appendChild(list);
