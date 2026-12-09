@@ -84,6 +84,8 @@ Nach dem Anlegen kehren Sie zur bisherigen Übersicht mit ihren Filtern und der 
 
 Ist dem Antragsformular ein **Prozess** zugeordnet (Reiter „Antrag“ › Bearbeitungsprozess; Prozesse gestalten Kolleg:innen mit dem Recht „Prozesse“ unter **Prozesse**), läuft jeder Antrag durch festgelegte Schritte:
 
+**Wenn ein Schritt von einer Formularantwort abhängt:** Verknüpfe zuerst die betroffenen Formulare und veröffentliche danach den Prozess. TAKT merkt sich für jedes dieser Formulare, welches Feld gemeint ist. Eine spätere Umbenennung ändert für diese Prozessversion nicht, welche Antwort geprüft wird. Meldet der Editor beim Veröffentlichen ein fehlendes oder mehrdeutiges Feld, korrigiere die Bedingung im Prozessentwurf. Veröffentliche den Prozess erneut, wenn du ein weiteres Formular zuordnest.
+
 - **Meine Aufgaben** führt native Aufgaben sowie aktuell bearbeitbare Prozess-, Umlauf- und Ressourcenaufgaben zusammen. Filter unterscheiden persönliche Aufgaben, Gruppenaufgaben, Vertretung und die Quelle. Unter **Für meine Gruppen** zuerst **Übernehmen** klicken, damit niemand doppelt arbeitet. **Wartet auf andere** ist eingeklappt und enthält spätere Stationen, gestoppte Umläufe und offene Rückfragen; diese erzeugen keinen persönlichen Überfälligkeitshinweis. Ressourcenaufgaben führen direkt zur passenden Buchung, etwa für Anfragen, Kautionsfreigabe, Übergabe, Abnahme oder überfällige Zahlung. Die vorhandenen Rechte und Vertretungsregeln gelten weiterhin.
 - Im Vorgang zeigt oben die **Schrittleiste**, wo der Antrag steht (✓ erledigt, blau = aktuell, durchgestrichen = übersprungen).
 - **Aufgabe:** Prüfpunkte abhaken, interne Angaben (z. B. Gebühr) eintragen, optional Vermerk, **Erledigt**. Der Knopf wird erst aktiv, wenn alle Prüfpunkte abgehakt sind.

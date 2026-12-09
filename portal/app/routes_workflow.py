@@ -568,7 +568,7 @@ async def process_save(request: Request, process_id: int, user: User = Depends(p
         process.name = name
     process.description = str(data.get("description", "")).replace("\r\n", "\n").strip()[:5000]
     process.draft_json = json.dumps(definition, ensure_ascii=False)
-    published = wf.version_definition(process.current) if process.current else None
+    published = wf.clean_definition(wf.version_definition(process.current)) if process.current else None
     process.draft_changed = published != definition
     db.commit()
     return JSONResponse({"ok": True, "definition": definition, "hints": wf.check(definition, db),
@@ -585,7 +585,11 @@ async def process_publish(request: Request, process_id: int, user: User = Depend
     if not definition["steps"]:
         flash(request, "Ein Prozess ohne Schritte kann nicht veröffentlicht werden.", "error")
         return redirect(f"/processes/{process.id}")
-    version = wf.publish(db, process, user, str(data.get("note", "")))
+    try:
+        version = wf.publish(db, process, user, str(data.get("note", "")))
+    except wf.FormConditionBindingError as exc:
+        flash(request, str(exc), "error")
+        return redirect(f"/processes/{process.id}")
     db.commit()
     flash(request, f"Version {version.version} veröffentlicht. Neue Anträge laufen ab jetzt nach dieser Version; "
                    "laufende Vorgänge bleiben auf ihrer bisherigen Version.")
