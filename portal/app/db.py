@@ -1032,6 +1032,7 @@ class FormResponse(Base):
     checksum: Mapped[str] = mapped_column(String(64), default="")
     process_version_id: Mapped[int | None] = mapped_column(ForeignKey("process_versions.id", ondelete="SET NULL"),
                                                            nullable=True)
+    process_form_bindings_json: Mapped[str] = mapped_column(Text, default="{}")  # nur bei nachträglicher Verknüpfung
     fields_json: Mapped[str] = mapped_column(Text, default="{}")   # interne Felder aus den Arbeitsschritten
 
     form: Mapped[Form] = relationship(back_populates="responses")
@@ -3227,6 +3228,7 @@ _NEW_COLUMNS = {
                        "overdue_notified_at": "DATETIME", "closed_at": "DATETIME", "track_token": "VARCHAR(64)",
                        "checksum": "VARCHAR(64) NOT NULL DEFAULT ''",
                        "process_version_id": "INTEGER REFERENCES process_versions(id) ON DELETE SET NULL",
+                       "process_form_bindings_json": "TEXT NOT NULL DEFAULT '{}'",
                        "fields_json": "TEXT NOT NULL DEFAULT '{}'"},
     "dms_areas": {"system_key": "VARCHAR(20) NOT NULL DEFAULT ''"},
     "dms_files": {"uploaded_by_id": "INTEGER REFERENCES users(id) ON DELETE SET NULL"},
