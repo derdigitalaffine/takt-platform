@@ -49,6 +49,7 @@
 {% elif tab == 'results' %}
 <div class="d-flex flex-wrap gap-2 mb-3">
   <a class="btn btn-outline-primary" href="{{ base }}/bericht">Gesamtbericht öffnen</a>
+  {% if poll.status == 'closed' and not poll.archived_at %}<a class="btn btn-outline-secondary" href="{{ base }}/neue-runde">Neue Runde vorbereiten</a>{% endif %}
   <form method="post" action="{{ base }}/kopieren">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button class="btn btn-outline-secondary" type="submit">Als neuen Entwurf kopieren</button>

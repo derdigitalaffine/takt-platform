@@ -16,9 +16,9 @@ import unicodedata
 import statistics
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import delete, func, select, update
 
-from .db import LiveAnswer, LivePoll, LiveQuestion
+from .db import LiveAnswer, LivePoll, LiveQuestion, LiveUpvote
 
 # Art → (Bezeichnung, Symbol, mögliche Darstellungen)
 KINDS = {
@@ -56,12 +56,16 @@ def opts(q: LiveQuestion) -> list[dict]:
     return [o for o in data if isinstance(o, dict) and o.get("id") and o.get("label")]
 
 
-def settings(q: LiveQuestion) -> dict:
+def _raw_settings(q: LiveQuestion) -> dict:
     try:
         data = json.loads(q.settings_json or "{}")
     except ValueError:
-        data = {}
-    data = data if isinstance(data, dict) else {}
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def settings(q: LiveQuestion) -> dict:
+    data = _raw_settings(q)
     if q.kind == "scale":
         lo = _int(data.get("min"), 0, 10, 1)
         return {**data, "min": lo, "max": _int(data.get("max"), lo + 1, 10, max(lo + 1, 5)),
@@ -168,6 +172,49 @@ def apply_question(q: LiveQuestion, data) -> str:
     return ""
 
 
+def reusable_settings(q: LiveQuestion) -> dict:
+    data = _raw_settings(q)
+    for key in ("started", "merge", "hidden"):
+        data.pop(key, None)
+    return data
+
+
+def claim_round(db, poll: LivePoll, round_number: int, status: str | None = None) -> bool:
+    """Serialize a live update with round changes using the canonical poll row."""
+    conditions = [LivePoll.id == poll.id, LivePoll.round_number == round_number, LivePoll.archived_at.is_(None)]
+    if status is not None:
+        conditions.append(LivePoll.status == status)
+    claimed = db.execute(update(LivePoll).where(*conditions).values(updated_at=LivePoll.updated_at)
+                         .execution_options(synchronize_session=False)).rowcount == 1
+    if claimed:
+        db.refresh(poll)
+    return claimed
+
+
+def reset_snapshot(db, poll: LivePoll) -> dict:
+    answers, last = db.execute(select(func.count(LiveAnswer.id), func.max(LiveAnswer.updated_at))
+                               .where(LiveAnswer.poll_id == poll.id)).one()
+    upvotes = db.scalar(select(func.count()).select_from(LiveUpvote).join(
+        LiveAnswer, LiveAnswer.id == LiveUpvote.answer_id).where(LiveAnswer.poll_id == poll.id))
+    return {"poll": poll.id, "round": poll.round_number, "answers": answers, "upvotes": upvotes,
+            "updated": poll.updated_at.isoformat(), "last_response": last.isoformat() if last else None}
+
+
+def reset_round(db, poll: LivePoll) -> None:
+    """Reset only the current round, after the caller has claimed the closed row."""
+    # The answer FK cascades into live_upvotes; no per-device rows survive.
+    db.execute(delete(LiveAnswer).where(LiveAnswer.poll_id == poll.id))
+    for q in poll.questions:
+        q.released = q.locked = False
+        q.settings_json = json.dumps(reusable_settings(q), ensure_ascii=False)
+    # A formerly opened poll must still be archived, not treated as an unused draft.
+    poll.used_at = poll.used_at or poll.opened_at
+    poll.opened_at = poll.closed_at = None
+    poll.current_id = poll.questions[0].id if poll.questions else None
+    poll.round_number += 1
+    poll.status = "draft"
+
+
 def copy_definition(poll: LivePoll, owner_id: int, public_token: str) -> LivePoll:
     """Copy the reusable definition, never results, timers or moderation decisions."""
     suffix = " (Kopie)"
@@ -175,9 +222,7 @@ def copy_definition(poll: LivePoll, owner_id: int, public_token: str) -> LivePol
                     title=poll.title[:255-len(suffix)].rstrip() + suffix,
                     description=poll.description, pacing=poll.pacing, status="draft")
     for position, q in enumerate(poll.questions):
-        config = settings(q)
-        for key in ("started", "merge", "hidden"):
-            config.pop(key, None)
+        config = reusable_settings(q)
         copy.questions.append(LiveQuestion(position=position, kind=q.kind, title=q.title,
                                            options_json=q.options_json, chart=q.chart, show_results=q.show_results,
                                            settings_json=json.dumps(config, ensure_ascii=False)))
@@ -381,7 +426,7 @@ def state(db, poll: LivePoll, device: str | None = None, staff: bool = False) ->
         shown = ([current] if current else []) + [q for q in poll.questions if q.kind == "quiz" and q.released and q.id != poll.current_id]
     else:
         shown = list(poll.questions)
-    return {"status": poll.status, "pacing": poll.pacing, "title": poll.title, "current": poll.current_id,
+    return {"status": poll.status, "pacing": poll.pacing, "title": poll.title, "current": poll.current_id, "round": poll.round_number,
             "questions": [question_payload(db, q, mine.get(q.id), staff, device) for q in shown],
             "participants": len(set(db.scalars(select(LiveAnswer.device).where(LiveAnswer.poll_id == poll.id))))}
 
@@ -574,7 +619,6 @@ def add_entry(db, poll: LivePoll, q: LiveQuestion, device: str, value: dict) -> 
 
 def upvote(db, q: LiveQuestion, answer_id: int, device: str) -> str:
     """Q&A: Stimme für einen freigegebenen Beitrag setzen bzw. zurücknehmen (je Gerät einmal)."""
-    from .db import LiveUpvote
     a = db.get(LiveAnswer, answer_id)
     if a is None or a.question_id != q.id or a.hidden or not a.approved or q.kind != "qa":
         return "Diesen Beitrag gibt es nicht."
@@ -592,7 +636,6 @@ def upvote(db, q: LiveQuestion, answer_id: int, device: str) -> str:
 
 def entry_payload(db, q: LiveQuestion, device: str | None, staff: bool) -> dict:
     """Beiträge für Teilnehmende (freigegebene + eigene) bzw. die Moderation (alle)."""
-    from .db import LiveUpvote
     rows = db.scalars(select(LiveAnswer).where(LiveAnswer.question_id == q.id)).all()
     voted = set(db.scalars(select(LiveUpvote.answer_id).where(
         LiveUpvote.device == device, LiveUpvote.answer_id.in_([a.id for a in rows] or [-1])))) if device else set()

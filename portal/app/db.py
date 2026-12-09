@@ -1616,12 +1616,14 @@ class LivePoll(Base):
     archived_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     opened_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     title: Mapped[str] = mapped_column(String(255))
     description: Mapped[str] = mapped_column(Text, default="")
     public_token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     pacing: Mapped[str] = mapped_column(String(10), default="moderated")     # moderated | free
     current_id: Mapped[int | None] = mapped_column(Integer, nullable=True)    # moderiert: gerade gezeigte Frage
+    round_number: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     status: Mapped[str] = mapped_column(String(10), default="draft")         # draft | open | closed
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
@@ -3135,7 +3137,8 @@ _NEW_COLUMNS = {
     "polls": {"published_at": "DATETIME", "archived_at": "DATETIME", "used_at": "DATETIME",
               "allow_suggestions": "BOOLEAN NOT NULL DEFAULT 0", "approve_suggestions": "BOOLEAN NOT NULL DEFAULT 1",
               "suggestion_notify_owner": "BOOLEAN NOT NULL DEFAULT 0", "suggestion_notify_proposer": "BOOLEAN NOT NULL DEFAULT 0", "suggestion_notify_audience": "VARCHAR(12) NOT NULL DEFAULT 'none'"},
-    "live_polls": {"opened_at": "DATETIME", "archived_at": "DATETIME", "used_at": "DATETIME"},
+    "live_polls": {"opened_at": "DATETIME", "archived_at": "DATETIME", "used_at": "DATETIME",
+                   "round_number": "INTEGER NOT NULL DEFAULT 1", "closed_at": "DATETIME"},
     "resource_extras": {"per_n": "INTEGER NOT NULL DEFAULT 0", "tiers_json": "TEXT NOT NULL DEFAULT '[]'",
                         "min_cents": "INTEGER NOT NULL DEFAULT 0", "max_cents": "INTEGER NOT NULL DEFAULT 0",
                         "cancel_rule": "VARCHAR(8) NOT NULL DEFAULT ''", "cancel_days": "INTEGER NOT NULL DEFAULT 0"},

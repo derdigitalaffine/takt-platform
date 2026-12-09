@@ -5,6 +5,7 @@ import json
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
+from itsdangerous import BadData, URLSafeTimedSerializer
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -24,6 +25,62 @@ def _poll(db: Session, poll_id: int, user: User) -> LivePoll:
     if poll is None or not (user.is_admin or poll.owner_id == user.id):
         raise HTTPException(404, "Live-Umfrage nicht gefunden.")
     return poll
+
+
+def _claim_write(db, poll):
+    if not lv.claim_round(db, poll, poll.round_number):
+        raise HTTPException(409, "Die Runde wurde inzwischen geändert. Bitte laden Sie die Seite neu.")
+
+
+def _reset_signer():
+    return URLSafeTimedSerializer(settings.secret_key, salt="live-round-reset-confirmation")
+
+
+def _reset_page(request, user, poll, snapshot, error="", status=200):
+    response = render(request, "live_reset.html", user, poll=poll, snapshot=snapshot, error=error,
+                      confirmation=_reset_signer().dumps([user.id, snapshot]))
+    response.headers["Cache-Control"] = "private, no-store"
+    response.status_code = status
+    return response
+
+
+@app.get("/votes/live/{poll_id:int}/neue-runde")
+def live_reset_preview(request: Request, poll_id: int, user: User = Depends(vote_user), db: Session = Depends(get_db)):
+    poll = _poll(db, poll_id, user)
+    lifecycle.mutable(poll)
+    if poll.status != "closed":
+        raise HTTPException(409, "Beenden Sie die Teilnahme, bevor Sie eine neue Runde vorbereiten.")
+    return _reset_page(request, user, poll, lv.reset_snapshot(db, poll))
+
+
+@app.post("/votes/live/{poll_id:int}/neue-runde", dependencies=[Depends(check_csrf)])
+async def live_reset_apply(request: Request, poll_id: int, user: User = Depends(vote_user), db: Session = Depends(get_db)):
+    data = await request.form()
+    poll = _poll(db, poll_id, user)
+    lifecycle.mutable(poll)
+    if poll.status != "closed":
+        raise HTTPException(409, "Beenden Sie die Teilnahme, bevor Sie eine neue Runde vorbereiten.")
+    try:
+        shown = _reset_signer().loads(str(data.get("confirmation", "")), max_age=900)
+    except BadData:
+        shown = None
+    snapshot = lv.reset_snapshot(db, poll)
+    if shown != [user.id, snapshot]:
+        return _reset_page(request, user, poll, snapshot,
+                           "Bestätigung abgelaufen oder Runde geändert. Prüfen Sie die aktuellen Zahlen.", 409)
+    if data.get("confirm") != "1":
+        return _reset_page(request, user, poll, snapshot, "Bestätigen Sie ausdrücklich das Löschen.", 422)
+    if not lv.claim_round(db, poll, snapshot["round"], "closed"):
+        raise HTTPException(409, "Die Runde wurde inzwischen geändert. Bitte prüfen Sie den aktuellen Stand.")
+    current = lv.reset_snapshot(db, poll)
+    if current != snapshot:
+        db.rollback()
+        return _reset_page(request, user, poll, current,
+                           "Die Runde wurde inzwischen geändert. Prüfen Sie die aktuellen Zahlen.", 409)
+    lv.reset_round(db, poll)
+    db.commit()
+    flash(request, "Neue Runde vorbereitet. Fragen und Teilnahmelink bleiben gleich. Starten Sie die Teilnahme unter „Durchführung“.")
+    return redirect(f"/votes/live/{poll.id}?tab=moderate")
 
 
 def join_url(poll: LivePoll) -> str:
@@ -66,7 +123,8 @@ def live_report(request: Request, poll_id: int, user: User = Depends(vote_user),
                       kinds=lv.KINDS, pacing=lv.PACING, statuses=lv.STATUSES,
                       opts=lv.opts, settings_of=lv.settings,
                       results={q.id: lv.tally(db, q) for q in poll.questions},
-                      words={q.id: lv.raw_words(db, q) for q in poll.questions if q.kind == "words"},
+                      words={q.id: [word for word in lv.raw_words(db, q) if word["hidden"] or word["into"]]
+                             for q in poll.questions if q.kind == "words"},
                       entries={q.id: lv.entry_payload(db, q, None, True)["entries"]
                                for q in poll.questions if q.kind in lv.ENTRY_KINDS})
     response.headers["Cache-Control"] = "private, no-store"
@@ -112,6 +170,7 @@ async def live_settings(request: Request, poll_id: int, user: User = Depends(vot
     poll = _poll(db, poll_id, user)
     lifecycle.mutable(poll)
     data = await request.form()
+    _claim_write(db, poll)
     poll.title = " ".join(str(data.get("title", "")).split())[:255] or poll.title
     poll.description = str(data.get("description", "")).replace("\r\n", "\n").strip()[:2000]
     poll.pacing = data.get("pacing") if data.get("pacing") in lv.PACING else poll.pacing
@@ -126,6 +185,7 @@ async def live_question_save(request: Request, poll_id: int, user: User = Depend
     poll = _poll(db, poll_id, user)
     lifecycle.mutable(poll)
     data = await request.form()
+    _claim_write(db, poll)
     qid = str(data.get("question_id", ""))
     q = next((x for x in poll.questions if str(x.id) == qid), None) if qid else None
     if qid and q is None:
@@ -148,12 +208,12 @@ async def live_question_save(request: Request, poll_id: int, user: User = Depend
     if poll.status == "open" and (poll.pacing == "free" or poll.current_id == q.id):
         lv.start_timer(q)
     sd.clear(db,user,f"live:{poll.id}:{qid or ('new-'+str(data.get('kind','single')))}")
-    db.commit()
     if poll.current_id is None:
+        db.flush()
         poll.current_id = q.id
         if poll.status == "open":
             lv.start_timer(q)
-        db.commit()
+    db.commit()
     flash(request, "Frage gespeichert.")
     return _return(poll, data, "build", f"frage-{q.id}")
 
@@ -171,10 +231,11 @@ async def live_words(request: Request, poll_id: int, qid: int, user: User = Depe
     """Wortwolke moderieren: Begriff ausblenden, wieder zeigen, zusammenfassen."""
     poll = _poll(db, poll_id, user)
     lifecycle.mutable(poll)
+    data = await request.form()
+    _claim_write(db, poll)
     q = _question(poll, qid)
     if q.kind != "words":
         raise HTTPException(400)
-    data = await request.form()
     error = lv.moderate(q, str(data.get("action", "")), str(data.get("key", "")), str(data.get("into", "")))
     if error:
         flash(request, error, "error")
@@ -190,8 +251,9 @@ async def live_question_action(request: Request, poll_id: int, qid: int, action:
                                db: Session = Depends(get_db)):
     poll = _poll(db, poll_id, user)
     lifecycle.mutable(poll)
-    q = _question(poll, qid)
     data = await request.form()
+    _claim_write(db, poll)
+    q = _question(poll, qid)
     if action in ("up", "down"):
         qs = list(poll.questions)
         i = qs.index(q)
@@ -290,6 +352,7 @@ async def live_step(request: Request, poll_id: int, user: User = Depends(vote_us
     poll = _poll(db, poll_id, user)
     lifecycle.mutable(poll)
     data = await request.form()
+    _claim_write(db, poll)
     lv.step(poll, 1 if data.get("dir") == "next" else -1)
     db.commit()
     if data.get("return_tab") != "moderate" or request.headers.get("accept", "").startswith("application/json"):
@@ -320,6 +383,8 @@ def live_qr(poll_id: int, user: User = Depends(vote_user), db: Session = Depends
 @app.post("/votes/live/{poll_id:int}/loeschen", dependencies=[Depends(check_csrf)])
 def live_delete(request: Request, poll_id: int, user: User = Depends(vote_user), db: Session = Depends(get_db)):
     poll = _poll(db, poll_id, user)
+    if not poll.archived_at:
+        _claim_write(db, poll)
     result = lifecycle.remove(db,"live_poll",poll,user)
     db.commit()
     flash(request,"Ungenutzter Entwurf für 30 Tage im Papierkorb." if result == "deleted" else "Live-Umfrage beendet und archiviert; Antworten bleiben erhalten.")
@@ -362,6 +427,16 @@ def live_join_state(request: Request, token: str, db: Session = Depends(get_db))
     return JSONResponse(lv.state(db, poll, lv.device_hash(raw) if raw else None), headers={"Cache-Control": "no-store"})
 
 
+def _claim_public_write(db, poll, body):
+    number = body.get("round", 1)
+    if type(number) is not int or number != poll.round_number:
+        return JSONResponse({"ok": False, "error": "Eine neue Runde hat begonnen. Bitte laden Sie die Seite neu."},
+                            status_code=409)
+    if not lv.claim_round(db, poll, number, "open"):
+        return JSONResponse({"ok": False, "error": "Die Umfrage ist gerade nicht geöffnet."}, status_code=409)
+    return None
+
+
 @app.post("/l/{token}/answer")
 async def live_answer(request: Request, token: str, db: Session = Depends(get_db)):
     """Antwort speichern. Schutz gegen fremde Seiten: der Kopf X-Live-Device muss zur Gerätekennung im Cookie
@@ -378,6 +453,9 @@ async def live_answer(request: Request, token: str, db: Session = Depends(get_db
     except ValueError:
         body = {}
     body = body if isinstance(body, dict) else {}
+    error_response = _claim_public_write(db, poll, body)
+    if error_response is not None:
+        return error_response
     q = next((x for x in poll.questions if str(x.id) == str(body.get("question"))), None)
     if q is None or (poll.pacing == "moderated" and q.id != poll.current_id):
         return JSONResponse({"ok": False, "error": "Diese Frage ist gerade nicht aktiv."}, status_code=409)
@@ -411,8 +489,12 @@ async def live_upvote(request: Request, token: str, db: Session = Depends(get_db
         body = json.loads((await request.body())[:2000] or b"{}")
     except ValueError:
         body = {}
+    body = body if isinstance(body, dict) else {}
+    error_response = _claim_public_write(db, poll, body)
+    if error_response is not None:
+        return error_response
     q = next((x for x in poll.questions if str(x.id) == str(body.get("question"))), None)
-    if q is None or poll.status != "open" or (poll.pacing == "moderated" and q.id != poll.current_id):
+    if q is None or (poll.pacing == "moderated" and q.id != poll.current_id):
         return JSONResponse({"ok": False, "error": "Diese Frage ist gerade nicht aktiv."}, status_code=409)
     error = lv.upvote(db, q, int(body.get("answer") or 0), lv.device_hash(raw))
     if error:
@@ -429,6 +511,7 @@ def live_entry_action(request: Request, poll_id: int, aid: int, action: str, use
     from .db import LiveAnswer
     poll = _poll(db, poll_id, user)
     lifecycle.mutable(poll)
+    _claim_write(db, poll)
     a = db.get(LiveAnswer, aid)
     if a is None or a.poll_id != poll.id:
         raise HTTPException(404)

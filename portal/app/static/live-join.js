@@ -100,6 +100,12 @@
   }
 
   function render(state) {
+    if (latest && state.round < latest.round) return;
+    if (latest && state.round !== latest.round) {
+      drafts = {};
+      names = {};
+      dragging = null;
+    }
     latest = state;
     state.questions.forEach(function (q) { if (!Object.prototype.hasOwnProperty.call(names, q.id)) names[q.id] = (q.mine || {}).nickname || ''; });
     var key = JSON.stringify(state) + JSON.stringify(drafts);
@@ -144,7 +150,7 @@
   function send(qid, value) {
     busy = true;
     fetch('/l/' + token + '/answer', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Live-Device': device },
-      body: JSON.stringify({ question: qid, value: value, nickname: names[qid] || '' }) })
+      body: JSON.stringify({ question: qid, round: latest.round, value: value, nickname: names[qid] || '' }) })
       .then(function (r) { return r.json(); })
       .then(function (d) {
         busy = false;
@@ -183,7 +189,7 @@
     } else if (b.classList.contains('js-upvote')) {
       busy = true;
       fetch('/l/' + token + '/upvote', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Live-Device': device },
-        body: JSON.stringify({ question: qid, answer: +b.dataset.a }) })
+        body: JSON.stringify({ question: qid, round: latest.round, answer: +b.dataset.a }) })
         .then(function (r) { return r.json(); }).then(function (d) { busy = false; if (d.ok) { last = ''; render(d); } })
         .catch(function () { busy = false; });
     } else if (b.classList.contains('js-send-words')) {

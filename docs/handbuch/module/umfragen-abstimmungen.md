@@ -147,6 +147,7 @@ Die Stufe lässt sich in der Liste jederzeit ändern, das ✕ entfernt die Freig
 
 - **Ergebnisse → Als neuen Entwurf kopieren** übernimmt Fragen, Reihenfolge, Ablauf und Einstellungen. Die Kopie hat einen eigenen Link und QR-Code. Antworten, Freigaben, Sperren und Timer der alten Runde bleiben in der Originalumfrage.
 - **Ergebnisse → Gesamtbericht öffnen** zeigt alle Fragen in einem internen Bericht. Über **Drucken / als PDF speichern** kannst du ihn ausgeben. Gerätekennungen und freiwillige Quiz-Anzeigenamen werden nicht ausgegeben. Freitext kann trotzdem persönliche Angaben enthalten; prüfe ihn vor dem Weitergeben.
+- **Neue Runde vorbereiten** erscheint unter **Ergebnisse**, sobald die Teilnahme beendet ist. Die Bestätigungsseite zeigt, wie viele Antworten, Beiträge und Q&A-Stimmen dauerhaft gelöscht werden. Sichere bei Bedarf zuerst den Gesamtbericht. Nach dem Zurücksetzen bleiben Fragen, Einstellungen und QR-Code erhalten. Starte die Teilnahme für die neue Runde wieder unter **Durchführung**.
 
 
 ### Abstimmung anlegen

@@ -2,12 +2,13 @@
 (je Gerät eine änderbare Antwort), moderierter/freier Ablauf, Ergebnis sofort/nach Freigabe, Präsentationsmodus."""
 
 import json
+import re
 
 import pytest
 from sqlalchemy import delete, select
 
 from app import live as lv
-from app.db import LiveAnswer, LivePoll, SessionLocal
+from app.db import LiveAnswer, LivePoll, LiveUpvote, SessionLocal
 
 from conftest import client, csrf_of, login, settings
 
@@ -288,3 +289,102 @@ def test_copy_used_live_poll_and_print_report():
     assert owner.post(copy_base + "/status", data={"csrf": csrf, "action": "open"}).status_code == 303
     assert visitor.get(f"/l/{copy_token}/state.json").json()["status"] == "open"
     assert visitor.get(f"/l/{token}/state.json").json()["status"] != "open"
+
+
+def test_reset_closed_round_preserves_definition_and_blocks_old_participant_writes():
+    admin = login(*ADMIN)
+    pid, token = make(admin, pacing="free")
+    path = f"/votes/live/{pid}"
+    csrf = csrf_of(admin.get(path).text)
+    for question in (
+        {"kind": "words", "title": "Ideensammlung", "max_words": "4", "filter": "1"},
+        {"kind": "qa", "title": "Fragen ans Podium", "max_entries": "7", "approve": "1"},
+        {"kind": "quiz", "title": "Wissen", "options": "Rot\nBlau", "correct": "2", "seconds": "300"},
+    ):
+        assert admin.post(path + "/fragen", data={"csrf": csrf, **question}).status_code == 303
+    with SessionLocal() as db:
+        qs = db.get(LivePoll, pid).questions
+        first, words, qa, quiz = qs[0].id, qs[-3].id, qs[-2].id, qs[-1].id
+    act = lambda action: admin.post(path + "/status", data={"csrf": csrf, "action": action})
+    assert act("open").status_code == 303
+    reset = path + "/neue-runde"
+    assert admin.get(reset).status_code == 409
+    c, device = join(token)
+    supporter, supporter_id = join(token)
+    assert answer(c, token, device, first, {"o": "o1"}).json()["ok"]
+    assert answer(c, token, device, words, {"w": ["Spielplatz"]}).json()["ok"]
+    assert answer(c, token, device, qa, {"t": "Was kostet die Sanierung?"}).json()["ok"]
+    assert answer(c, token, device, quiz, {"o": ["o2"]}).json()["ok"]
+    assert admin.post(f"{path}/fragen/{words}/woerter",
+                      data={"csrf": csrf, "action": "hide", "key": "Spielplatz"}).status_code == 303
+    assert admin.post(f"{path}/fragen/{quiz}/release", data={"csrf": csrf}).status_code == 303
+    with SessionLocal() as db:
+        aid = db.scalar(select(LiveAnswer.id).where(LiveAnswer.question_id == qa))
+    assert admin.post(f"{path}/beitraege/{aid}/approve", data={"csrf": csrf}).status_code == 303
+    assert supporter.post(f"/l/{token}/upvote", json={"question": qa, "answer": aid},
+                          headers={"X-Live-Device": supporter_id}).json()["ok"]
+    assert act("close").status_code == 303
+    assert "Beendet" in admin.get(path + "/bericht").text
+    assert c.get(reset).status_code != 200
+
+    preview = admin.get(reset)
+    assert preview.status_code == 200 and ">4</dd>" in preview.text and ">1</dd>" in preview.text
+    confirm_of = lambda page: re.search(r'name="confirmation" value="([^"]+)"', page.text)[1]
+    form = {"csrf": csrf, "confirmation": confirm_of(preview)}
+    assert admin.post(reset, data=form).status_code == 422
+    assert admin.post(reset, data={"confirmation": form["confirmation"], "confirm": "1"}).status_code in (400, 403)
+
+    # Reopen and close invalidates a preview even if the answer count is still the same.
+    assert act("open").status_code == 303
+    assert act("close").status_code == 303
+    stale = admin.post(reset, data={**form, "confirm": "1"})
+    assert stale.status_code == 409 and ">4</dd>" in stale.text
+    done = admin.post(reset, data={"csrf": csrf, "confirmation": confirm_of(stale), "confirm": "1"})
+    assert done.status_code == 303 and done.headers["location"].endswith("?tab=moderate")
+    with SessionLocal() as db:
+        poll = db.get(LivePoll, pid)
+        assert poll.public_token == token and poll.status == "draft" and poll.round_number == 2
+        assert poll.current_id == first and not poll.opened_at and not poll.closed_at and poll.used_at
+        assert all(not q.locked and not q.released for q in poll.questions)
+        qs = {q.id: q for q in poll.questions}
+        assert lv.settings(qs[words])["max_words"] == 4 and lv.settings(qs[words])["hidden"] == []
+        assert lv.settings(qs[qa])["approve"] and lv.settings(qs[qa])["max_entries"] == 7
+        assert lv.settings(qs[quiz])["correct"] and not lv.settings(qs[quiz]).get("started")
+        assert not db.scalars(select(LiveAnswer).where(LiveAnswer.poll_id == pid)).all()
+        assert not db.scalars(select(LiveUpvote).where(LiveUpvote.answer_id == aid)).all()
+    assert admin.post(reset, data={**form, "confirm": "1"}).status_code == 409
+    assert act("open").status_code == 303
+    state = c.get(f"/l/{token}/state.json").json()
+    assert state["round"] == 2 and state["participants"] == 0
+    assert answer(c, token, device, first, {"o": "o1"}).status_code == 409
+    assert supporter.post(f"/l/{token}/upvote", json={"question": qa, "answer": aid, "round": 1},
+                          headers={"X-Live-Device": supporter_id}).status_code == 409
+    assert c.post(f"/l/{token}/answer", json={"question": first, "value": {"o": "o1"}, "round": 2},
+                  headers={"X-Live-Device": device}).json()["ok"]
+
+
+def test_live_round_migration_keeps_legacy_run(tmp_path, monkeypatch):
+    from sqlalchemy import create_engine, text
+    from app import db as database
+
+    legacy = create_engine(f"sqlite:///{tmp_path / 'legacy.db'}")
+    try:
+        database.Base.metadata.create_all(legacy)
+        with legacy.begin() as conn:
+            conn.execute(text("ALTER TABLE live_polls DROP COLUMN round_number"))
+            conn.execute(text("ALTER TABLE live_polls DROP COLUMN closed_at"))
+            conn.execute(text(
+                "INSERT INTO live_polls (id, title, description, public_token, pacing, status, opened_at, "
+                "created_at, updated_at) VALUES "
+                "(1, 'Altbestand', '', 'legacy-live-token', 'moderated', 'open', "
+                "'2026-01-02 09:00:00', '2026-01-01 09:00:00', '2026-01-02 09:00:00')"
+            ))
+        monkeypatch.setattr(database, "engine", legacy)
+        database._migrate()
+        database._migrate()
+        with legacy.connect() as conn:
+            assert conn.execute(text(
+                "SELECT round_number, closed_at, status, public_token FROM live_polls WHERE id = 1"
+            )).one() == (1, None, "open", "legacy-live-token")
+    finally:
+        legacy.dispose()
