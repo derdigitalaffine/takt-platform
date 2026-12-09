@@ -156,6 +156,14 @@ def test_explicit_ai_profile_can_extract_multiple_fields_and_denies_unauthorized
                 assert context["rollenhinweise"]["stellenbezeichnung"] == "Sachbearbeitung Poststelle"
                 assert context["rollenhinweise"]["bereichsrollen"] == ["Bereichsplanung"]
                 return json.dumps({"next": {"field":"general.trigger", "question":"Wie landet ein Brief bei der Poststelle?"}})
+            if context["antwort"] == "Ein unklarer erster Versuch.":
+                return json.dumps({"evidence":{"general.trigger":"Nicht im Nutzertext"},
+                                   "next":{"field":"general.owner",
+                                           "question":"Welche Stelle verantwortet den gesamten Prozess?"}})
+            if context["antwort"] == "Ein unklarer zweiter Versuch.":
+                return json.dumps({"evidence":{},
+                                   "next":{"field":"general.trigger",
+                                           "question":"Welches konkrete Ereignis löst diesen Ablauf aus?"}})
             if context["frage"] == "general.trigger":
                 assert not context["bisher"] and "rollenhinweise" not in context
                 return ('<|channel>thought\n{"evidence":{"general.owner":"Erfunden"}}<channel|>'
@@ -173,6 +181,22 @@ def test_explicit_ai_profile_can_extract_multiple_fields_and_denies_unauthorized
 
         assert submit(1, "ai_question", include_role_context="1").status_code == 303
         assert "Wie landet ein Brief bei der Poststelle?" in c.get(path).text
+        with SessionLocal() as db:
+            before = db.get(KnowledgeInterview, row_id).state_json
+        unrelated = submit(2, "ai", "Ein unklarer erster Versuch.")
+        assert unrelated.status_code == 422 and unrelated.headers["cache-control"] == "no-store, private"
+        assert "Ein unklarer erster Versuch.</textarea>" in unrelated.text
+        assert "Wie landet ein Brief bei der Poststelle?" in unrelated.text
+        assert "Welche Stelle verantwortet den gesamten Prozess?" not in unrelated.text
+        assert "KI-Auswertung erneut versuchen" in unrelated.text
+        followup = submit(2, "ai", "Ein unklarer zweiter Versuch.")
+        assert followup.status_code == 422
+        assert "Welches konkrete Ereignis löst diesen Ablauf aus?" in followup.text
+        assert "Ein unklarer zweiter Versuch.</textarea>" in followup.text
+        assert "Diese Antwort ohne KI speichern" in followup.text
+        with SessionLocal() as db:
+            row = db.get(KnowledgeInterview, row_id)
+            assert row.version == 2 and row.state_json == before
         assert submit(2, "ai", "Der Brief geht ein. Die Poststelle verantwortet den Prozess.").status_code == 303
         assert "Was macht die Poststelle zuerst mit dem Brief?" in c.get(path).text
         assert "Erfunden" not in c.get(path).text
@@ -188,7 +212,15 @@ def test_explicit_ai_profile_can_extract_multiple_fields_and_denies_unauthorized
             assert json.loads(row.state_json)["facts"]["owner"] == "Bürgerservice"
             db.delete(db.get(AITaskProfile, "knowledge_interview"))
             db.commit()
-        assert submit(5, "ai", "Wird nicht gesendet.").status_code == 403
+        private_text = "Antwort bleibt im Eingabefeld. " * 22
+        revoked = submit(5, "ai", private_text)
+        assert revoked.status_code == 403
+        assert private_text.strip() + "</textarea>" in revoked.text
+        assert "Antwort ohne KI speichern" in revoked.text
+        assert 'maxlength="2400"' in revoked.text
+        long_manual = submit(5, "manual", private_text)
+        assert long_manual.status_code == 422 and "höchstens 500 Zeichen" in long_manual.text
+        assert submit(5, "manual", "Muster-Sachbearbeitung prüft den Vorgang.").status_code == 303
     finally:
         settings(module_ai="0")
         with SessionLocal() as db:

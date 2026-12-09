@@ -30,7 +30,7 @@ def _url(row):
 
 def _page(request, db, user, row, space, *, answer="", error="", code=200,
           decision_after=-1, decision_values=None, decision_error="", view="interview", ai_error=False,
-          submitted_role_context=None):
+          submitted_role_context=None, clarification=""):
     state = json.loads(row.state_json)
     status = interview_provider_status(db, user, space) if not row.finished else None
     provider = status.provider if status else None
@@ -38,6 +38,9 @@ def _page(request, db, user, row, space, *, answer="", error="", code=200,
     if not row.finished:
         preview = interview.markdown(state)
         question, gaps = interview.next_question(state), interview.gaps(state)
+        if question and clarification:
+            # This validated same-field question is for the response only.
+            question = {**question, "question": clarification, "agent": True}
     step_action = ""
     if question and question["id"].startswith("step."):
         step_action = state["steps"][int(question["id"].split(".")[1])].get("action", "")
@@ -219,14 +222,18 @@ async def answer_interview(request: Request, interview_id: int, version: int = F
     elif (command in {"manual", "ai", "ai_question"} and question and question["id"] != "steps_closed"
           and "previous" not in question):
         answer = answer.strip()
-        if command != "ai_question" and not 1 <= len(answer) <= interview.MAX_ANSWER:
+        if command == "manual" and not 1 <= len(answer) <= interview.MAX_FACT:
+            return _page(request, db, user, row, space, answer=answer[:interview.MAX_ANSWER], code=422,
+                         error="Gib zum manuellen Speichern eine Antwort mit höchstens 500 Zeichen ein.")
+        if command == "ai" and not 1 <= len(answer) <= interview.MAX_ANSWER:
             return _page(request, db, user, row, space, code=422,
                          error="Gib bitte eine Antwort mit höchstens 2.400 Zeichen ein.")
         if command in {"ai", "ai_question"}:
             status = interview_provider_status(db, user, space)
             provider = status.provider
             if provider is None:
-                return _page(request, db, user, row, space, answer=answer, code=403, error=status.message)
+                return _page(request, db, user, row, space, answer=answer, code=403, ai_error=command,
+                             submitted_role_context=include_role_context, error=status.message)
             rate_limit(request, "wissen-interview-ai", limit=10, window=60, key=str(user.id))
             allowed, filled = interview.model_context(state, question)
             candidates = interview.question_candidates(state, question)
@@ -274,12 +281,21 @@ async def answer_interview(request: Request, interview_id: int, version: int = F
             if command == "ai" and interview.add_decision_hint(state, result, answer, question):
                 applied += 1
             next_selected = interview.set_agent_question(state, result, candidates)
+            if command == "ai" and not applied:
+                # An unrelated next question is not evidence that the current
+                # answer was understood. Neither the answer nor the model's
+                # proposed next step should mutate this interview in this case.
+                followup = state.get("agent_next", {})
+                clarify_here = next_selected and followup.get("field") == question["id"]
+                return _page(request, db, user, row, space, answer=answer, code=422, ai_error="ai",
+                             submitted_role_context=include_role_context,
+                             clarification=followup["question"] if clarify_here else "",
+                             error=("Die KI braucht eine genauere Angabe zu dieser Frage." if clarify_here else
+                                    "Die KI konnte keine eindeutige Angabe übernehmen. Präzisiere deine Antwort oder übernimm sie ohne KI."))
             if applied or next_selected:
                 state["answer_mode"] = "ai"
                 if compatible:
                     flash(request, "Das Modell wurde ohne zusätzliche Thinking-Vorgabe angefragt, weil der Anbieter sie nicht unterstützt.")
-            if not applied and next_selected and command == "ai":
-                flash(request, "Aus der Antwort wurde noch keine eindeutige Angabe übernommen. Der Agent fragt nach.")
         else:
             state.pop("agent_next", None)
             state["answer_mode"] = "manual"

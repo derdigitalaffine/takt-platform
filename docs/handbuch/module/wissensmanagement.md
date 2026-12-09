@@ -35,5 +35,6 @@
 - Für berechtigte Verantwortliche bündelt **Rechte verwalten** die Zugriffssteuerung des Wissensraums. Persönliche Freigaben sind kein Ersatz für die Regeln der Organisation.
 - Interne Wissensbeiträge sind nicht automatisch öffentlich oder als KI-Quelle freigegeben. Prüfe gesondert, welche Inhalte der TAKT Agent verwenden darf.
 - Wenn das Interviewmodell eine Antwort filtert, keine fertige Antwort liefert oder einen Werkzeugaufruf statt einer Antwort sendet, übernimmt TAKT keine Teilergebnisse. Du kannst dieselbe Antwort manuell übernehmen; bei wiederholten Fehlern prüfe das zugewiesene Interviewmodell.
+- Erkennt die KI keine eindeutige Angabe, bleibt die Frage offen und dein Text zur Überarbeitung im Eingabefeld. Eine passende Rückfrage bezieht sich auf denselben Punkt; erst eine verwertbare Antwort oder eine bewusste Auswahl führt weiter.
 
 [Zum TAKT Agent](takt-agent.md)
