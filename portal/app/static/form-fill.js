@@ -148,6 +148,7 @@
   }
   function show(i) {
     inReview = false;
+    var pageChanged = current !== i;
     current = i;
     reached = Math.max(reached, i);
     if (reviewBox) { reviewBox.classList.add('d-none'); }
@@ -158,6 +159,10 @@
     submit.classList.toggle('d-none', !last || hasReview);
     next.innerHTML = last && hasReview ? 'Weiter zur Übersicht<i class="fa-solid fa-arrow-right ms-1"></i>' : 'Weiter<i class="fa-solid fa-arrow-right ms-1"></i>';
     updateSteps();
+    if (form.elements.draft_page) {
+      form.elements.draft_page.value = String(i);
+      if (pageChanged) { form.dispatchEvent(new Event('draft-page-change')); }
+    }
   }
   function fieldText(item) {
     var parts = [];

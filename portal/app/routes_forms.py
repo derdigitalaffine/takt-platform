@@ -690,7 +690,8 @@ def _fill_page(request: Request, form: Form, *, preview: bool = False, action: s
                       types=fm.TYPES, other=fm.OTHER, geo_bundle=geo_bundle,
                       previously_submitted=previously_submitted, fill_draft=fill_draft,
                       draft_problem=draft_problem, allow_saved_draft=allow_saved_draft, draft_schema=draft_schema,
-                      staged_files=staged_files, draft_file_limit=form_draft_files.LIMIT_MB)
+                      staged_files=staged_files, draft_file_limit=form_draft_files.LIMIT_MB,
+                      autosave_types=drafts.TYPES)
     if not preview and (form.internal or allow_saved_draft):
         _private_draft_page(response)
     response.status_code = status
@@ -1005,8 +1006,12 @@ def form_guest_draft_landing(request: Request, token: str, link: str = "", db: S
 @app.post("/f/{token}/entwurf", dependencies=[Depends(check_csrf)])
 async def form_draft(request: Request, token: str, db: Session = Depends(get_db)):
     from .form_access import submitting_user
-    rate_limit(request, "form-draft", limit=30)
     data = await request.form()
+    auto = data.get("draft_action") == "save" and data.get("draft_autosave") == "1"
+    if auto:
+        rate_limit(request, "form-draft-autosave", limit=180, window=60)
+    else:
+        rate_limit(request, "form-draft", limit=30)
     form = db.scalar(select(Form).where(Form.public_token == token)) if len(token) > 10 else None
     if form is None or not drafts.eligible(form):
         raise HTTPException(404, "Für dieses Formular sind keine Entwürfe verfügbar.")
@@ -1046,8 +1051,14 @@ async def form_draft(request: Request, token: str, db: Session = Depends(get_db)
         if data.get("website"):
             return _message(request, form, "thanks")
         items, page, entries = _draft_input(form, data)
+        if auto:
+            if current is None or current.schema_hash != drafts.schema_hash(items):
+                raise drafts.conflict()
+            rate_limit(request, "form-draft-autosave-entry", limit=60, window=60, key=str(current.id))
         try:
-            file_plan = form_draft_files.prepare_save(db, current, items, data)
+            # Background saves are for fields and the current page. File changes
+            # require a deliberate save (or final submit) and are never inferred.
+            file_plan = None if auto else form_draft_files.prepare_save(db, current, items, data)
         except HTTPException as error:
             db.rollback()
             flash(request, str(error.detail), "error")
@@ -1056,7 +1067,8 @@ async def form_draft(request: Request, token: str, db: Session = Depends(get_db)
         if form.internal:
             drafts.save(db, form, member, revision, items, page, entries)
             saved_draft = drafts.current(db, form.id, member.id)
-            flash(request, "Entwurf im Konto gespeichert. Das Formular wurde noch nicht abgesendet.")
+            if not auto:
+                flash(request, "Entwurf im Konto gespeichert. Noch nicht eingereicht.")
         else:
             raw = drafts.save_guest(db, form, request.cookies.get(drafts.guest_cookie(form)),
                                     current, revision, items, page, entries)
@@ -1064,8 +1076,19 @@ async def form_draft(request: Request, token: str, db: Session = Depends(get_db)
             saved_draft = drafts.guest(db, form.id, raw)
             response = _guest_cookie(_private_draft_page(redirect(f"/f/{token}/entwurf?link=1")), form, raw,
                                      saved_draft.expires_at)
-            flash(request, "Entwurf gespeichert. Das Formular wurde noch nicht abgesendet.")
-        form_draft_files.persist(db, saved_draft, file_plan)
+            if not auto:
+                flash(request, "Entwurf gespeichert. Noch nicht eingereicht.")
+        if file_plan is not None:
+            form_draft_files.persist(db, saved_draft, file_plan)
+        if auto:
+            saved_at = to_local(saved_draft.saved_at)
+            response = _private_draft_page(JSONResponse({
+                "revision": saved_draft.revision, "saved_at": saved_at.isoformat(),
+                "saved_label": saved_at.strftime("%d.%m.%Y um %H:%M"),
+                "expiry_label": to_local(saved_draft.expires_at).strftime("%d.%m.%Y, %H:%M"),
+            }))
+            if not form.internal:
+                _guest_cookie(response, form, raw, saved_draft.expires_at)
     else:
         raise HTTPException(400, "Unbekannte Entwurfsaktion.")
     db.commit()

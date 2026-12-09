@@ -8,8 +8,10 @@
   <section class="card">
     <div class="card-body">
       {% if active_draft %}
-        <h2 class="h5">Fortsetzungslink sichern</h2>
-        <p>Der Entwurf ist gespeichert, aber nicht abgesendet. Der Link funktioniert bis {{ active_draft.expires_at | local }}.</p>
+        <h2 class="h5">Noch nicht eingereicht</h2>
+        <p>Sichere den Fortsetzungslink. Er funktioniert bis {{ active_draft.expires_at | local }}.
+          {% if active_draft.saved_at %}Zuletzt gespeichert: {{ active_draft.saved_at | local }} Uhr.{% endif %}
+        </p>
         <label class="form-label" for="draft-link">Privater Fortsetzungslink</label>
         <div class="input-group mb-3">
           <input class="form-control" id="draft-link" readonly value="{{ share_link }}">

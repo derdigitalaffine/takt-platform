@@ -122,3 +122,34 @@ def test_failed_final_write_leaves_staged_file_without_orphan(monkeypatch):
         assert not db.scalar(select(FormResponse).where(FormResponse.form_id == fid))
     assert "nachweis.pdf" in c.get(path).text
     assert c.post(path, data=request_values(page, q_purpose="Eingereicht")).status_code == 200
+
+
+@pytest.mark.parametrize("internal", [False, True])
+def test_autosave_acknowledges_only_current_explicit_draft_and_never_mutates_files(internal):
+    fid, path = make_form(internal)
+    c = login(*ADMIN) if internal else client()
+    initial = c.get(path)
+    attempt = c.post(path + "/entwurf", data=request_values(initial, "save", draft_autosave="1",
+                                                             q_purpose="Ohne ausdrückliches Speichern"))
+    assert attempt.status_code == 409
+    assert attach(c, path).status_code == 303
+    restored = c.get(path)
+    assert "Letzter bestätigter Speicherstand:" in restored.text
+    data = request_values(restored, "save", draft_autosave="1", q_purpose="Automatisch gesichert")
+    with SessionLocal() as db:
+        draft = db.scalar(select(FormFillDraft).where(FormFillDraft.form_id == fid))
+        before = draft.saved_at
+        attachment = db.scalar(select(FormFillDraftFile.id).where(FormFillDraftFile.draft_id == draft.id))
+    data["remove_draft_file"] = str(attachment)
+    ack = c.post(path + "/entwurf", data=data, files={"q_proof": ("soll-nicht-erscheinen.pdf", FILE, "application/pdf")})
+    assert ack.status_code == 200 and ack.headers["cache-control"] == "private, no-store"
+    assert ack.json()["revision"] != data["draft_revision"] and ack.json()["saved_at"]
+    stale = c.post(path + "/entwurf", data={**data, "q_purpose": "Stale"})
+    assert stale.status_code == 409
+    reopened = c.get(path)
+    assert "Automatisch gesichert" in reopened.text
+    assert "nachweis.pdf" in reopened.text and "soll-nicht-erscheinen.pdf" not in reopened.text
+    with SessionLocal() as db:
+        draft = db.scalar(select(FormFillDraft).where(FormFillDraft.form_id == fid))
+        assert draft.saved_at > before and db.get(FormFillDraftFile, attachment)
+        assert not db.scalar(select(FormResponse).where(FormResponse.form_id == fid))

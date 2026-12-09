@@ -98,9 +98,10 @@ def _changes(form, items, page, entries):
     raw = json.dumps(entries, ensure_ascii=False)
     if len(raw.encode()) > 128_000:
         raise HTTPException(413, "Der Entwurf ist zu groß. Kürzen Sie einige Textfelder.")
+    now = utcnow()
     return {"revision": new_link_token(), "schema_hash": schema_hash(items),
-            "payload_enc": encrypt(raw), "page": page,
-            "expires_at": utcnow() + timedelta(days=form.draft_days)}
+            "payload_enc": encrypt(raw), "page": page, "saved_at": now,
+            "expires_at": now + timedelta(days=form.draft_days)}
 
 
 def save(db, form, user, revision, items, page, entries):
