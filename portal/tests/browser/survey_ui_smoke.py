@@ -297,6 +297,8 @@ def exercise(page):
     expect(again.get_by_label('Entfernen: beispiel-nachweis.pdf', exact=True)).to_be_visible()
     no_horizontal_scroll(again)
     capture(again, 'form-draft-attachment-mobile')
+    again.get_by_role('button', name='Weiter zur Übersicht', exact=True).click()
+    expect(again.locator('.js-review-body')).to_contain_text('beispiel-nachweis.pdf')
     again.get_by_role('button', name='Absenden', exact=True).click()
     again.goto(share)
     again.get_by_role('button', name='Entwurf öffnen', exact=True).click()
