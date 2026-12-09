@@ -402,6 +402,7 @@ def confirm(db, b: Booking) -> None:
         from fastapi import HTTPException
         raise HTTPException(409, "Online-Termine sind derzeit nicht verfügbar.")
     b.status = "booked"
+    b.sequence += 1
     _meeting_for(db, b)
     _send_guest(db, b, "booking_confirm", "REQUEST")
     _notify_owner(db, b, "Termin bestätigt")

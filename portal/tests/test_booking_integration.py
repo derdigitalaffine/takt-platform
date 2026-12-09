@@ -19,6 +19,9 @@ def _range():
 
 
 def test_assigned_booking_visible_only_to_staff_and_external_feeds_anonymous(db, task_people):
+    from icalendar import Calendar as ICalendar
+    from app.calendar_sources import dav_objects
+
     owner, provider, stranger = task_people[:3]
     previous = get_settings(db)
     settings(module_bookings="1", module_calendars="1")
@@ -58,12 +61,26 @@ def test_assigned_booking_visible_only_to_staff_and_external_feeds_anonymous(db,
         assert "Erika Vertraulich" not in feed
         assert "TENTATIVE" in feed
         assert "/b/m/" not in feed
+        event = ICalendar.from_ical(feed).walk("VEVENT")[0]
+        assert int(event["SEQUENCE"]) == 0
+        source = Calendar(owner_id=provider.id, source="bookings", title="Bürgertermine")
+        [before] = dav_objects(db, provider, source).items()
 
         confirmed = c.post(f"/kalender/buchungen/{booking.id}/bestaetigen",
                            data={"csrf": csrf_of(detail.text)}, follow_redirects=False)
         assert confirmed.status_code == 303
         db.refresh(booking)
         assert booking.status == "booked"
+        assert booking.sequence == 1
+        updated_feed = calendar_sources.to_ics(
+            calendar_sources.project(db, provider, "bookings", start, end, channel="ics"),
+            "Buchungen",
+        )
+        updated = ICalendar.from_ical(updated_feed).walk("VEVENT")[0]
+        assert str(updated["UID"]) == str(event["UID"])
+        assert str(updated["STATUS"]) == "CONFIRMED" and int(updated["SEQUENCE"]) == 1
+        [after] = dav_objects(db, provider, source).items()
+        assert before[0] == after[0] and before[1][1] != after[1][1]
 
         bt.privacy_mode = "busy"
         db.commit()
