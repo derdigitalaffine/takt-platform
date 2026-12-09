@@ -132,6 +132,9 @@ def prompt(stage: str, source: str, *,
             "JEDES Datum muss mit seiner Art im Zitat belegt sein: "
             "issued_on nur bei Ausfertigung, valid_from nur bei ausdrücklichem "
             "Inkrafttreten, valid_until nur bei ausdrücklichem Außerkrafttreten. "
+            "Zitiere die vollständige Wendung, die genau dieses Datum mit dem Ereignis verbindet. "
+            "Ein Datum für ein anderes Ereignis im selben Absatz genügt nicht. "
+            "Keine Daten aus relativen Fristen berechnen. "
             "Beschlussdatum, Bekanntmachungsdatum und Druckdatum sind NICHT automatisch "
             "Inkrafttretensdaten. Ortsgemeinde/Verbandsgemeinde nicht raten. "
             "Keine aus einem Inhaltsverzeichnis abgeleiteten Metadaten. "
@@ -216,6 +219,7 @@ def validate(stage: str, answer: str, source: str, *, with_hints: bool = False,
     result = _json_object(answer, stage)
     warnings = _warnings(result.get("warnings"))
     discarded = 0
+    unbound_dates = 0
     out = []
     toc_spans = law_ai_toc.toc_ranges(source) if stage in ("law_structure", "law_metadata") else []
     # Model evidence must exist in the source AND in the actual transmitted excerpt.
@@ -259,6 +263,7 @@ def validate(stage: str, answer: str, source: str, *, with_hints: bool = False,
                         "markdown_suggestion": "#" * level + " " + heading})
         key = "headings"
     elif stage == "law_metadata":
+        date_events = law_ai_metadata_hints.date_events(source, toc_spans)
         candidates = result.get("fields")
         if not isinstance(candidates, list) or len(candidates) > 60:
             raise InvalidAgentJSON("KI-Stammdaten haben ein ungültiges Schema.")
@@ -282,20 +287,15 @@ def validate(stage: str, answer: str, source: str, *, with_hints: bool = False,
                 discarded += 1
                 continue
             if field in _DATE_FIELDS:
-                evidence_lower = evidence.casefold()
-                date_context = {
-                    "issued_on": r"ausgefertigt|ausfertigung",
-                    "valid_from": r"tritt.{0,35}in kraft|in kraft.{0,20}treten|inkrafttreten|gilt ab|gültig ab",
-                    "valid_until": r"außer kraft|ausser kraft|befristet bis|gilt bis",
-                }
-                if not re.search(date_context[field], evidence_lower):
-                    discarded += 1
-                    continue
                 normalized = laws_meta.parse_date(value)
-                # Dates must be explicitly visible in the cited passage.
-                observed = re.findall(r"\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\.\s*\d{1,2}\.\s*\d{4}", evidence)
-                if not normalized or normalized not in [laws_meta.parse_date(v) for v in observed]:
+                if not normalized or not any(
+                    kind == field and date_value == normalized
+                    and any(quote_start <= start and end <= quote_start + len(evidence)
+                            for quote_start in positions)
+                    for kind, date_value, start, end in date_events
+                ):
                     discarded += 1
+                    unbound_dates += 1
                     continue
                 value = normalized
             elif field == "doc_type":
@@ -311,15 +311,19 @@ def validate(stage: str, answer: str, source: str, *, with_hints: bool = False,
             out.append({"field": field, "value": value, "evidence": evidence})
         if with_hints:
             already = {entry["field"] for entry in out}
-            for hint in law_ai_metadata_hints.hints(source, allow_header=allow_header):
+            date_values = {(entry["field"], entry["value"]) for entry in out if entry["field"] in _DATE_FIELDS}
+            for hint in law_ai_metadata_hints.hints(source, allow_header=allow_header, dates=date_events):
                 field, value, evidence = hint["field"], hint["value"], hint["evidence"]
-                if field in already or field not in FIELDS or len(value) > FIELDS[field]:
+                duplicate = (field, value) in date_values if field in _DATE_FIELDS else field in already
+                if duplicate or field not in FIELDS or len(value) > FIELDS[field]:
                     continue
                 if evidence not in source or (submitted_context is not None and evidence not in submitted_context):
                     continue
                 out.append({"field": field, "value": value,
                             "evidence": evidence, "origin": "rule_based"})
                 already.add(field)
+                if field in _DATE_FIELDS:
+                    date_values.add((field, value))
         key = "fields"
     elif stage == "law_verify":
         candidates = result.get("findings")
@@ -354,6 +358,9 @@ def validate(stage: str, answer: str, source: str, *, with_hints: bool = False,
     out = unique
     if discarded:
         warnings.append(f"{discarded} KI-Vorschlag/Vorschläge ohne verifizierbare Fundstelle oder gültiges Feld verworfen.")
+    if unbound_dates:
+        warnings.append(f"{unbound_dates} Datumsangabe(n) ohne direkte Zuordnung zum Ereignis im Zitat. "
+                        "Bitte am Original prüfen; relative Fristen wurden nicht umgerechnet.")
     if stage == "law_verify":
         warnings.append("Nur auffällige Stichproben; keine juristische oder vollständige OCR-Texttreuegarantie.")
     return {key: out, "warnings": warnings[:18], "schema": 1}

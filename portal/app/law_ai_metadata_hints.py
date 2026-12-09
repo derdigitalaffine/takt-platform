@@ -8,16 +8,51 @@ import re
 from . import laws_meta
 from .law_ai_toc import toc_ranges, in_toc
 
-_DATE = r"(?:[0-3]?\d\.\s*[01]?\d\.\s*\d{4}|\d{4}-[01]?\d-[0-3]?\d)"
+_DATE = r"(?P<date>[0-3]?\d\.[ \t]{0,8}[01]?\d\.[ \t]{0,8}\d{4}|\d{4}-[01]?\d-[0-3]?\d)(?!\w)"
+_GAP = r"[ \t\r\n]{1,16}"
+_GAP_OR_EMPTY = r"[ \t\r\n]{0,16}"
+_DATE_AFTER = rf"(?:am|zum|mit{_GAP}(?:Wirkung{_GAP}vom|Ablauf{_GAP}des))"
 _EVENTS = (
-    ("issued_on", re.compile(r"(?i)(?:ausgefertigt|ausfertigung)\s*(?:am|vom|:)?\s*(" + _DATE + ")")),
-    ("valid_from", re.compile(r"(?i)(?:tritt|treten).{0,80}?\b(?:am|zum)\s*(" + _DATE + r")\s+in\s+kraft|\b(?:gilt|gelten)\s+ab\s+(" + _DATE + ")")),
-    ("valid_until", re.compile(r"(?i)(?:tritt|treten).{0,80}?\b(?:am|zum)\s*(" + _DATE + r")\s+außer\s+kraft")),
+    ("issued_on", rf"\bAusgefertigt{_GAP}(?:am{_GAP})?{_DATE}"),
+    ("issued_on", rf"\bAusfertigung(?:sdatum)?{_GAP_OR_EMPTY}:{_GAP_OR_EMPTY}{_DATE}"),
+    ("valid_from", rf"\b(?:tritt|treten){_GAP}{_DATE_AFTER}{_GAP}{_DATE}{_GAP}in{_GAP}Kraft\b"),
+    ("valid_from", rf"\b(?:gilt|gelten|gültig){_GAP}ab{_GAP}{_DATE}"),
+    ("valid_from", rf"\bInkrafttreten{_GAP_OR_EMPTY}:{_GAP_OR_EMPTY}{_DATE}"),
+    ("valid_until", rf"\b(?:tritt|treten){_GAP}{_DATE_AFTER}{_GAP}{_DATE}{_GAP}(?:außer|ausser){_GAP}Kraft\b"),
+    ("valid_until", rf"\b(?:gilt|gelten|gültig|befristet){_GAP}bis{_GAP}{_DATE}"),
+    ("valid_until", rf"\bAu(?:ß|ss)erkrafttreten{_GAP_OR_EMPTY}:{_GAP_OR_EMPTY}{_DATE}"),
 )
+_EVENT_PATTERNS = [(field, re.compile(pattern, re.IGNORECASE)) for field, pattern in _EVENTS]
+_NEGATED_PREFIX = re.compile(r"\b(?:nicht|kein(?:e|en|er|es)?|ohne)[ \t\r\n]+$", re.IGNORECASE)
+_UNCERTAIN_SUFFIX = re.compile(
+    r"^[ \t\r\n]*(?:,[ \t\r\n]*)?(?:nicht|sofern|wenn|falls|vorbehaltlich)\b", re.IGNORECASE
+)
+
 _KIND = re.compile(r"(?i)\b((?:Haupt|Gebühren|Haushalts)?satzung|Verordnung|Richtlinie|Dienstanweisung|Geschäftsordnung|Bekanntmachung|Gesetz|Vertrag)\b")
 
 
-def hints(source: str, *, allow_header: bool = True) -> list[dict[str, str]]:
+def date_events(source: str, spans: list | None = None) -> list[tuple[str, str, int, int]]:
+    """Locate only direct date/event pairs; no inference from adjacent events.
+
+    Offsets cover the full link between event and date, not just the number.
+    Use the original text to recognize negation even if an LLM omits it from a citation.
+    """
+    if spans is None:
+        spans = toc_ranges(source)
+    events = []
+    for field, pattern in _EVENT_PATTERNS:
+        for match in pattern.finditer(source):
+            start, end = match.span()
+            if (in_toc(start, end, spans) or _NEGATED_PREFIX.search(source[max(0, start - 60):start])
+                    or _UNCERTAIN_SUFFIX.match(source[end:end + 60])):
+                continue
+            value = laws_meta.parse_date(match["date"])
+            if value:
+                events.append((field, value, start, end))
+    return sorted(events, key=lambda event: event[2])
+
+
+def hints(source: str, *, allow_header: bool = True, dates=None) -> list[dict[str, str]]:
     spans = toc_ranges(source)
     found = {}
     offset = 0
@@ -47,15 +82,15 @@ def hints(source: str, *, allow_header: bool = True) -> list[dict[str, str]]:
                       "satzung" if kind.endswith("satzung") else kind)
                 found["doc_type"] = {"field": "doc_type", "value": key,
                                      "evidence": line[:300]}
-        for field, pattern in _EVENTS:
-            if field in found:
-                continue
-            match = pattern.search(line)
-            if match:
-                value = next((g for g in match.groups() if g), None)
-                normalized = laws_meta.parse_date(value) if value else None
-                if normalized:
-                    found[field] = {"field": field, "value": normalized,
-                                    "evidence": line[:300]}
         offset += len(raw)
-    return list(found.values())
+
+    # Keep a distinct alternative per field so it is shown as a conflict, not hidden.
+    date_hints = []
+    seen = {}
+    for field, value, start, end in (dates if dates is not None else date_events(source, spans)):
+        values = seen.setdefault(field, set())
+        if value in values or len(values) >= 2:
+            continue
+        values.add(value)
+        date_hints.append({"field": field, "value": value, "evidence": source[start:end]})
+    return list(found.values()) + date_hints
