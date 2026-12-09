@@ -79,9 +79,14 @@ def _clean_condition(raw) -> dict | None:
     if not isinstance(raw, dict) or raw.get("source") not in ("q", "f", "step") or raw.get("op") not in OPS:
         return None
     key = _s(raw.get("key"), 200)
-    if not key:
+    source = raw["source"]
+    if not key and source != "q":
         return None
-    return {"source": raw["source"], "key": key, "op": raw["op"], "value": _s(raw.get("value"), 500)}
+    # Keep incomplete form conditions in the draft; publishing must not turn them into unconditional steps.
+    condition = {"source": source, "key": key, "op": raw["op"], "value": _s(raw.get("value"), 500)}
+    if source == "q" and raw.get("ref") == "id":
+        condition.update(ref="id", label=_s(raw.get("label"), 200))
+    return condition
 
 
 def _clean_fields(raw, seen: set | None = None) -> list[dict]:
@@ -265,6 +270,8 @@ def check(definition: dict, db=None) -> list[str]:
         if s.get("goto") and index.get(s["goto"], n) < n and s["type"] == "task":
             hints.append(f"{label}: springt zurück – achten Sie darauf, dass keine Endlosschleife entsteht.")
         cond = s.get("condition")
+        if cond and cond["source"] == "q" and not cond["key"]:
+            hints.append(f"{label}: Für die Bedingung ist kein Formularfeld ausgewählt.")
         if cond and cond["source"] == "step" and index.get(cond["key"], -1) >= n - 1:
             hints.append(f"{label}: Die Bedingung bezieht sich auf einen späteren Schritt.")
     if db is not None:
@@ -320,9 +327,13 @@ def _binding_key(source, key):
 
 
 def _form_bindings(db, process: Process, definition: dict) -> tuple[dict, dict]:
-    conditions = sorted({step["condition"]["key"] for step in definition["steps"]
-                         if (step.get("condition") or {}).get("source") == "q"})
-    placeholders = _placeholder_keys(definition)
+    question_conditions = [step["condition"] for step in definition["steps"]
+                           if (step.get("condition") or {}).get("source") == "q"]
+    if any(not c["key"] for c in question_conditions):
+        raise FormConditionBindingError("Für jede Antragsbedingung muss ein Formularfeld ausgewählt werden.")
+    conditions = sorted({c["key"] for c in question_conditions if c.get("ref") != "id"})
+    stable_conditions = {("frage-id", c["key"]) for c in question_conditions if c.get("ref") == "id"}
+    placeholders = sorted(set(_placeholder_keys(definition)) | stable_conditions)
     if not conditions and not placeholders:
         return {}, {}
     previous = version_definition(process.current)
@@ -361,8 +372,9 @@ def _form_bindings(db, process: Process, definition: dict) -> tuple[dict, dict]:
                     bound[token] = None  # This legacy token was previously reserved for a follow-up.
                     continue
                 old = (old_placeholders.get(token) or old_conditions.get(key)) if source == "frage" else None
+                usage = "die Prozessbedingung" if (source, key) in stable_conditions else "den Platzhalter"
                 bound[token] = resolve(key, old, explicit_id=source == "frage-id", followup_allowed=source == "frage",
-                                       usage="den Platzhalter")
+                                       usage=usage)
             placeholder_bindings[ref] = bound
     return condition_bindings, placeholder_bindings
 
@@ -535,6 +547,17 @@ def evaluate(cond: dict | None, resp: FormResponse, *, definition: dict | None =
     if cond["source"] == "q":
         key = cond["key"]
         version = definition if definition is not None else version_definition(resp.process_version)
+        if cond.get("ref") == "id":
+            snapshots = version.get("form_placeholder_bindings", {}).get(str(resp.form_id), {})
+            token = _binding_key("frage-id", key)
+            if token not in snapshots:
+                # A form linked after publishing has no snapshot; use the exact ID, never a title.
+                matches = [q for q in fm.questions(fm.schema(resp.form)) if q["id"] == key]
+                if len(matches) != 1:
+                    return False
+            elif not snapshots[token]:
+                return False
+            return evaluate_value(cond, current_answers(resp).get(key))
         bound = version.get("form_condition_bindings", {}).get(str(resp.form_id))
         if bound is not None:
             # A bound condition never consults today's form, even when the question has been removed.

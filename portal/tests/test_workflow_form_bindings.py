@@ -164,3 +164,61 @@ def test_legacy_followup_placeholder_does_not_switch_to_a_new_form_question(db, 
     assert wf.fill(render, case) == "Beleg 17"
     second = wf.publish(db, process, actor, "")
     assert wf.version_definition(second)["form_placeholder_bindings"][str(form.id)]["frage:Belegnummer"] is None
+
+
+def test_explicit_condition_keeps_field_id_and_ignores_duplicate_titles(db, workflow_case):
+    actor, process, add_form = workflow_case
+    form = add_form("Antrag", question("a-town"), question("b-town"))
+    draft = json.loads(process.draft_json)
+    condition = dict(source="q", key="b-town", ref="id", label="Ortsgemeinde", op="eq", value="Otterberg")
+    draft["steps"][1]["condition"] = condition
+    # Conditions and placeholders on the same ID share its frozen metadata.
+    draft["end_message"] = "{frage-id:b-town}"
+    process.draft_json = json.dumps(draft)
+    version = wf.publish(db, process, actor, "")
+    definition = wf.version_definition(version)
+    assert definition["steps"][1]["condition"] == condition
+    assert "form_condition_bindings" not in definition
+    assert list(definition["form_placeholder_bindings"][str(form.id)]) == ["frage-id:b-town"]
+    case = FormResponse(form_id=form.id, ref_no="WF-BIND-3", status="received",
+                        answers_json='{"a-town":"Otterbach","b-town":"Otterberg"}')
+    db.add(case)
+    db.flush()
+    assert wf.start(db, case)
+    form.schema_json = json.dumps([question("a-town"), question("b-town", "Neue Bezeichnung")])
+    assert wf.complete(db, wf.open_task(case), actor, "done", "", [], {}) == ""
+    assert wf.open_task(case).step_id == "local"
+
+    form.schema_json = json.dumps([question("a-town")])
+    with pytest.raises(wf.FormConditionBindingError, match="b-town.*nicht vorhanden"):
+        wf.publish(db, process, actor, "")
+    assert process.current is version
+
+
+def test_incomplete_condition_stays_in_draft_but_blocks_publish(db, workflow_case):
+    actor, process, add_form = workflow_case
+    add_form("Antrag", question("town"))
+    draft = json.loads(process.draft_json)
+    draft["steps"][1]["condition"] = {"source": "q", "ref": "id", "key": "", "op": "empty"}
+    process.draft_json = json.dumps(draft)
+    assert wf.definition_of(process)["steps"][1]["condition"]["key"] == ""
+    with pytest.raises(wf.FormConditionBindingError, match="Formularfeld ausgewählt"):
+        wf.publish(db, process, actor, "")
+    assert process.current is None
+
+
+def test_late_form_is_not_matched_by_title_for_explicit_empty_condition(db, workflow_case):
+    actor, process, add_form = workflow_case
+    add_form("Ursprünglicher Antrag", question("town"))
+    draft = json.loads(process.draft_json)
+    condition = {"source": "q", "ref": "id", "key": "town", "label": "Ortsgemeinde", "op": "empty"}
+    draft["steps"][1]["condition"] = condition
+    process.draft_json = json.dumps(draft)
+    version = wf.publish(db, process, actor, "")
+    late = add_form("Zweiter Antrag", question("different"))
+    db.flush()
+    resp = FormResponse(form_id=late.id, form=late, process_version=version, answers_json="{}")
+    condition = wf.steps_of(resp)[1]["condition"]
+    assert not wf.evaluate(condition, resp)
+    late.schema_json = json.dumps([question("town", "Ort")])
+    assert wf.evaluate(condition, resp)
