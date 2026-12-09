@@ -725,7 +725,7 @@ def _values_for_redisplay(items: list[dict], data) -> dict:
 async def _submit(request: Request, db: Session, form: Form, invite: FormInvite | None, action: str, on_complete=None,
                   account_draft=None, draft_member=None):
     from .form_access import submitting_user
-    submitting_user(request, db, form)
+    member = draft_member if draft_member is not None else submitting_user(request, db, form)
     rate_limit(request, "form-submit", limit=30)
     data = await request.form()
     if data.get("draft_revision") and not account_draft:
@@ -742,12 +742,13 @@ async def _submit(request: Request, db: Session, form: Form, invite: FormInvite 
     if errors:
         first = next((i for i, p in enumerate(fm.pages(items)) if any(it["id"] in errors for it in p["items"])), 0)
         flash(request, "Bitte prüfen Sie die markierten Angaben.", "error")
+        if draft_member is not None:
+            db.rollback()  # Release the draft lock before rendering.
         return _fill_page(request, form, action=action, invite=invite, values=_values_for_redisplay(items, data),
                           errors=errors, page_index=first, status=422, account_draft=account_draft)
     if account_draft:
         # The compare-and-delete is in the same transaction as the response.
         drafts.remove(db, form, draft_member, str(data.get("draft_revision", "")))
-    member = session_user(request, db)
     resp = FormResponse(form_id=form.id, answers_json="{}")
     if invite is not None:
         resp.source = "invite"
@@ -915,14 +916,14 @@ async def form_public_submit(request: Request, token: str, db: Session = Depends
     revision = str(data.get("draft_revision", ""))[:64]
     if revision or drafts.eligible(form):
         drafts.lock_form(db, form, token)
-        member = submitting_user(request, db, form)
+        drafts.check_member(db, member)
         current = drafts.current(db, form.id, member.id)
         if (current.revision if current else "") != revision:
             raise drafts.conflict()
         # The result might have been submitted from a second tab before we obtained the lock.
-        already, completed_at, device_only = _submission_state(request, db, form)
-        if already and not form.multiple:
-            return _message(request, form, "done", completed_at=completed_at, device_only=device_only)
+        previous = _account_response(db, form, member)
+        if previous is not None and not form.multiple:
+            return _message(request, form, "done", completed_at=previous.created_at)
     else:
         current = None
     return await _submit(request, db, form, None, f"/f/{token}", account_draft=current, draft_member=member)
@@ -938,15 +939,15 @@ async def form_account_draft(request: Request, token: str, db: Session = Depends
         raise HTTPException(404, "Für dieses Formular sind keine Kontoentwürfe verfügbar.")
     member = submitting_user(request, db, form)
     drafts.lock_form(db, form, token)
-    member = submitting_user(request, db, form)
+    drafts.check_member(db, member)
     revision = str(data.get("draft_revision", ""))[:64]
     if data.get("draft_action") == "delete":
         drafts.remove(db, form, member, revision)
         flash(request, "Der Entwurf wurde gelöscht.")
     elif data.get("draft_action") == "save":
-        already, when, device_only = _submission_state(request, db, form)
-        if already and not form.multiple:
-            return _message(request, form, "done", completed_at=when, device_only=device_only)
+        previous = _account_response(db, form, member)
+        if previous is not None and not form.multiple:
+            return _message(request, form, "done", completed_at=previous.created_at)
         items = fm.schema(form)
         if data.get("draft_schema") != drafts.schema_hash(items):
             raise drafts.conflict()

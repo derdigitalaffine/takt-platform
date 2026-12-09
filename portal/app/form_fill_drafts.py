@@ -66,6 +66,14 @@ def lock_form(db, form, token):
         raise conflict()
 
 
+def check_member(db, user):
+    # The request authenticated before the write lock. Refresh account access
+    # without touching the session (session validation may commit).
+    db.refresh(user)
+    if not user.active or not user.can("internal_forms"):
+        raise HTTPException(403, "Sie haben keinen Zugriff mehr auf interne Formulare.")
+
+
 def save(db, form, user, revision, items, page, entries):
     raw = json.dumps(entries, ensure_ascii=False)
     if len(raw.encode()) > 128_000:
