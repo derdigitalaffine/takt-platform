@@ -193,3 +193,91 @@ def test_ocr_status_is_owner_scoped_even_with_known_job_id(monkeypatch, tmp_path
         db.commit()
     unauthorised = login("law-ocr-status-other@example.org", "secure-review-456")
     assert unauthorised.get(f"/laws-assistant/{did}/ocr/status").status_code == 404
+
+
+def test_review_shows_pdf_file_page_only_for_unique_bounded_evidence(monkeypatch, tmp_path):
+    from app.law_ai_agents import source_hash
+    from app.law_ai_agent_models import LawAiAnalysis
+
+    settings(module_laws="1", module_ai="1")
+    queue, results = tmp_path / "queue", tmp_path / "results"
+    monkeypatch.setattr(routes_law_ai, "OCR_QUEUE", queue)
+    monkeypatch.setattr(routes_law_ai, "OCR_RESULTS", results)
+    admin = login(*ADMIN)
+    draft_id = _upload(admin)
+    key, _ = _enqueue(admin, draft_id)
+    page_texts = ["🔎 Seite eins, doppelt. Bruch", "Anfang, doppelt.", "§ 7 Gebühr 15 €"]
+    # Document offsets are Unicode code points, not bytes or UTF-16 units.
+    source = "\n\n".join(page_texts)
+    cursor = 0
+    pages = []
+    for number, content in enumerate(page_texts, 1):
+        end = cursor + len(content)
+        pages.append({"page": number, "engine": "tesseract", "text": content,
+                      "markdown_range": [cursor, end]})
+        cursor = end + 2
+    results.mkdir()
+    (results / (key + ".result.json")).write_text(json.dumps({
+        "schema": 1, "job_key": key, "sha256": hashlib.sha256(SCAN).hexdigest(),
+        "status": "done", "markdown": source, "pages": pages, "warnings": [],
+    }), encoding="utf-8")
+    url = f"/laws-assistant/{draft_id}"
+    assert admin.get(url + "/ocr/status").json()["ready"]
+
+    def evidence(quote, count=1):
+        pos = source.index(quote)
+        return {"source_start": pos, "source_end": pos + len(quote),
+                "section": 1, "quote_occurrences": count}
+
+    quote = page_texts[-1]
+    with SessionLocal() as db:
+        draft = db.get(LawAiDraft, draft_id)
+        stored_pages = json.loads(draft.ocr_pages_json)
+        assert [p["markdown_range"] for p in stored_pages] == [p["markdown_range"] for p in pages]
+        job = LawAiAnalysis(
+            draft_id=draft_id, requested_by=draft.owner_id, mode="advanced",
+            source_sha256=source_hash(source), source_chars=len(source),
+            status="done", step="done", metadata_json=json.dumps({"fields": [
+                {"field": "title", "value": "Belegt", "evidence": quote, **evidence(quote)},
+                {"field": "title", "value": "Wiederholt", "evidence": "doppelt", **evidence("doppelt")},
+            ]}), outline_json=json.dumps({"headings": [
+                {"level": 1, "quote": quote, "markdown_suggestion": "# " + quote, **evidence(quote)},
+                {"level": 1, "quote": "Bruch\n\nAnfang", "markdown_suggestion": "# Geteilt",
+                 **evidence("Bruch\n\nAnfang")},
+            ]}), verification_json=json.dumps({"findings": [
+                {"severity": "medium", "quote": quote, "reason": "Betrag prüfen", **evidence(quote)},
+                {"severity": "high", "quote": "Anderer Text", "reason": "Passt nicht", **evidence(quote)},
+            ]}),
+        )
+        db.add(job)
+        db.commit()
+        job_id = job.id
+    response = admin.get(url + "?bereich=ki")
+    assert response.status_code == 200 and response.headers["cache-control"] == "private, no-store"
+    assert re.findall(r'data-law-pdf-page="(\d+)"', response.text) == ["3", "3", "3"]
+    assert "Original-PDF · Dateiseite 3" in response.text
+    original = admin.get(url + "/original")
+    assert original.content == SCAN and original.headers["content-disposition"].startswith("attachment;")
+
+    # A new analysis after any draft change is current, but the OCR mapping is stale.
+    with SessionLocal() as db:
+        draft = db.get(LawAiDraft, draft_id)
+        draft.proposed_md += "\nNachtrag."
+        db.get(LawAiAnalysis, job_id).source_sha256 = source_hash(draft.proposed_md)
+        db.commit()
+    edited = admin.get(url + "?bereich=ki")
+    assert "Belegt" in edited.text and 'data-law-pdf-page=' not in edited.text
+
+
+def test_pdf_page_import_requires_exact_and_complete_worker_mapping():
+    function = routes_law_ai._pdf_markdown_ranges
+    first = {"page": 1, "engine": "native-pdf", "text": "§", "markdown_range": [0, 1]}
+    blank = {"page": 2, "engine": "tesseract", "text": "", "markdown_range": [3, 3]}
+    last = {"page": 3, "engine": "tesseract", "text": "🧭", "markdown_range": [5, 6]}
+    assert function([first, blank, last], "§\n\n\n\n🧭") == [[0, 1], [3, 3], [5, 6]]
+    assert function([first, blank, last], "§\n\n\n\n🧭\n") == []
+    assert function([first, blank, {**last, "page": 2}], "§\n\n\n\n🧭") == []
+    assert function([first, blank, {**last, "markdown_range": [4, 5]}], "§\n\n\n\n🧭") == []
+    assert function([first, blank, {**last, "text": "X"}], "§\n\n\n\n🧭") == []
+    assert function([{**first, "markdown_range": [False, True]}], "§") == []
+    assert function([{**first, "markdown_range": None}], "§") == []  # old worker

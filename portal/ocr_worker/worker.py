@@ -181,15 +181,19 @@ def _pdf(path: Path, language: str) -> tuple[str, list[dict], list[str]]:
         except OcrFailure:
             warnings.append("MarkItDown-Konvertierung nicht möglich; Textseiten verwendet.")
             markdown = ""
-        if len(markdown) < 20:
-            markdown = "\n\n".join(p["text"] for p in pages)
-    else:
-        # Source page numbers belong in structured evidence, not embedded in
-        # normative Markdown where they could be mistaken for law text.
-        markdown = "\n\n".join(p["text"] for p in pages)
-        if any(p["engine"] == "native-pdf" for p in pages):
-            warnings.append("Gemischtes PDF: Struktur aus nativen Seiten und OCR-Seiten manuell vergleichen.")
-    return markdown, pages, warnings
+        if len(markdown) >= 20:
+            return markdown, pages, warnings
+    elif any(p["engine"] == "native-pdf" for p in pages):
+        warnings.append("Gemischtes PDF: Struktur aus nativen Seiten und OCR-Seiten manuell vergleichen.")
+
+    # Keep positional evidence out of the normative text. Only this assembly
+    # (not the document-wide MarkItDown conversion) has known page boundaries.
+    offset = 0
+    for page in pages:
+        end = offset + len(page["text"])
+        page["markdown_range"] = [offset, end]
+        offset = end + 2
+    return "\n\n".join(p["text"] for p in pages), pages, warnings
 
 
 def _image(path: Path, language: str) -> tuple[str, list[dict], list[str]]:

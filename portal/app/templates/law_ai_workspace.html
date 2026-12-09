@@ -1,4 +1,9 @@
 {% extends "base.html" %}
+{% macro pdf_page_badge(item) -%}
+  {% if item.original_pdf_page is defined %}
+    <span class="badge text-bg-light border text-body ms-1" data-law-pdf-page="{{ item.original_pdf_page }}">Original-PDF · Dateiseite {{ item.original_pdf_page }}</span>
+  {% endif %}
+{%- endmacro %}
 {% import "_macros.html" as m with context %}
 {% block title %}Ortsrecht-Assistent{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/law-ai-workspace.css">{% endblock %}
@@ -396,7 +401,7 @@
                       </div>
                     {% endfor %}
                   </div>
-                  <p class="small text-secondary">Fundstellen sind Zeichenpositionen des OCR-/MarkItDown-Textes, keine amtlichen PDF-Seitenbelege. Vollständige Übermittlung ist keine Garantie für vollständige Prüfung.</p>
+                  <p class="small text-secondary">Die Zeichenposition bezieht sich auf den importierten Text. Bei eindeutiger Zuordnung steht zusätzlich die Dateiseite des Original-PDFs dabei. Die aufgedruckte Seitenzahl kann abweichen. Vollständige Übermittlung ist keine Garantie für vollständige Prüfung.</p>
                   <div class="law-results-summary" aria-label="Zusammenfassung der KI-Fundstellen">
                     <span><i class="fa-solid fa-id-card me-1" aria-hidden="true"></i><strong>{{ metadata.get('fields', [])|length }}</strong> Stammdaten</span>
                     <span><i class="fa-solid fa-list-ol me-1" aria-hidden="true"></i><strong>{{ structure.get('headings', [])|length }}</strong> Gliederungen</span>
@@ -426,7 +431,7 @@
                                       data-law-ai-offset="{{ entry.source_start if entry.source_start is defined else '' }}"
                                       {% if entry.quote_occurrences|default(1) > 1 %}disabled{% endif %}>Fundstelle im Entwurf markieren</button>
                               {% if entry.source_start is defined %}
-                                <div class="small text-secondary">Textabschnitt {{ entry.section }} · Zeichen {{ entry.source_start + 1 }}–{{ entry.source_end }}
+                                <div class="small text-secondary">Textabschnitt {{ entry.section }} · Zeichen {{ entry.source_start + 1 }}–{{ entry.source_end }} {{ pdf_page_badge(entry) }}
                                   {% if entry.quote_occurrences|default(1) > 1 %}· Das Zitat kommt {{ entry.quote_occurrences }}-mal im Dokument vor; die genaue Fundstelle ist nicht eindeutig.{% endif %}
                                 </div>
                               {% endif %}
@@ -449,7 +454,7 @@
                                       data-law-ai-offset="{{ entry.source_start if entry.source_start is defined else '' }}"
                                       {% if entry.quote_occurrences|default(1) > 1 %}disabled{% endif %}>Fundstelle im Entwurf markieren</button>
                               {% if entry.source_start is defined %}
-                                <div class="small text-secondary">Textabschnitt {{ entry.section }} · Zeichen {{ entry.source_start + 1 }}–{{ entry.source_end }}
+                                <div class="small text-secondary">Textabschnitt {{ entry.section }} · Zeichen {{ entry.source_start + 1 }}–{{ entry.source_end }} {{ pdf_page_badge(entry) }}
                                   {% if entry.quote_occurrences|default(1) > 1 %}· Mehrdeutige Fundstelle: {{ entry.quote_occurrences }} Vorkommen im Dokument.{% endif %}
                                 </div>
                               {% endif %}
@@ -492,7 +497,7 @@
                             <div class="law-result-row border-start border-{{ 'danger' if finding.severity in ('critical', 'high') else 'warning' if finding.severity == 'medium' else 'secondary' }} ps-3 mb-2" data-law-finding="{{ finding.severity }}">
                               <span class="badge text-bg-{{ 'danger' if finding.severity in ('critical', 'high') else 'warning' if finding.severity == 'medium' else 'secondary' }}">{{ severity_names.get(finding.severity, 'Nicht eingestuft') }}</span>
                               <blockquote class="law-quote small mt-2 mb-1">{{ finding.quote }}</blockquote>
-                              {% if finding.source_start is defined %}<div class="small text-secondary">Textabschnitt {{ finding.section }} · Zeichen {{ finding.source_start + 1 }}–{{ finding.source_end }}
+                              {% if finding.source_start is defined %}<div class="small text-secondary">Textabschnitt {{ finding.section }} · Zeichen {{ finding.source_start + 1 }}–{{ finding.source_end }} {{ pdf_page_badge(finding) }}
                                 {% if finding.quote_occurrences|default(1) > 1 %}· Zitat mehrfach vorhanden, genaue Position bitte manuell prüfen.{% endif %}</div>{% endif %}
                               <button type="button" class="btn btn-link btn-sm p-0"
                                       data-law-ai-locate="{{ finding.quote }}"
