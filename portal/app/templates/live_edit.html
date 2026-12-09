@@ -47,6 +47,14 @@
 {% elif tab == 'moderate' %}
 {% include '_live_conduct.html' %}
 {% elif tab == 'results' %}
+<div class="d-flex flex-wrap gap-2 mb-3">
+  <a class="btn btn-outline-primary" href="{{ base }}/bericht">Gesamtbericht öffnen</a>
+  <form method="post" action="{{ base }}/kopieren">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn btn-outline-secondary" type="submit">Als neuen Entwurf kopieren</button>
+  </form>
+</div>
+<p class="text-secondary small">Der Gesamtbericht ist druckbar. Die Kopie übernimmt Fragen und Einstellungen, aber keine Antworten oder Moderationsentscheidungen.</p>
 {% for q in poll.questions %}<section class="card mb-3"><div class="card-body"><h2 class="h5">{{ loop.index }}. {{ q.title }}</h2><p class="small text-secondary">{{ counts[q.id] }} Antworten · {{ kinds[q.kind][0] }}</p>{% include '_live_result.html' %}
 <div class="d-flex flex-wrap gap-2 mt-3"><a class="btn btn-sm btn-outline-secondary" href="{{ base }}/fragen/{{ q.id }}/export.csv"><i class="fa-solid fa-file-csv me-1" aria-hidden="true"></i>CSV herunterladen</a>{% if q.kind == 'words' %}<a class="btn btn-sm btn-outline-secondary" href="{{ base }}/fragen/{{ q.id }}/wolke.png">Wortwolke als PNG</a>{% endif %}</div></div></section>{% else %}{{ m.empty_state('Noch keine Ergebnisse', 'Fügen Sie Fragen hinzu und starten Sie die Teilnahme unter „Durchführung“.') }}{% endfor %}
 {% endif %}

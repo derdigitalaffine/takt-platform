@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gesamtbericht · {{ poll.title }}</title>
+  <link rel="stylesheet" href="/static/live-report.css">
+  <script defer src="/static/live-report.js"></script>
+</head>
+<body>
+  <nav aria-label="Berichtsaktionen">
+    <a href="/votes/live/{{ poll.id }}?tab=results">Zurück zu den Ergebnissen</a>
+    <button type="button" id="live-print" hidden>Drucken / als PDF speichern</button>
+  </nav>
+  <main>
+    <header>
+      <p>Interner Gesamtbericht · Live-Umfrage</p>
+      <h1>{{ poll.title }}</h1>
+      {% if poll.description %}<p>{{ poll.description }}</p>{% endif %}
+      <dl>
+        <dt>Ablauf</dt><dd>{{ pacing[poll.pacing][0] }}</dd>
+        <dt>Status</dt><dd>{{ 'Archiviert' if poll.archived_at else statuses[poll.status][0]|capitalize }}</dd>
+        <dt>Gestartet</dt><dd>{{ poll.opened_at|local('%d.%m.%Y, %H:%M %Z') if poll.opened_at else 'Noch nicht gestartet' }}</dd>
+        <dt>Letzte Antwort</dt><dd>{{ last_response|local('%d.%m.%Y, %H:%M %Z') if last_response else 'Noch keine Antwort' }}</dd>
+        <dt>Antworten und Beiträge</dt><dd>{{ total }} insgesamt, auch ausgeblendete Beiträge</dd>
+        <dt>Erstellt am</dt><dd>{{ generated_at|local('%d.%m.%Y, %H:%M %Z') }}</dd>
+      </dl>
+      <p>Teilnahme ohne Anmeldung. Der Bericht enthält weder Gerätekennungen noch Quiz-Anzeigenamen.
+         Freitext kann dennoch persönliche Angaben enthalten, auch in ausgeblendeten oder nicht freigegebenen Beiträgen.</p>
+    </header>
+    {% set print_report = true %}
+    {% for q in poll.questions %}
+    <section>
+      <h2>{{ loop.index }}. {{ q.title }}</h2>
+      <p>{{ kinds[q.kind][0] }} · {% if q.kind in ('open', 'qa') %}{{ entries[q.id]|length }} Beiträge{% else %}{{ results[q.id].total }} Antworten{% endif %}</p>
+      {% include '_live_result.html' %}
+      {% if not results[q.id].rows and q.kind not in ('open', 'qa', 'words') %}<p>Keine auswertbaren Antworten.</p>{% endif %}
+    </section>
+    {% else %}<p>Dieser Entwurf enthält noch keine Fragen.</p>{% endfor %}
+  </main>
+</body>
+</html>

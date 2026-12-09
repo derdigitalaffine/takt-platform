@@ -143,6 +143,11 @@ Die Stufe lässt sich in der Liste jederzeit ändern, das ✕ entfernt die Freig
 
 **Live-Umfrage** (z. B. Bürgerversammlung, Workshop): **Umfragen & Abstimmungen → Neu erstellen → Live-Umfrage vorbereiten**. Sie gelangen direkt zur ersten Frage; Titel und Ablauf lassen sich anschließend unter **Einstellungen** ändern. Standard ist moderiert, Frage für Frage; freier Ablauf bleibt wählbar. Unter **Teilnahme** stehen Link und QR-Code. Unter **Durchführung** öffnen Sie die Teilnahme, sehen aktuelle Frage und Antworten und gehen mit **Nächste Frage** weiter. **Präsentieren** öffnet separat für den Beamer. Wortwolken, Quiz, Q&A, Timer und Freigaben bleiben verfügbar. Unter **Ergebnisse** finden Sie die Auswertung und Exporte. [Ausführliche Anleitung](../../UMFRAGEN.md).
 
+### Live-Umfragen wiederverwenden und dokumentieren
+
+- **Ergebnisse → Als neuen Entwurf kopieren** übernimmt Fragen, Reihenfolge, Ablauf und Einstellungen. Die Kopie hat einen eigenen Link und QR-Code. Antworten, Freigaben, Sperren und Timer der alten Runde bleiben in der Originalumfrage.
+- **Ergebnisse → Gesamtbericht öffnen** zeigt alle Fragen in einem internen Bericht. Über **Drucken / als PDF speichern** kannst du ihn ausgeben. Gerätekennungen und freiwillige Quiz-Anzeigenamen werden nicht ausgegeben. Freitext kann trotzdem persönliche Angaben enthalten; prüfe ihn vor dem Weitergeben.
+
 
 ### Abstimmung anlegen
 

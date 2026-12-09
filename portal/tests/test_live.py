@@ -224,3 +224,67 @@ def test_wall_and_qa_with_approval_upvotes_and_moderation():
     assert [(e["text"], e["answered"]) for e in entries] == [("Wann kommt der Radweg?", True)]
     csv = admin.get(f"/votes/live/{pid}/fragen/{qa}/export.csv").text
     assert "Wann kommt der Radweg?;2;beantwortet" in csv and "ausgeblendet" in csv
+
+
+def test_copy_used_live_poll_and_print_report():
+    owner = login(*ADMIN)
+    pid, token = make(owner, pacing="free")
+    base = f"/votes/live/{pid}"
+    csrf = csrf_of(owner.get(base).text)
+    for question in (
+        {"kind": "words", "title": "Ideensammlung", "max_words": "4", "filter": "1", "chart": "table"},
+        {"kind": "qa", "title": "Fragen ans Podium", "max_entries": "7", "approve": "1"},
+        {"kind": "quiz", "title": "Quiz zum Schluss", "options": "Rot\nBlau", "correct": "2",
+         "points": "5", "nickname": "1", "seconds": "300"},
+    ):
+        assert owner.post(base + "/fragen", data={"csrf": csrf, **question}).status_code == 303
+    assert owner.post(base + "/status", data={"csrf": csrf, "action": "open"}).status_code == 303
+    with SessionLocal() as db:
+        selection, _, _, _, words, qa, quiz = [q.id for q in db.get(LivePoll, pid).questions]
+    visitor, device = join(token)
+    assert answer(visitor, token, device, selection, {"o": "o1"}).json()["ok"]
+    assert answer(visitor, token, device, words, {"w": ["Spielplatz", "Radweg"]}).json()["ok"]
+    assert answer(visitor, token, device, qa, {"t": "<b>Ist das vertraulich?</b>"}).json()["ok"]
+    assert visitor.post(f"/l/{token}/answer", json={"question": quiz, "value": {"o": ["o2"]},
+                        "nickname": "Nur-in-der-Rangliste"}, headers={"X-Live-Device": device}).json()["ok"]
+    assert owner.post(f"{base}/fragen/{words}/woerter",
+                      data={"csrf": csrf, "action": "hide", "key": "Radweg"}).status_code == 303
+    assert owner.post(f"{base}/fragen/{quiz}/release", data={"csrf": csrf}).status_code == 303
+    assert owner.post(base + "/loeschen", data={"csrf": csrf}).status_code == 303
+
+    results = owner.get(base + "?tab=results")
+    assert "Gesamtbericht öffnen" in results.text and "Als neuen Entwurf kopieren" in results.text
+    report = owner.get(base + "/bericht")
+    assert report.status_code == 200 and report.headers["cache-control"] == "private, no-store"
+    assert "Archiviert" in report.text and "4 insgesamt" in report.text
+    assert "ausgeblendet" in report.text and "wartet auf Freigabe" in report.text
+    assert "&lt;b&gt;Ist das vertraulich?&lt;/b&gt;" in report.text
+    assert "Spielplatz" in report.text and "Quiz zum Schluss" in report.text
+    assert lv.device_hash(device) not in report.text and device not in report.text
+    assert "Nur-in-der-Rangliste" not in report.text and token not in report.text
+    assert visitor.get(base + "/bericht").status_code != 200
+    assert owner.post(base + "/kopieren").status_code in (400, 403)
+
+    copied = owner.post(base + "/kopieren", data={"csrf": csrf})
+    assert copied.status_code == 303
+    copy_base = copied.headers["location"].split("?")[0]
+    assert copy_base != base
+    with SessionLocal() as db:
+        original = db.get(LivePoll, pid)
+        copy = db.get(LivePoll, int(copy_base.rsplit("/", 1)[1]))
+        assert copy.title.endswith(" (Kopie)") and copy.public_token != token
+        assert copy.status == "draft" and not any((copy.current_id, copy.archived_at, copy.used_at, copy.opened_at))
+        assert copy.pacing == original.pacing and copy.description == original.description
+        assert [(q.kind, q.title, q.position, q.chart, q.show_results, q.options_json) for q in copy.questions] == [
+            (q.kind, q.title, q.position, q.chart, q.show_results, q.options_json) for q in original.questions
+        ]
+        assert all(not q.released and not q.locked for q in copy.questions)
+        assert lv.settings(copy.questions[4])["max_words"] == 4 and lv.settings(copy.questions[4])["hidden"] == []
+        assert lv.settings(copy.questions[5])["approve"] and lv.settings(copy.questions[5])["max_entries"] == 7
+        assert lv.settings(copy.questions[6])["points"] == 5 and not lv.settings(copy.questions[6]).get("started")
+        assert not db.scalars(select(LiveAnswer).where(LiveAnswer.poll_id == copy.id)).all()
+        assert len(db.scalars(select(LiveAnswer).where(LiveAnswer.poll_id == original.id)).all()) == 4
+        copy_token = copy.public_token
+    assert owner.post(copy_base + "/status", data={"csrf": csrf, "action": "open"}).status_code == 303
+    assert visitor.get(f"/l/{copy_token}/state.json").json()["status"] == "open"
+    assert visitor.get(f"/l/{token}/state.json").json()["status"] != "open"
