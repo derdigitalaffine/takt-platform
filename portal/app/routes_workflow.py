@@ -512,6 +512,7 @@ def process_editor(request: Request, process_id: int, user: User = Depends(proce
         "groups": [{"id": g.id, "name": g.name} for g in _groups(db)],
         "organizations": [{"id": oid, "name": label} for oid, label in ao.options(db)],
         "questions": wf.question_titles(db, process),
+        "stableQuestionFields": wf.shared_question_fields(db, process),
         "requestTypes": {k: fm.TYPES[k][:2] for k in wf.REQUEST_TYPES},
         "subtypes": fm.SUBTYPES,
         "templates": [{"id": t.id, "name": t.name, "message": t.message, "items": json.loads(t.schema_json or "[]"),

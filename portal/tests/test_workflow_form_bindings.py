@@ -97,3 +97,70 @@ def test_existing_unbound_version_and_form_linked_later_remain_readable(db, work
         resp = FormResponse(form_id=late.id, form=late, process_version=version,
                             answers_json='{"late":"Otterberg"}')
         assert wf.evaluate(wf.steps_of(resp)[1]["condition"], resp)
+
+
+def test_placeholder_uses_original_field_and_format_after_live_changes(db, workflow_case):
+    actor, process, add_form = workflow_case
+    original = {"id": "total", "title": "Betrag", "type": "calculation", "unit": "€"}
+    form = add_form("Antrag", question("town"), original)
+    draft = json.loads(process.draft_json)
+    draft["end_message"] = "Ort: {frage:Ortsgemeinde}. Betrag: {frage-id:total}."
+    process.draft_json = json.dumps(draft)
+    version = wf.publish(db, process, actor, "")
+    case = FormResponse(form_id=form.id, ref_no="WF-BIND-2", status="received",
+                        answers_json='{"town":"Otterberg","total":12.5,"replacement":"Anderer Ort"}')
+    db.add(case)
+    db.flush()
+    assert wf.start(db, case)
+    expected = "Ort: Otterberg. Betrag: 12,5 €."
+    assert wf.fill(draft["end_message"], case) == expected
+    form.schema_json = json.dumps([question("replacement"),
+                                   question("town", "Wohnort"), {**original, "type": "short", "unit": "km"}])
+    assert wf.fill(draft["end_message"], case) == expected
+    form.schema_json = json.dumps([question("replacement"), question("town", "Wohnort")])
+    assert wf.complete(db, wf.open_task(case), actor, "done", "", [], {}) == ""
+    assert wf.complete(db, wf.open_task(case), actor, "done", "", [], {}) == ""
+    assert any(event.text == expected and event.public for event in case.events)
+    with pytest.raises(wf.FormConditionBindingError, match="total.*nicht vorhanden"):
+        wf.publish(db, process, actor, "")
+    assert process.current is version
+
+
+def test_placeholder_rejects_duplicate_titles_but_accepts_explicit_field_id(db, workflow_case):
+    actor, process, add_form = workflow_case
+    form = add_form("Antrag", question("town"), question("other"), question("route", "Verkehr"))
+    process.draft_json = '{"end_message":"{frage:Ortsgemeinde}","steps":[]}'
+    with pytest.raises(wf.FormConditionBindingError, match="mehrdeutig"):
+        wf.publish(db, process, actor, "")
+    process.draft_json = '{"end_message":"{frage-id:other}","steps":[]}'
+    version = wf.publish(db, process, actor, "")
+    fields = wf.shared_question_fields(db, process)
+    assert {"id": "other", "label": "Ortsgemeinde"} in fields
+    assert wf.version_definition(version)["form_placeholder_bindings"][str(form.id)]["frage-id:other"]["id"] == "other"
+    add_form("Zweiter Antrag", question("route", "Weg"))
+    assert wf.shared_question_fields(db, process) == [{"id": "route", "label": "Verkehr / Weg"}]
+    with pytest.raises(wf.FormConditionBindingError, match="anderes|nicht vorhanden"):
+        wf.publish(db, process, actor, "")
+
+
+def test_legacy_followup_placeholder_does_not_switch_to_a_new_form_question(db, workflow_case):
+    from app.db import ApplicationRequest
+
+    actor, process, add_form = workflow_case
+    form = add_form("Antrag", question("town"))
+    process.draft_json = '{"end_message":"{frage:Belegnummer}","steps":[]}'
+    version = wf.publish(db, process, actor, "")
+    render = "{frage:Belegnummer}"
+    case = FormResponse(form=form, form_id=form.id, status="received", process_version=version,
+                        answers_json='{"new-field":"Falscher Beleg"}')
+    db.add(case)
+    db.flush()
+    assert wf.fill(render, case) == ""
+    case.requests.append(ApplicationRequest(title="Nachforderung", state="answered",
+                          schema_json='[{"id":"receipt","type":"short","title":"Belegnummer"}]',
+                          answers_json='{"receipt":"Beleg 17"}'))
+    db.flush()
+    form.schema_json = json.dumps([question("town"), question("new-field", "Belegnummer")])
+    assert wf.fill(render, case) == "Beleg 17"
+    second = wf.publish(db, process, actor, "")
+    assert wf.version_definition(second)["form_placeholder_bindings"][str(form.id)]["frage:Belegnummer"] is None

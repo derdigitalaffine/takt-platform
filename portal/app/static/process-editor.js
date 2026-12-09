@@ -138,10 +138,17 @@
   var otherSteps = function (s, first) {
     return [['', first]].concat(def.steps.filter(function (x) { return x.id !== s.id; }).map(function (x) { return [x.id, (stepIndex(x.id) + 1) + '. ' + x.name]; }));
   };
+  var stableFields = D.stableQuestionFields || [];
+  var stablePicker = stableFields.length ? '<div class="mt-2 d-flex flex-wrap align-items-end gap-2">' +
+    '<label class="form-label mb-0 flex-grow-1">Antwort aus dem Antragsformular<select class="form-select form-select-sm" data-question-picker>' +
+    '<option value="">– Formularfeld auswählen –</option>' + stableFields.map(function (field) {
+      return '<option value="' + esc(field.id) + '">' + esc(field.label) + ' · ' + esc(field.id) + '</option>';
+    }).join('') + '</select></label><button type="button" class="btn btn-sm btn-outline-primary" data-insert-question disabled>Antwort einfügen</button></div>' : '';
   var placeholderHelp = '<details class="small mt-1"><summary class="text-secondary">Platzhalter</summary><div class="d-flex flex-wrap gap-1 mt-1">' +
     ['{aktenzeichen}', '{titel}', '{name}', '{eingang}', '{datum}', '{status}', '{bearbeiter}', '{statuslink}', '{gebuehr}', '{feld:schluessel}', '{frage:Titel der Frage}'].map(function (p) {
       return '<button type="button" class="btn btn-sm btn-light border font-monospace py-0" data-insert="' + esc(p) + '">' + esc(p) + '</button>';
-    }).join('') + '</div><div class="text-secondary mt-1">Klick fügt den Platzhalter an der Cursorposition ein. {feld:…} sind interne Felder aus Aufgaben, {frage:…} Antworten aus dem Antrag.</div></details>';
+    }).join('') + '</div>' + stablePicker +
+    '<div class="text-secondary mt-1">Die Feldauswahl fügt eine feste Feld-ID ein. {feld:…} steht für interne Felder, {frage:…} für bisherige Titel-Platzhalter und Nachforderungen.</div></details>';
 
   function fieldsBefore(s) {
     var out = [], idx = stepIndex(s.id);
@@ -213,7 +220,7 @@
       if (a.type === 'mail') {
         body = '<div class="row g-2">' + lbl('An', sel(p + 'to', keys('mailTargets').map(function (k) { return [k, D.mailTargets[k]]; }), a.to), 'col-sm-5') +
           (a.to === 'email' ? lbl('Adresse', inp(p + 'email', a.email, 'type="email" placeholder="poststelle@…"'), 'col-sm-7') : '') +
-          lbl('Betreff', inp(p + 'subject', a.subject), 'col-12') + lbl('Text', area(p + 'body', a.body, 5, 'data-ph="1"'), 'col-12') +
+          lbl('Betreff', inp(p + 'subject', a.subject, 'data-ph="1"'), 'col-12') + lbl('Text', area(p + 'body', a.body, 5, 'data-ph="1"'), 'col-12') +
           lbl('Anhang', sel(p + 'attach', [['', 'kein Anhang'], ['application', 'Antrag als PDF'], ['documents', 'Alle erzeugten Dokumente']], a.attach || ''), 'col-sm-6') + '</div>';
       } else if (a.type === 'status') {
         body = '<div class="row g-2">' + lbl('Neuer Status', sel(p + 'status', statusOpts(), a.status), 'col-sm-6') +
@@ -289,7 +296,7 @@
         lbl('Frist zum Bestätigen', '<div class="input-group input-group-sm"><input class="form-control" type="number" min="1" max="60" data-p="due_days" data-num="1" value="' + esc(s.due_days || 7) + '"><span class="input-group-text">Tage</span></div>', 'col-sm-5') +
         '<div class="col-sm-7 d-flex align-items-end">' + sw('remind', 'Nach der Hälfte der Frist einmal erinnern', s.remind !== false) + '</div>' +
         lbl('Wenn nicht bestätigt wird', sel('on_expire', keys('expireActions').map(function (k) { return [k, D.expireActions[k]]; }), s.on_expire || 'notify'), 'col-12') + '</div>' +
-        '<div class="form-text">Der Prozess hält an, bis der Link angeklickt wurde. Die Sachbearbeitung kann im Vorgang den Link erneut senden oder ohne Bestätigung fortfahren.</div>');
+        '<div class="form-text">Der Prozess hält an, bis der Link angeklickt wurde. Die Sachbearbeitung kann im Vorgang den Link erneut senden oder ohne Bestätigung fortfahren.</div>' + placeholderHelp);
     }
     if (s.type === 'payment') {
       var keysList = [];
@@ -303,7 +310,7 @@
         lbl('Zahlarten', sel('methods', [['paypal,transfer', 'PayPal und Überweisung'], ['paypal,transfer,cash', 'PayPal, Überweisung, bar'], ['paypal', 'nur PayPal'], ['transfer', 'nur Überweisung'], ['transfer,cash', 'Überweisung oder bar'], ['epaybl,paypal,transfer', 'ePayBL vorbereitet (noch nicht verfügbar), PayPal und Überweisung']], Array.isArray(s.methods) ? s.methods.join(',') : (s.methods || 'paypal,transfer')), 'col-sm-6') +
         lbl('Wenn nicht bezahlt wird', sel('on_expire', keys('expireActions').map(function (k) { return [k, D.expireActions[k]]; }), s.on_expire || 'notify'), 'col-sm-6') +
         lbl('Hinweis für die antragstellende Person (optional)', area('message', s.message, 2, 'data-ph="1"'), 'col-12') + '</div>' +
-        '<div class="form-text">Die Person bekommt eine Zahlungsaufforderung mit Link (PayPal/Überweisung laut Einstellungen). Der Prozess geht weiter, sobald bezahlt ist – auch wenn die Verwaltung die Zahlung von Hand als bezahlt markiert.</div>');
+        '<div class="form-text">Die Person bekommt eine Zahlungsaufforderung mit Link (PayPal/Überweisung laut Einstellungen). Der Prozess geht weiter, sobald bezahlt ist – auch wenn die Verwaltung die Zahlung von Hand als bezahlt markiert.</div>' + placeholderHelp);
     }
     if (s.type === 'auto') {
       h += section('Aktionen', 'fa-bolt', actionsHtml(s));
@@ -372,6 +379,10 @@
   }
   panel.addEventListener('input', onInput);
   panel.addEventListener('change', function (ev) {
+    if (ev.target.hasAttribute('data-question-picker')) {
+      ev.target.closest('details').querySelector('[data-insert-question]').disabled = !ev.target.value;
+      return;
+    }
     if (ev.target.hasAttribute('data-load-template')) {
       var tpl = byId(D.templates, ev.target.value);
       if (tpl && fieldEditor) {
@@ -387,17 +398,19 @@
   });
 
   var lastText = null;
-  panel.addEventListener('focusin', function (ev) { if (ev.target.matches('textarea, input[type="text"], input:not([type])')) { lastText = ev.target; } });
+  panel.addEventListener('focusin', function (ev) { if (ev.target.matches('[data-ph]')) { lastText = ev.target; } });
   panel.addEventListener('click', function (ev) {
     var b = ev.target.closest('button');
     if (!b) { return; }
     var s = current();
-    if (b.dataset.insert) {
+    if (b.dataset.insert || b.hasAttribute('data-insert-question')) {
+      var qid = b.hasAttribute('data-insert-question') ? b.closest('details').querySelector('[data-question-picker]').value : '';
+      var token = b.dataset.insert || (qid ? '{frage-id:' + qid + '}' : '');
       var t = lastText && panel.contains(lastText) ? lastText : panel.querySelector('[data-ph]');
-      if (t) {
-        var pos = t.selectionStart || t.value.length;
-        t.value = t.value.slice(0, pos) + b.dataset.insert + t.value.slice(t.selectionEnd || pos);
-        t.focus(); t.selectionStart = t.selectionEnd = pos + b.dataset.insert.length;
+      if (t && token) {
+        var pos = t.selectionStart ?? t.value.length;
+        t.value = t.value.slice(0, pos) + token + t.value.slice(t.selectionEnd ?? pos);
+        t.focus(); t.selectionStart = t.selectionEnd = pos + token.length;
         t.dispatchEvent(new Event('input', { bubbles: true }));
       }
     } else if (b.hasAttribute('data-save-template')) {

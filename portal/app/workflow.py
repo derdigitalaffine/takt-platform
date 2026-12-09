@@ -53,7 +53,7 @@ ACTION_TYPES = {"mail": "E-Mail senden", "status": "Status setzen", "pdf": "Doku
 MAIL_TARGETS = {"applicant": "Antragsteller:in", "case": "Zuständige des Vorgangs", "email": "Feste Adresse"}
 KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_]{0,39}$")
 STEP_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
-TOKEN_RE = re.compile(r"\{(feld|frage):([^{}]{1,200})\}|\{([a-z_]{1,30})\}")
+TOKEN_RE = re.compile(r"\{(feld|frage|frage-id):([^{}]{1,200})\}|\{([a-z_]{1,30})\}")
 REQUEST_TYPES = tuple(fm.form_fields.TYPES) + ("short", "long", "radio", "checkbox", "dropdown", "date", "file", "address", "geo", "text")
 CLOSED = apps.CLOSED
 
@@ -296,42 +296,84 @@ class FormConditionBindingError(ValueError):
     """The draft needs an unambiguous question for every linked form."""
 
 
-def _form_condition_bindings(db, process: Process, definition: dict) -> dict:
-    keys = sorted({step["condition"]["key"] for step in definition["steps"]
-                   if (step.get("condition") or {}).get("source") == "q"})
-    if not keys:
-        return {}
-    previous = version_definition(process.current).get("form_condition_bindings", {})
-    bindings = {}
+def _field_snapshot(question, label):
+    snapshot = {"id": question["id"], "title": question.get("title") or label,
+                "type": question["type"], "options": question.get("options") or []}
+    # Keep the presentation options that fm.display() needs after the schema changes.
+    snapshot.update({key: question[key] for key in ("columns", "unit") if key in question})
+    return snapshot
+
+
+def _placeholder_keys(definition):
+    texts = [definition["end_message"]]
+    for step in definition["steps"]:
+        texts.append(step.get("message", ""))
+        for action in step.get("actions", []):
+            texts.extend(action.get(key, "") for key in ("message", "subject", "body"))
+    return sorted({(m.group(1), m.group(2)) for text in texts for m in TOKEN_RE.finditer(text)
+                   if m.group(1) in ("frage", "frage-id")})
+
+
+def _binding_key(source, key):
+    # Stable ID placeholders and legacy question titles are distinct namespaces.
+    return f"{source}:{key}"
+
+
+def _form_bindings(db, process: Process, definition: dict) -> tuple[dict, dict]:
+    conditions = sorted({step["condition"]["key"] for step in definition["steps"]
+                         if (step.get("condition") or {}).get("source") == "q"})
+    placeholders = _placeholder_keys(definition)
+    if not conditions and not placeholders:
+        return {}, {}
+    previous = version_definition(process.current)
+    condition_bindings, placeholder_bindings = {}, {}
     forms = db.scalars(select(Form).where(Form.process_id == process.id).order_by(Form.id))
     for form in forms:
         ref = str(form.id)
         questions = fm.questions(fm.schema(form))
-        fields = {}
-        for key in keys:
-            # Do not let a label reused by another field silently take over a previous binding.
-            old = previous.get(ref, {}).get(key)
-            if old:
-                matches = [q for q in questions if q.get("id") == old["id"]]
+        old_conditions = previous.get("form_condition_bindings", {}).get(ref, {})
+        old_placeholders = previous.get("form_placeholder_bindings", {}).get(ref, {})
+
+        def resolve(key, old, *, explicit_id=False, followup_allowed=False, usage):
+            # A reused label must never take over an existing binding.
+            if old or explicit_id:
+                qid = old["id"] if old else key
+                matches = [q for q in questions if q.get("id") == qid]
             else:
                 matches = [q for q in questions if (q.get("title") or "").strip().lower() == key.strip().lower()]
+            if not matches and followup_allowed and not old:
+                return None  # Legacy ad-hoc follow-up; never consult the live form for this token.
             if len(matches) != 1 or not matches[0].get("id"):
                 problem = "mehrdeutig" if len(matches) > 1 else "nicht vorhanden"
                 raise FormConditionBindingError(
                     f"Feld „{key}“ im Formular „{form.title}“ (#{form.id}) ist {problem}. "
-                    "Bitte die Prozessbedingung auf ein eindeutig benanntes, vorhandenes Feld setzen.")
-            question = matches[0]
-            fields[key] = {"id": question["id"], "title": question.get("title") or key,
-                           "type": question["type"], "options": question.get("options") or []}
-        bindings[ref] = fields
-    return bindings
+                    f"Bitte {usage} auf ein eindeutig zugeordnetes, vorhandenes Feld setzen.")
+            return _field_snapshot(matches[0], key)
+
+        if conditions:
+            condition_bindings[ref] = {key: resolve(key, old_conditions.get(key), usage="die Prozessbedingung")
+                                       for key in conditions}
+        if placeholders:
+            bound = {}
+            for source, key in placeholders:
+                token = _binding_key(source, key)
+                if token in old_placeholders and old_placeholders[token] is None:
+                    bound[token] = None  # This legacy token was previously reserved for a follow-up.
+                    continue
+                old = (old_placeholders.get(token) or old_conditions.get(key)) if source == "frage" else None
+                bound[token] = resolve(key, old, explicit_id=source == "frage-id", followup_allowed=source == "frage",
+                                       usage="den Platzhalter")
+            placeholder_bindings[ref] = bound
+    return condition_bindings, placeholder_bindings
 
 
 def publish(db, process: Process, actor: User, note: str) -> ProcessVersion:
     definition = definition_of(process)
-    bindings = _form_condition_bindings(db, process, definition)
-    if bindings:
-        definition["form_condition_bindings"] = bindings
+    conditions, placeholders = _form_bindings(db, process, definition)
+    if conditions:
+        definition["form_condition_bindings"] = conditions
+    if placeholders:
+        definition["form_placeholder_bindings"] = placeholders
     number = (process.current.version if process.current else 0) + 1
     version = ProcessVersion(version=number, definition_json=json.dumps(definition, ensure_ascii=False),
                              note=_s(note, 500), published_by=actor.name)
@@ -422,11 +464,19 @@ def corrections(resp: FormResponse) -> dict:
     return out
 
 
-def _value_text(resp: FormResponse, source: str, key: str) -> str:
-    if source == "frage":
-        q = _question_by_title(resp.form, key)
+def _value_text(resp: FormResponse, source: str, key: str, bindings: dict) -> str:
+    if source in ("frage", "frage-id"):
+        token = _binding_key(source, key)
+        if token in bindings:
+            q = bindings[token]
+        elif source == "frage-id":
+            q = next((q for q in fm.questions(fm.schema(resp.form)) if q["id"] == key), None)
+        else:
+            q = _question_by_title(resp.form, key)
         if q:
             return fm.display(q, current_answers(resp).get(q['id']))
+        if source == "frage-id":
+            return ""
         for req in reversed(resp.requests):
             if req.state == 'answered':
                 q = next((q for q in req.items if (q.get('title') or '').strip().lower() == key.strip().lower()), None)
@@ -457,12 +507,14 @@ def placeholders(resp: FormResponse, actor_name: str = "") -> dict:
 
 
 def fill(text: str, resp: FormResponse, actor_name: str = "") -> str:
-    """{aktenzeichen}, {name} … sowie {feld:schluessel} (interne Felder) und {frage:Titel} (Antragsfragen)."""
+    """Render fixed variables, internal fields, and frozen form-answer placeholders."""
     base = placeholders(resp, actor_name)
+    definition = version_definition(resp.process_version)
+    bindings = definition.get("form_placeholder_bindings", {}).get(str(resp.form_id), {})
 
     def repl(m):
         if m.group(1):
-            return _value_text(resp, m.group(1), m.group(2))
+            return _value_text(resp, m.group(1), m.group(2), bindings)
         return base.get(m.group(3), m.group(0))
     return TOKEN_RE.sub(repl, text or "")
 
@@ -1338,6 +1390,27 @@ def responses_of(db, process: Process) -> list[FormResponse]:
     return db.scalars(select(FormResponse).where(FormResponse.ref_no.is_not(None), or_(
         FormResponse.process_version_id.in_(version_ids),
         (FormResponse.process_version_id.is_(None)) & FormResponse.form_id.in_(form_ids)))).all()
+
+
+def shared_question_fields(db, process: Process) -> list[dict]:
+    """Stable IDs that exist exactly once in every form linked to this process."""
+    forms = db.scalars(select(Form).where(Form.process_id == process.id).order_by(Form.id)).all()
+    if not forms:
+        return []
+    by_form = []
+    for form in forms:
+        titles = {}
+        duplicate = set()
+        for question in fm.questions(fm.schema(form)):
+            qid = question.get("id")
+            if not qid or not re.fullmatch(r"[A-Za-z0-9_-]{1,200}", qid):
+                continue
+            if qid in titles:
+                duplicate.add(qid)
+            titles[qid] = question.get("title") or qid
+        by_form.append({qid: title for qid, title in titles.items() if qid not in duplicate})
+    return [{"id": qid, "label": " / ".join(dict.fromkeys(titles[qid] for titles in by_form))}
+            for qid in by_form[0] if all(qid in titles for titles in by_form)]
 
 
 def question_titles(db, process: Process) -> list[str]:
