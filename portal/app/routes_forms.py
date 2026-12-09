@@ -659,15 +659,13 @@ def _private_draft_page(response):
 def _fill_page(request: Request, form: Form, *, preview: bool = False, action: str = "", invite: FormInvite | None = None,
                values: dict | None = None, errors: dict | None = None, page_index: int = 0, status: int = 200,
                previously_submitted: bool = False, account_draft=None, draft_problem=False):
-    if form.internal and not preview:
-        from .form_access import submitting_user
-        with SessionLocal() as db:
-            submitting_user(request, db, form)
+    from .form_access import submitting_user
+    with SessionLocal() as db:
+        member = submitting_user(request, db, form) if form.internal and not preview else session_user(request, db)
     items = fm.schema(form)
     allow_account_draft = not preview and invite is None and action == f"/f/{form.public_token}" and drafts.eligible(form)
     draft_schema = drafts.schema_hash(items) if allow_account_draft else ""
-    with SessionLocal() as db:
-        values = fm.form_fields.profile_values(items, values, session_user(request,db))
+    values = fm.form_fields.profile_values(items, values, member)
     page_list = fm.pages(items)
     for p in page_list:
         for item in p["items"]:
@@ -683,7 +681,8 @@ def _fill_page(request: Request, form: Form, *, preview: bool = False, action: s
         from . import laws
         with SessionLocal() as db:
             legal = laws.form_refs(db, form)
-    response = render(request, "form_fill.html", None, form=form, pages=page_list, preview=preview, action=action,
+    response = render(request, "form_fill.html", member if form.internal and not preview else None,
+                      form=form, pages=page_list, preview=preview, action=action,
                       review=form.review and len(fm.questions(items)) >= 3, legal=legal,
                       invite=invite, values=values or {}, errors=errors or {}, page_index=page_index,
                       types=fm.TYPES, other=fm.OTHER, geo_bundle=geo_bundle,

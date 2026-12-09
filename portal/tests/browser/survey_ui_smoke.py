@@ -261,6 +261,7 @@ def exercise(page):
     expect(second.get_by_role('heading', name='Meine Entwürfe', exact=True)).to_be_visible()
     second.get_by_role('link', name=re.compile('Entwurf fortsetzen')).click()
     expect(second.get_by_role('heading', name='Details', exact=True)).to_be_visible()
+    expect(second.get_by_role('link', name='Anmelden', exact=True)).to_have_count(0)
     no_horizontal_scroll(second)
     capture(second, 'form-account-draft-mobile')
     second.get_by_role('button', name='Zurück', exact=True).click()
