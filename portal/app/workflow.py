@@ -292,8 +292,46 @@ def version_definition(version: ProcessVersion | None) -> dict:
     return data if isinstance(data, dict) and isinstance(data.get("steps"), list) else {"steps": []}
 
 
+class FormConditionBindingError(ValueError):
+    """The draft needs an unambiguous question for every linked form."""
+
+
+def _form_condition_bindings(db, process: Process, definition: dict) -> dict:
+    keys = sorted({step["condition"]["key"] for step in definition["steps"]
+                   if (step.get("condition") or {}).get("source") == "q"})
+    if not keys:
+        return {}
+    previous = version_definition(process.current).get("form_condition_bindings", {})
+    bindings = {}
+    forms = db.scalars(select(Form).where(Form.process_id == process.id).order_by(Form.id))
+    for form in forms:
+        ref = str(form.id)
+        questions = fm.questions(fm.schema(form))
+        fields = {}
+        for key in keys:
+            # Do not let a label reused by another field silently take over a previous binding.
+            old = previous.get(ref, {}).get(key)
+            if old:
+                matches = [q for q in questions if q.get("id") == old["id"]]
+            else:
+                matches = [q for q in questions if (q.get("title") or "").strip().lower() == key.strip().lower()]
+            if len(matches) != 1 or not matches[0].get("id"):
+                problem = "mehrdeutig" if len(matches) > 1 else "nicht vorhanden"
+                raise FormConditionBindingError(
+                    f"Feld „{key}“ im Formular „{form.title}“ (#{form.id}) ist {problem}. "
+                    "Bitte die Prozessbedingung auf ein eindeutig benanntes, vorhandenes Feld setzen.")
+            question = matches[0]
+            fields[key] = {"id": question["id"], "title": question.get("title") or key,
+                           "type": question["type"], "options": question.get("options") or []}
+        bindings[ref] = fields
+    return bindings
+
+
 def publish(db, process: Process, actor: User, note: str) -> ProcessVersion:
     definition = definition_of(process)
+    bindings = _form_condition_bindings(db, process, definition)
+    if bindings:
+        definition["form_condition_bindings"] = bindings
     number = (process.current.version if process.current else 0) + 1
     version = ProcessVersion(version=number, definition_json=json.dumps(definition, ensure_ascii=False),
                              note=_s(note, 500), published_by=actor.name)
@@ -439,12 +477,22 @@ def _num(value):
         return None
 
 
-def evaluate(cond: dict | None, resp: FormResponse) -> bool:
+def evaluate(cond: dict | None, resp: FormResponse, *, definition: dict | None = None) -> bool:
     if not cond:
         return True
     if cond["source"] == "q":
-        q = _question_by_title(resp.form, cond["key"])
-        value = current_answers(resp).get(q["id"]) if q else None
+        key = cond["key"]
+        version = definition if definition is not None else version_definition(resp.process_version)
+        bound = version.get("form_condition_bindings", {}).get(str(resp.form_id))
+        if bound is not None:
+            # A bound condition never consults today's form, even when the question has been removed.
+            question = bound.get(key)
+            if not question:
+                return False
+        else:
+            # Existing versions and forms linked after publication have no historical binding yet.
+            question = _question_by_title(resp.form, key)
+        value = current_answers(resp).get(question["id"]) if question else None
     elif cond["source"] == "f":
         value = resp.fields.get(cond["key"])
     else:
@@ -615,7 +663,8 @@ def _set_status(db, resp: FormResponse, status: str, text: str = "", inform: boo
 
 def _advance(db, resp: FormResponse, index: int, actor_name: str) -> None:
     """Führt den Prozess ab Schritt `index` aus, bis ein Schritt auf Menschen wartet oder das Ende erreicht ist."""
-    steps = steps_of(resp)
+    definition = version_definition(resp.process_version)
+    steps = definition.get("steps", [])
     guard = 0
     while index < len(steps):
         guard += 1
@@ -623,7 +672,7 @@ def _advance(db, resp: FormResponse, index: int, actor_name: str) -> None:
             _event(resp, "process", "Prozess angehalten: zu viele Schritte hintereinander (Schleife?)")
             return
         step = steps[index]
-        if not evaluate(step.get("condition"), resp):
+        if not evaluate(step.get("condition"), resp, definition=definition):
             resp.tasks.append(ApplicationTask(step_id=step["id"], name=step["name"], kind=step["type"], state="skipped",
                                               completed_at=utcnow(), comment="Bedingung nicht erfüllt"))
             index += 1
