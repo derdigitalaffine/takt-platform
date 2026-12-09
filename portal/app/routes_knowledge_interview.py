@@ -130,28 +130,29 @@ def _provider_identity(provider):
 
 
 def _failure_message(exc):
-    if isinstance(exc, (TimeoutError, ai_provider.AIProviderTimeout)):
+    kind = ai_provider.failure_kind(exc)
+    if kind == "timeout":
         return ("Das Modell hat nicht rechtzeitig geantwortet. Versuche es erneut, nachdem das Modell "
                 "gestartet ist, oder sende einen kürzeren Abschnitt.")
-    if isinstance(exc, ai_provider.AIOutputBlocked):
+    if kind == "blocked":
         return "Der Modellanbieter hat die Antwort verweigert oder gefiltert. Deine Eingabe wurde nicht ausgewertet; du kannst sie manuell übernehmen."
-    if isinstance(exc, ai_provider.AIUnexpectedToolCall):
+    if kind == "unexpected_tool":
         return "Das Modell hat einen Werkzeugaufruf statt einer Interviewantwort geliefert. Prüfe das zugewiesene Interviewmodell oder übernimm die Antwort manuell."
-    if isinstance(exc, ai_provider.AIOutputTruncated):
+    if kind == "truncated":
         return "Das Modell hat seine Ausgabe abgebrochen, bevor die fertige Antwort vorlag. Versuche einen kürzeren Abschnitt."
-    if isinstance(exc, ai_provider.AIContextLimit):
+    if kind == "context_limit":
         return "Das Modell meldet ein Kontextlimit. Versuche einen kürzeren Abschnitt oder prüfe das Kontextfenster des Modells."
-    if isinstance(exc, ai_provider.AIProviderUnavailable):
+    if kind == "unavailable":
         return "TAKT konnte den Modellanbieter nicht erreichen. Prüfe, ob er läuft und vom Portal aus erreichbar ist."
     if isinstance(exc, ai_provider.AIProviderHTTPError):
         code = exc.status_code
-        if code in {401, 403}:
+        if kind == "access":
             return f"Der Modellanbieter verweigert den Zugriff (HTTP {code}). Prüfe den API-Zugang und die Modellfreigabe."
-        if code == 404:
+        if kind == "not_found":
             return "Der Modellanbieter findet das Modell oder den API-Pfad nicht (HTTP 404). Prüfe beides in der KI-Konfiguration."
-        if code == 429:
+        if kind == "rate_limit":
             return "Der Modellanbieter hat sein Anfragelimit erreicht (HTTP 429). Warte kurz und versuche es erneut."
-        if code in {400, 422}:
+        if kind == "request_format":
             return f"Der Modellanbieter lehnt das Anfrageformat ab (HTTP {code}). Prüfe Modell und OpenAI-kompatiblen API-Endpunkt."
         return f"Der Modellanbieter meldet HTTP {code}. Prüfe seinen Status und versuche es erneut."
     return "TAKT hat keine nutzbare Antwort vom Modellanbieter erhalten. Prüfe den Provider mit dem Test in der KI-Konfiguration."
