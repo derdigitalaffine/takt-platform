@@ -129,9 +129,26 @@ async def form_application_save(request: Request, form_id: int, user: User = Dep
         aid = str(data.get("dms_area_id", ""))
         from .db import DmsArea
         form.dms_area_id = int(aid) if aid.isdigit() and db.get(DmsArea, int(aid)) else None
+    process_problem = ""
     if "process_id" in data:
-        pid = str(data.get("process_id", ""))
-        form.process_id = int(pid) if pid.isdigit() and db.get(Process, int(pid)) else None
+        pid = str(data["process_id"]).strip()
+        if not pid:
+            form.process_id = None
+        elif pid != str(form.process_id):
+            valid_pk = (re.fullmatch(r"[0-9]{1,19}", pid)
+                        and 0 < int(pid) <= 2**63 - 1)
+            process = db.get(Process, int(pid)) if valid_pk else None
+            if process is None:
+                process_problem = "Der ausgewählte Prozess ist nicht verfügbar."
+            else:
+                try:
+                    workflow.check_form_process_link(form, process)
+                except workflow.FormConditionBindingError as exc:
+                    process_problem = (str(exc) if user.can("processes") else
+                                       "Der Prozess benötigt ein fehlendes oder nicht eindeutig zuordenbares "
+                                       "Formularfeld. Bitte die zuständige Prozessredaktion um Prüfung.")
+                else:
+                    form.process_id = process.id
     if "legal_law" in data:
         from . import laws
         form.legal_json = json.dumps(laws.clean_form_refs(db, data.getlist("legal_law"), data.getlist("legal_para")),
@@ -159,7 +176,12 @@ async def form_application_save(request: Request, form_id: int, user: User = Dep
         from .security import new_link_token
         form.public_token = new_link_token()   # Anträge im Katalog brauchen einen öffentlichen Link
     db.commit()
-    flash(request, "Antragseinstellungen gespeichert." + (" Das Formular ist jetzt ein Online-Antrag." if form.kind == "application" else ""))
+    if process_problem:
+        flash(request, f"Prozesszuordnung nicht geändert. {process_problem} "
+                       "Die übrigen Einstellungen wurden gespeichert.", "error")
+    else:
+        flash(request, "Antragseinstellungen gespeichert."
+                       + (" Das Formular ist jetzt ein Online-Antrag." if form.kind == "application" else ""))
     return redirect(f"/forms/{form.id}/application")
 
 
