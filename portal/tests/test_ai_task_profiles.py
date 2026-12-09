@@ -134,3 +134,83 @@ def test_catalog_rejects_malformed_list(monkeypatch):
         monkeypatch.setattr(ai_provider, "_request", wrong)
         with pytest.raises(ai_provider.AIProviderError):
             asyncio.run(ai_provider.list_model_details(provider))
+
+
+@pytest.mark.parametrize("change", ["provider", "endpoint", "model", "conversation"])
+def test_detached_agent_context_stays_with_its_original_scope(monkeypatch, change):
+    """All recipients are synthetic and the real transport is never called."""
+    import json
+    from app.ai_models import AIConversation, AIMessage
+
+    settings(module_ai="1")
+    first = _make_provider("temporary context A")
+    second = _make_provider("temporary context B")
+    marker = "Fiktiver Bezug Komet-12345"
+    calls = []
+
+    async def complete(provider, messages, **options):
+        calls.append((provider.id, tuple(m["content"] for m in messages)))
+        if options["max_tokens"] == 650:
+            return json.dumps({"searches": []})
+        return json.dumps({"actions": [], "message": "Testantwort"})
+
+    monkeypatch.setattr(ai_provider, "complete", complete)
+    chats = []
+    with SessionLocal() as db:
+        profile = db.get(AITaskProfile, "portal_plan")
+        old = (profile.provider_id, profile.model_id) if profile else None
+        if not profile:
+            profile = AITaskProfile(task="portal_plan")
+            db.add(profile)
+        profile.provider_id, profile.model_id = first, "test-model"
+        if change == "conversation":
+            user = db.scalar(select(User).where(User.email == ADMIN[0]))
+            available = [AIConversation(owner_id=user.id, provider_id=second) for _ in range(2)]
+            db.add_all(available)
+            db.flush()
+            chats = [chat.id for chat in available]
+        db.commit()
+
+    try:
+        c = login(*ADMIN)
+        csrf = csrf_of(c.get("/").text)
+
+        def plan(text, *, chat_id=0):
+            calls.clear()
+            response = c.post("/agent/plan", data=dict(csrf=csrf, chat_id=chat_id, prompt="/takt " + text))
+            assert response.status_code == 200, response.text
+            assert len(calls) == 2
+
+        initial_chat = chats[0] if chats else 0
+        plan(marker, chat_id=initial_chat)
+        plan("Ergänzung im selben Auftrag.", chat_id=initial_chat)
+        assert all(any(marker in msg for msg in messages) for _, messages in calls)
+
+        with SessionLocal() as db:
+            profile = db.get(AITaskProfile, "portal_plan")
+            if change == "provider":
+                profile.provider_id = second
+            elif change == "endpoint":
+                db.get(AIProvider, first).base_url = "https://different-recipient.example.invalid/v1"
+            elif change == "model":
+                profile.model_id = "another-model"
+            db.commit()
+
+        plan("Ein neuer Auftrag.", chat_id=chats[1] if chats else 0)
+        assert all(not any(marker in msg or "Ergänzung im selben Auftrag" in msg for msg in messages)
+                   for _, messages in calls)
+        with SessionLocal() as db:
+            assert not db.scalars(select(AIMessage).where(AIMessage.conversation_id.in_(chats))).all()
+    finally:
+        with SessionLocal() as db:
+            for chat_id in chats:
+                db.delete(db.get(AIConversation, chat_id))
+            profile = db.get(AITaskProfile, "portal_plan")
+            if old:
+                profile.provider_id, profile.model_id = old
+            else:
+                db.delete(profile)
+            db.flush()
+            db.delete(db.get(AIProvider, first))
+            db.delete(db.get(AIProvider, second))
+            db.commit()
