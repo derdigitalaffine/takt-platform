@@ -70,8 +70,14 @@
             </div>
           </div>
           <div class="col-12"><label class="form-label" for="ai-base">OpenAI-kompatible Basis-URL</label>
-            <input class="form-control" type="url" id="ai-base" name="base_url" maxlength="500" value="{{ selected.base_url if selected else '' }}" placeholder="https://llm.example.org/api" required>
-            <div class="form-text">Den tatsächlichen API-Basispfad eingeben, auch <code>/api</code> möglich. TAKT ergänzt <code>/models</code> und <code>/chat/completions</code>; kein erzwungenes <code>/v1</code>.</div></div>
+            <input class="form-control" type="url" id="ai-base" name="base_url" maxlength="500" value="{{ selected.base_url if selected else '' }}" placeholder="https://llm.example.org/api" aria-describedby="ai-base-help" {{ 'readonly' if selected else 'required' }}>
+            <div class="form-text" id="ai-base-help">
+              {% if selected %}
+              Die Adresse bleibt fest, damit bestehende Chats nicht an einen anderen Server gesendet werden. Für eine andere Adresse <a href="/admin/ai">neuen Provider anlegen</a>.
+              {% else %}
+              Den tatsächlichen API-Basispfad eingeben, auch <code>/api</code> möglich. TAKT ergänzt <code>/models</code> und <code>/chat/completions</code>; kein erzwungenes <code>/v1</code>.
+              {% endif %}
+            </div></div>
           <div class="col-md-6"><label class="form-label" for="ai-text-key">Text-API-Schlüssel</label>
             <input class="form-control" type="password" id="ai-text-key" name="text_key" autocomplete="new-password" placeholder="{{ masked_text or 'Neuen Schlüssel sicher eintragen' }}">
             <div class="form-text">Leer lassen, um einen bereits gespeicherten Schlüssel beizubehalten.</div></div>
