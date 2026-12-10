@@ -32,7 +32,8 @@ def _url(row):
 
 def _page(request, db, user, row, space, *, answer="", error="", code=200,
           decision_after=-1, decision_values=None, decision_error="", view="interview", ai_error=False,
-          submitted_role_context=None, clarification="", confirm_provider=False, provider_changed_in_flight=False):
+          submitted_role_context=None, clarification="", confirm_provider=False, provider_changed_in_flight=False,
+          recovered_answer=""):
     state = json.loads(row.state_json)
     status = interview_provider_status(db, user, space) if not row.finished else None
     provider = status.provider if status else None
@@ -73,7 +74,7 @@ def _page(request, db, user, row, space, *, answer="", error="", code=200,
                       use_role_context=state.get("include_role_context", False) if submitted_role_context is None
                       else submitted_role_context,
                       ai_error=ai_error, manual_answer_limit=interview.MAX_FACT,
-                      step_action=step_action, answer=answer, error=error,
+                      step_action=step_action, answer=answer, error=error, recovered_answer=recovered_answer,
                       decision_steps=decision_steps, selected_after=selected_after,
                       decision_values=decision_values or model_decisions.get(selected_after, {}),
                       decision_hint=state.get("decision_hints", {}).get(str(selected_after), ""),
@@ -87,6 +88,22 @@ def _page(request, db, user, row, space, *, answer="", error="", code=200,
     return response
 
 
+class _InterviewChanged(HTTPException):
+    def __init__(self):
+        super().__init__(409, "Das Interview wurde inzwischen geändert oder abgeschlossen.")
+
+
+def _answer_conflict(request, db, user, row, space, answer):
+    # Recover only inside a still-editable interview. Keep the older answer
+    # outside every form so the newest question cannot inherit it by accident.
+    if row.finished or not 1 <= len(answer) <= interview.MAX_ANSWER or not answer.strip():
+        raise _InterviewChanged()
+    return _page(request, db, user, row, space, code=409, recovered_answer=answer,
+                 submitted_role_context=False,
+                 error="Das Interview wurde inzwischen in einem anderen Tab oder auf einem anderen Gerät geändert. "
+                       "Du siehst unten den aktuellen Stand. Deine Antwort wurde nicht übernommen.")
+
+
 def _advance(db, row, version, **fields):
     updated = db.execute(update(KnowledgeInterview).where(
         KnowledgeInterview.id == row.id, KnowledgeInterview.version == version,
@@ -94,7 +111,7 @@ def _advance(db, row, version, **fields):
     ).values(version=version + 1, updated_at=utcnow(), **fields))
     if updated.rowcount != 1:
         db.rollback()
-        raise HTTPException(409, "Das Interview wurde inzwischen geändert. Bitte lade die Seite neu.")
+        raise _InterviewChanged()
 
 
 @app.get("/wissen/interviews")
@@ -227,7 +244,7 @@ async def answer_interview(request: Request, interview_id: int, version: int = F
                            user: User = Depends(current_user), db: Session = Depends(get_db)):
     row, space = _owned(db, user, interview_id)
     if row.version != version or row.finished:
-        raise HTTPException(409, "Das Interview wurde inzwischen geändert oder abgeschlossen.")
+        return _answer_conflict(request, db, user, row, space, answer)
     state = json.loads(row.state_json)
     question = interview.next_question(state)
     if command in {"add_step", "close_steps"}:
@@ -291,7 +308,7 @@ async def answer_interview(request: Request, interview_id: int, version: int = F
             def current_interview():
                 row, space = _owned(db, user, interview_id)
                 if row.finished or row.version != version:
-                    raise HTTPException(409, "Das Interview wurde inzwischen geändert.")
+                    raise _InterviewChanged()
                 return row, space
 
             def current():
@@ -319,6 +336,9 @@ async def answer_interview(request: Request, interview_id: int, version: int = F
                 except (ai_provider.AIProviderError, TimeoutError) as exc:
                     failure = exc
                 row, space, _ = current()
+            except _InterviewChanged:
+                row, space = _owned(db, user, interview_id)
+                return _answer_conflict(request, db, user, row, space, answer)
             except _ProviderApprovalChanged as exc:
                 # Do not catch a revoked interview ACL or concurrent advance.
                 # Only echo text in the same still-authorized form.
@@ -363,7 +383,11 @@ async def answer_interview(request: Request, interview_id: int, version: int = F
                          error="Keine eindeutige Angabe übernommen. Formuliere konkreter oder markiere den Punkt als offen.")
     else:
         raise HTTPException(422, "Diese Aktion passt nicht zum aktuellen Interviewschritt.")
-    _advance(db, row, version, state_json=json.dumps(state, ensure_ascii=False))
+    try:
+        _advance(db, row, version, state_json=json.dumps(state, ensure_ascii=False))
+    except _InterviewChanged:
+        row, space = _owned(db, user, interview_id)
+        return _answer_conflict(request, db, user, row, space, answer)
     db.commit()
     return redirect(_url(row))
 

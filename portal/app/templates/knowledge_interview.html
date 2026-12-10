@@ -23,6 +23,14 @@
     {% if error %}<div class="alert alert-danger" role="alert"><p class="{{'mb-1' if ai_error and answer else 'mb-0'}}">{{error}}</p>
       {% if ai_error and answer %}<p class="small mb-0">Dein Text steht weiterhin im Eingabefeld. Es wurde keine neue Interviewantwort gespeichert.</p>{% endif %}
     </div>{% endif %}
+    {% if recovered_answer %}
+    <section class="knowledge-form-card mb-3" aria-labelledby="interview-recovery-title">
+      <h2 class="h6" id="interview-recovery-title">Nicht übernommene Antwort</h2>
+      <p class="small" id="interview-recovery-hint">Kopiere den Text bei Bedarf. Prüfe zuerst die aktuelle Frage. TAKT fügt ihn dort nicht automatisch ein.</p>
+      <label class="form-label fw-semibold" for="interview-recovered-answer">Dein bisheriger Text (nur zum Kopieren)</label>
+      <textarea class="form-control" id="interview-recovered-answer" rows="4" aria-describedby="interview-recovery-hint" readonly>{{recovered_answer}}</textarea>
+    </section>
+    {% endif %}
     {% if review_view %}
       <div class="interview-review-grid">
         <section class="knowledge-form-card" aria-labelledby="preview-title">
