@@ -68,7 +68,7 @@
   }
   function condText(c) {
     if (!c) { return ''; }
-    var key = c.source === 'step' ? ((byId(def.steps, c.key) || {}).name || '?') : c.key;
+    var key = c.source === 'step' ? stepName(c.key) : c.key;
     var src = { q: '„' + key + '“', f: 'Feld „' + key + '“', step: 'Ergebnis „' + key + '“' }[c.source];
     return 'nur wenn ' + src + ' ' + D.ops[c.op] + (c.op === 'filled' || c.op === 'empty' ? '' : ' „' + c.value + '“');
   }
@@ -83,8 +83,8 @@
       if (s.type === 'task' && (s.checklist || []).length) { chips.push('<span><i class="fa-solid fa-list-check me-1"></i>' + s.checklist.length + '</span>'); }
       if (s.type === 'auto') { chips.push('<span><i class="fa-solid fa-bolt me-1"></i>' + (s.actions || []).map(function (a) { return D.actionTypes[a.type]; }).join(', ') + '</span>'); }
       var jump = '';
-      if (s.goto) { jump = '<div class="small text-primary mt-1"><i class="fa-solid fa-turn-up me-1"></i>danach weiter mit „' + esc((byId(def.steps, s.goto) || {}).name) + '“</div>'; }
-      if (s.type === 'approval' && s.on_reject && s.on_reject !== 'end') { jump += '<div class="small text-danger mt-1"><i class="fa-solid fa-rotate-left me-1"></i>bei Ablehnung zurück zu „' + esc((byId(def.steps, s.on_reject) || {}).name) + '“</div>'; }
+      if (s.goto) { jump = '<div class="small text-primary mt-1"><i class="fa-solid fa-turn-up me-1"></i>danach weiter mit „' + esc(stepName(s.goto)) + '“</div>'; }
+      if (s.type === 'approval' && s.on_reject && s.on_reject !== 'end') { jump += '<div class="small text-danger mt-1"><i class="fa-solid fa-rotate-left me-1"></i>bei Ablehnung zurück zu „' + esc(stepName(s.on_reject)) + '“</div>'; }
       if (s.type === 'approval' && s.on_reject === 'end') { jump += '<div class="small text-danger mt-1"><i class="fa-solid fa-ban me-1"></i>bei Ablehnung: Ende (' + esc(D.statuses[s.reject_status || 'rejected']) + ')</div>'; }
       h += '<div class="card pe-step pe-' + s.type + (s.id === selected ? ' active' : '') + ' mb-0" data-id="' + esc(s.id) + '" tabindex="0" role="button" aria-pressed="' + (s.id === selected) + '">' +
         '<div class="card-body py-2 px-3 d-flex gap-2 align-items-start">' +
@@ -138,6 +138,15 @@
   var otherSteps = function (s, first) {
     return [['', first]].concat(def.steps.filter(function (x) { return x.id !== s.id; }).map(function (x) { return [x.id, (stepIndex(x.id) + 1) + '. ' + x.name]; }));
   };
+  function keepMissingChoice(options, value) {
+    if (value && !options.some(function (item) { return item[0] === value; })) {
+      options.push([value, '– Dieser Schritt ist hier nicht verfügbar –']);
+    }
+    return options;
+  }
+  function stepName(id) {
+    return (byId(def.steps, id) || {}).name || 'Fehlender Schritt';
+  }
   var stableFields = D.stableQuestionFields || [];
   var stablePicker = stableFields.length ? '<div class="mt-2 d-flex flex-wrap align-items-end gap-2">' +
     '<label class="form-label mb-0 flex-grow-1">Antwort aus dem Antragsformular<select class="form-select form-select-sm" data-question-picker>' +
@@ -180,7 +189,7 @@
       var fs = fieldsBefore(s);
       keyHtml = fs.length ? sel('condition.key', [['', '– Feld wählen –']].concat(fs), c.key) : '<div class="small text-danger">Kein früherer Schritt erfasst interne Felder.</div>';
     } else {
-      keyHtml = sel('condition.key', [['', '– Schritt wählen –']].concat(def.steps.slice(0, Math.max(stepIndex(s.id), 0)).filter(function (x) { return x.type !== 'auto'; }).map(function (x) { return [x.id, x.name]; })), c.key);
+      keyHtml = sel('condition.key', keepMissingChoice([['', '– Schritt wählen –']].concat(def.steps.slice(0, Math.max(stepIndex(s.id), 0)).filter(function (x) { return x.type !== 'auto'; }).map(function (x) { return [x.id, x.name]; })), c.key), c.key, 'aria-label="Bezugsschritt für Bedingung"');
     }
     h += '<div class="row g-2 mt-1">' +
       lbl('Wenn', sel('condition.source', [['q', 'Antwort auf Antragsfrage'], ['f', 'Internes Feld'], ['step', 'Ergebnis eines Schritts']], c.source), 'col-sm-4') +
@@ -279,12 +288,12 @@
     }
     if (s.type === 'approval') {
       h += section('Freigabe', 'fa-stamp', sw('four_eyes', 'Vier-Augen-Prinzip: wer den vorigen Schritt erledigt hat, darf nicht freigeben', s.four_eyes) +
-        '<div class="row g-2 mt-1">' + lbl('Bei Ablehnung', sel('on_reject', [['end', 'Vorgang beenden']].concat(def.steps.filter(function (x) { return x.id !== s.id; }).map(function (x) { return [x.id, 'zurück zu: ' + (stepIndex(x.id) + 1) + '. ' + x.name]; })), s.on_reject || 'end'), 'col-sm-6') +
+        '<div class="row g-2 mt-1">' + lbl('Bei Ablehnung', sel('on_reject', keepMissingChoice([['end', 'Vorgang beenden']].concat(def.steps.filter(function (x) { return x.id !== s.id; }).map(function (x) { return [x.id, 'weiter zu: ' + (stepIndex(x.id) + 1) + '. ' + x.name]; })), s.on_reject), s.on_reject || 'end', 'aria-label="Bei Ablehnung"'), 'col-sm-6') +
         (s.on_reject === 'end' ? lbl('Status bei Ablehnung', sel('reject_status', statusOpts(), s.reject_status || 'rejected'), 'col-sm-6') : '') + '</div>');
     }
     if (s.type === 'task' || s.type === 'approval') {
       h += section('Zuständigkeit & Frist', 'fa-user-tie', assignHtml(s));
-      h += section('Danach', 'fa-arrow-right', sel('goto', otherSteps(s, 'weiter mit dem nächsten Schritt'), s.goto || '') + '<div class="form-text">Für Schleifen oder um Schritte zu überspringen' + (s.type === 'approval' ? ' (nach der Genehmigung)' : '') + '.</div>');
+      h += section('Danach', 'fa-arrow-right', sel('goto', keepMissingChoice(otherSteps(s, 'weiter mit dem nächsten Schritt'), s.goto), s.goto || '', 'aria-label="Danach"') + '<div class="form-text">Für Schleifen oder um Schritte zu überspringen' + (s.type === 'approval' ? ' (nach der Genehmigung)' : '') + '.</div>');
     }
     if (s.type === 'request') {
       h += section('Wer legt fest, was nachgefordert wird?', 'fa-user-pen', sel('compose', [['auto', 'Fest im Prozess – wird automatisch verschickt'], ['clerk', 'Sachbearbeitung wählt beim Erreichen des Schritts']], s.compose || 'auto') +
@@ -466,18 +475,15 @@
       var go = function () {
         var i = stepIndex(s.id);
         def.steps.splice(i, 1);
-        def.steps.forEach(function (x) {   // Verweise auf den gelöschten Schritt aufräumen
-          if (x.goto === s.id) { x.goto = ''; }
-          if (x.on_reject === s.id) { x.on_reject = 'end'; }
-          if (x.condition && x.condition.source === 'step' && x.condition.key === s.id) { x.condition = null; }
-        });
         selected = def.steps.length ? def.steps[Math.min(i, def.steps.length - 1)].id : 'end';
         markDirty(); render();
       };
+      var used = def.steps.some(function (x) { return x.id !== s.id && (x.goto === s.id || x.on_reject === s.id || (x.condition && x.condition.source === 'step' && x.condition.key === s.id)); });
+      var promptText = '„' + s.name + '“ wird aus dem Entwurf entfernt.' + (used ? ' Verweise bleiben sichtbar und müssen vor der Veröffentlichung korrigiert werden.' : '');
       if (window.Swal) {
-        Swal.fire({ title: 'Schritt löschen?', text: '„' + s.name + '“ wird aus dem Entwurf entfernt.', icon: 'warning', showCancelButton: true,
+        Swal.fire({ title: 'Schritt löschen?', text: promptText, icon: 'warning', showCancelButton: true,
           confirmButtonText: 'Löschen', cancelButtonText: 'Abbrechen', confirmButtonColor: '#dc3545' }).then(function (r) { if (r.isConfirmed) { go(); } });
-      } else if (confirm('Schritt löschen?')) { go(); }
+      } else if (confirm(promptText)) { go(); }
     } else if (b.hasAttribute('data-dup-step')) {
       var copy = JSON.parse(JSON.stringify(s)); copy.id = uid(); copy.name = s.name + ' (Kopie)';
       def.steps.splice(stepIndex(s.id) + 1, 0, copy); selected = copy.id; markDirty(); render();
@@ -509,6 +515,32 @@
     box.classList.toggle('d-none', !hints.length);
     return hints;
   }
+  var referenceBox = document.getElementById('pe-reference-errors');
+  function showReferenceErrors(errors) {
+    var ul = document.getElementById('pe-reference-list');
+    ul.replaceChildren();
+    errors.forEach(function (item) {
+      var row = ul.appendChild(document.createElement('li'));
+      row.append(document.createTextNode(item.message + ' '));
+      var button = row.appendChild(document.createElement('button'));
+      button.type = 'button';
+      button.className = 'btn btn-link btn-sm p-0';
+      button.textContent = 'Schritt öffnen';
+      button.dataset.fixStep = item.step_id;
+      button.dataset.fixField = item.field;
+    });
+    referenceBox.classList.toggle('d-none', !errors.length);
+  }
+  referenceBox.addEventListener('click', function (event) {
+    var button = event.target.closest('[data-fix-step]');
+    if (!button || !byId(def.steps, button.dataset.fixStep)) { return; }
+    selected = button.dataset.fixStep;
+    render();
+    var field = Array.prototype.find.call(panel.querySelectorAll('[data-p]'), function (input) {
+      return input.dataset.p === button.dataset.fixField;
+    });
+    (field || panel.querySelector('[data-p="name"]'))?.focus();
+  });
   function save() {
     var body = new URLSearchParams();
     body.append('csrf', csrf);
@@ -528,6 +560,7 @@
         dirty = false; savebar.classList.remove('dirty');
         stateEl.textContent = data.changed ? 'Gespeichert – noch nicht veröffentlicht' : 'Gespeichert';
         showHints(data.hints);
+        showReferenceErrors(data.reference_errors || []);
         renderList();
         return data;
       })
@@ -540,11 +573,15 @@
   var modal = document.getElementById('pe-publish');
   document.getElementById('pe-publish-open').addEventListener('click', function () {
     save().then(function (data) {
+      if ((data.reference_errors || []).length) {
+        referenceBox.querySelector('button').focus();
+        return;
+      }
       var hb = document.getElementById('pe-publish-hints');
       hb.innerHTML = data.hints.length ? '<strong>Bitte vorher prüfen:</strong><ul class="mb-0 ps-3">' + data.hints.map(function (h) { return '<li>' + esc(h) + '</li>'; }).join('') + '</ul>' : '';
       hb.classList.toggle('d-none', !data.hints.length);
       bootstrap.Modal.getOrCreateInstance(modal).show();
-    });
+    }).catch(function () {});
   });
   window.addEventListener('beforeunload', function (ev) { if (dirty) { ev.preventDefault(); ev.returnValue = ''; } });
   document.getElementById('pe-publish-form').addEventListener('submit', function () { dirty = false; });

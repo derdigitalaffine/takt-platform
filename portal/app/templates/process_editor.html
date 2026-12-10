@@ -33,6 +33,13 @@
   </div>
 </form>
 
+<div id="pe-reference-errors" class="alert alert-danger small {{ 'd-none' if not editor.referenceErrors }}" role="alert">
+  <h2 class="h6 mb-1">Veröffentlichung blockiert</h2>
+  <ul id="pe-reference-list" class="mb-0 ps-3">
+    {% for item in editor.referenceErrors %}<li>{{ item.message }} <button type="button" class="btn btn-link btn-sm p-0" data-fix-step="{{ item.step_id }}" data-fix-field="{{ item.field }}">Schritt öffnen</button></li>{% endfor %}
+  </ul>
+</div>
+
 <div id="pe-hints" class="alert alert-warning small py-2 {{ 'd-none' if not hints }}" role="status"><div class="fw-semibold mb-1"><i class="fa-solid fa-lightbulb me-1"></i>Hinweise</div><ul class="mb-0 ps-3" id="pe-hint-list">{% for h in hints %}<li>{{ h }}</li>{% endfor %}</ul></div>
 
 <div class="row g-4">
