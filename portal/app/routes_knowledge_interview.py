@@ -261,7 +261,14 @@ async def answer_interview(request: Request, interview_id: int, version: int = F
                     or not hmac.compare_digest(expected, provider_scope)):
                 return _page(request, db, user, row, space, answer=answer, code=409, ai_error=command,
                              submitted_role_context=include_role_context, confirm_provider=True)
-            rate_limit(request, "wissen-interview-ai", limit=10, window=60, key=str(user.id))
+            try:
+                rate_limit(request, "wissen-interview-ai", limit=10, window=60, key=str(user.id))
+            except HTTPException as exc:
+                if exc.status_code != 429:
+                    raise
+                return _page(request, db, user, row, space, answer=answer, code=429, ai_error=command,
+                             submitted_role_context=include_role_context,
+                             error="Zu viele KI-Anfragen in kurzer Zeit. Warte kurz oder fahre jetzt ohne KI fort.")
             allowed, filled = interview.model_context(state, question)
             candidates = interview.question_candidates(state, question)
             identity = _provider_identity(provider)
