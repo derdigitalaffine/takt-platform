@@ -15,6 +15,8 @@ import httpx
 from .security import decrypt
 
 MAX_RESPONSE_BYTES = 2_000_000
+_CONTEXT_LIMIT_MESSAGE = ("Das KI-Modell hat das Eingabekontextlimit überschritten. "
+                          "Kürze die Anfrage oder verwende weniger Quellen.")
 
 
 class AIProviderError(Exception):
@@ -134,6 +136,17 @@ def _context_error(data):
     } for name in ("code", "type"))
 
 
+def _guard_response_error(data: dict) -> None:
+    """Fail closed on error envelopes even when the HTTP transport succeeded."""
+    error = data.get("error")
+    if error is None or error is False:
+        return
+    if _context_error(data):
+        raise AIContextLimit(_CONTEXT_LIMIT_MESSAGE)
+    # Error contents may contain configuration, prompts or uploaded text.
+    raise AIProviderError("Der KI-Provider meldet einen Fehler in der Antwort.")
+
+
 def _unsupported_reasoning(data):
     error = data.get("error")
     codes = {"unsupported_parameter", "unsupported_value", "unknown_parameter",
@@ -159,11 +172,11 @@ async def _check_response(response, *, payload=None):
     if response.status_code == 429:
         raise AIProviderHTTPError(429, "Das Anfragelimit des KI-Providers ist erreicht (429).")
     if response.status_code == 413:
-        raise AIContextLimit("Das KI-Modell hat das Eingabekontextlimit überschritten.")
+        raise AIContextLimit(_CONTEXT_LIMIT_MESSAGE)
     if response.status_code in (400, 422):
         details = await _error_object(response)
         if _context_error(details):
-            raise AIContextLimit("Das KI-Modell hat das Eingabekontextlimit überschritten.")
+            raise AIContextLimit(_CONTEXT_LIMIT_MESSAGE)
         if payload and "reasoning_effort" in payload and _unsupported_reasoning(details):
             raise AIUnsupportedReasoning("Der KI-Provider unterstützt die angeforderte Thinking-Option nicht.")
     if response.status_code >= 400:
@@ -206,6 +219,7 @@ async def _request(provider, operation: str, key_enc: str, *, payload: dict | No
                     raise AIProviderError("Die Antwort des KI-Providers ist kein gültiges JSON.") from exc
                 if not isinstance(result, dict):
                     raise AIProviderError("Die Antwort des KI-Providers hat ein ungültiges Format.")
+                _guard_response_error(result)
                 return result
     except AIProviderError:
         raise
@@ -407,8 +421,7 @@ async def stream_completion(provider, messages: list[dict], *, image: bool = Fal
                             raise AIProviderError("Ungültige Streaming-Nachricht des KI-Providers.") from exc
                         if not isinstance(obj, dict):
                             raise AIProviderError("Ungültiges Streaming-Format.")
-                        if obj.get("error"):
-                            raise AIProviderError("Der KI-Provider hat den Stream mit einem Fehler abgebrochen.")
+                        _guard_response_error(obj)
                         choices = obj.get("choices")
                         if not isinstance(choices, list) or not choices:
                             continue

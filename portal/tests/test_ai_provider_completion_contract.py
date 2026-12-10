@@ -132,7 +132,47 @@ def test_http_errors_have_same_safe_class_in_both_transports(monkeypatch, stream
     assert "interner Providertext" not in str(error.value)
 
 
-def test_chat_does_not_save_partial_answer_when_provider_filters_at_end(monkeypatch):
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("envelope, expected, message", [
+    ({"error": {"code": "context_length_exceeded", "message": "interner Providertext"}},
+     ai_provider.AIContextLimit, "Eingabekontextlimit"),
+    ({"error": {"type": "some_provider_failure", "message": "interner Providertext"}},
+     ai_provider.AIProviderError, "einen Fehler"),
+    ({"error": {}}, ai_provider.AIProviderError, "einen Fehler"),
+])
+def test_model_error_inside_success_response_stops_both_transports(monkeypatch, stream, envelope, expected, message):
+    # A simultaneous text choice or later terminator cannot turn an error into a success.
+    choice = {"content": "diesen Text nicht übernehmen"}
+    if stream:
+        failure = {**envelope, "choices": [{"delta": choice, "finish_reason": "stop"}]}
+        response = stream_response(event({"content": "erster Teil"}), "data: " + json.dumps(failure) + "\n\n",
+                                   "data: [DONE]\n\n")
+    else:
+        response = httpx.Response(200, json={**envelope, "choices": [{"message": choice, "finish_reason": "stop"}]})
+    calls = model_transport(monkeypatch, response)
+    fragments = []
+    with pytest.raises(expected, match=message) as error:
+        read(stream, fragments)
+    assert "interner Providertext" not in str(error.value)
+    assert "some_provider_failure" not in str(error.value)
+    assert fragments == (["erster Teil"] if stream else [])
+    assert [call["stream"] for call in calls] == [stream]
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_no_error_marker_can_coexist_with_a_normal_completion(monkeypatch, stream):
+    packet = {"error": None, "choices": [{"delta" if stream else "message": {"content": "Fertige Antwort"},
+                                        "finish_reason": "stop"}]}
+    response = stream_response("data: " + json.dumps(packet) + "\n\n") if stream else httpx.Response(200, json=packet)
+    model_transport(monkeypatch, response)
+    assert read(stream) == "Fertige Antwort"
+
+
+@pytest.mark.parametrize(("last_event", "notice"), [
+    (event({"content": "nicht weitergeben"}, "content_filter"), "gefiltert"),
+    ('data: {"error":{"code":"context_length_exceeded","message":"nicht weitergeben"}}\n\n', "Eingabekontextlimit"),
+])
+def test_chat_does_not_save_partial_answer_when_provider_fails_at_end(monkeypatch, last_event, notice):
     from sqlalchemy import select
 
     from app.ai_models import AIMessage, AIProvider
@@ -141,7 +181,7 @@ def test_chat_does_not_save_partial_answer_when_provider_filters_at_end(monkeypa
     from test_ai import _enable, _provider, _user
 
     _enable()
-    email = "ai-contract-partial-filter@example.org"
+    email = f"ai-contract-partial-{notice.lower()}@example.org"
     _user(email)
     pid = _provider()
     with SessionLocal() as db:
@@ -150,8 +190,7 @@ def test_chat_does_not_save_partial_answer_when_provider_filters_at_end(monkeypa
 
     calls = model_transport(monkeypatch, stream_response(
         event({"content": "Unvollständige Modellantwort"}),
-        event({"content": "nicht weitergeben"}, "content_filter"),
-        "data: [DONE]\n\n",
+        last_event, "data: [DONE]\n\n",
     ))
     client = login(email, "passwort-123")
     csrf = csrf_of(client.get("/ki").text)
@@ -159,7 +198,7 @@ def test_chat_does_not_save_partial_answer_when_provider_filters_at_end(monkeypa
               .headers["location"].split("=")[1])
     response = client.post(f"/ki/{cid}/message/updates", data={"csrf": csrf, "message": "Test"})
     assert len(calls) == 1
-    assert "event: error" in response.text and "gefiltert" in response.text
+    assert "event: error" in response.text and notice in response.text
     assert "event: done" not in response.text and "nicht weitergeben" not in response.text
     with SessionLocal() as db:
         assert not db.scalar(select(AIMessage.id).where(
