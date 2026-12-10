@@ -34,6 +34,7 @@
 - Ein Wissensraum oder Beitrag kann sichtbar sein, ohne dass du Bearbeitungs- oder Freigaberechte hast. Lass fehlende Rechte von der zuständigen Fachredaktion prüfen.
 - Für berechtigte Verantwortliche bündelt **Rechte verwalten** die Zugriffssteuerung des Wissensraums. Persönliche Freigaben sind kein Ersatz für die Regeln der Organisation.
 - Interne Wissensbeiträge sind nicht automatisch öffentlich oder als KI-Quelle freigegeben. Prüfe gesondert, welche Inhalte der TAKT Agent verwenden darf.
+- Ändert sich die Modellzuweisung, während das Interview geöffnet ist, sendet TAKT nichts an die KI. Deine Eingabe bleibt stehen. Prüfe den angezeigten Anbieter und starte die Auswertung bewusst erneut oder speichere ohne KI.
 - Wenn das Interviewmodell eine Antwort filtert, keine fertige Antwort liefert oder einen Werkzeugaufruf statt einer Antwort sendet, übernimmt TAKT keine Teilergebnisse. Du kannst dieselbe Antwort manuell übernehmen; bei wiederholten Fehlern prüfe das zugewiesene Interviewmodell.
 - Erkennt die KI keine eindeutige Angabe, bleibt die Frage offen und dein Text zur Überarbeitung im Eingabefeld. Eine passende Rückfrage bezieht sich auf denselben Punkt; erst eine verwertbare Antwort oder eine bewusste Auswahl führt weiter.
 - Verneinte, ausdrücklich unsichere oder bloß beispielhaft genannte Rollen übernimmt der Interviewer nicht als feste Ausführung oder Zuständigkeit. Prüfe den Zusammenhang in der Antwort und bestätige die Rolle bei Bedarf ausdrücklich.

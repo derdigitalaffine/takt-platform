@@ -1,5 +1,6 @@
 """Private, resumable in-app interviews that feed the existing draft workflow."""
 import asyncio
+import hmac
 import json
 from time import monotonic
 
@@ -8,6 +9,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from . import ai_provider, knowledge as km, knowledge_decisions as decisions, knowledge_interview as interview
+from .config import settings
 from .db import User, utcnow
 from .knowledge_interview_access import interview_provider_status
 from .knowledge_interview_context import role_context
@@ -30,10 +32,16 @@ def _url(row):
 
 def _page(request, db, user, row, space, *, answer="", error="", code=200,
           decision_after=-1, decision_values=None, decision_error="", view="interview", ai_error=False,
-          submitted_role_context=None, clarification=""):
+          submitted_role_context=None, clarification="", confirm_provider=False):
     state = json.loads(row.state_json)
     status = interview_provider_status(db, user, space) if not row.finished else None
     provider = status.provider if status else None
+    if confirm_provider:
+        error = "Die Modellzuweisung dieser Seite ist nicht mehr aktuell. Es wurde nichts an die KI gesendet. "
+        if provider:
+            error += f"Der aktuelle Anbieter ist „{provider.name}“. Wähle die KI-Aktion bewusst erneut oder fahre ohne KI fort."
+        else:
+            error += "Fahre ohne KI fort."
     preview, question, gaps = "", None, []
     if not row.finished:
         preview = interview.markdown(state)
@@ -51,6 +59,7 @@ def _page(request, db, user, row, space, *, answer="", error="", code=200,
                       question=question, gaps=gaps, preview=km.render_markdown(preview),
                       can_draft=interview.has_process(state), may_add_step=len(state["steps"]) < interview.MAX_STEPS,
                       provider_name=provider.name if provider else "",
+                      provider_scope=_provider_scope(row, user, provider) if provider else "",
                       gemma_thinking=bool(provider and interview.gemma4(provider.model_id)),
                       ai_status_code=status.code if status else "",
                       ai_status_message=status.message if status else "",
@@ -126,7 +135,18 @@ def show_interview(request: Request, interview_id: int, decision_after: int = -1
 
 
 def _provider_identity(provider):
-    return provider.id, provider.model_id, provider.base_url, provider.text_key_enc, provider.allow_private
+    return (provider.id, provider.name, provider.model_id, provider.base_url,
+            provider.text_key_enc, provider.allow_private)
+
+
+def _provider_scope(row, user, provider):
+    # The person approves a destination as it was shown in this exact form.
+    # Only an opaque signature is rendered, never endpoint or credentials.
+    payload = json.dumps([
+        "takt-knowledge-interview-provider.v1", row.id, row.version, user.id,
+        _provider_identity(provider),
+    ], ensure_ascii=False, separators=(",", ":")).encode()
+    return hmac.digest(settings.secret_key.encode(), payload, "sha256").hex()
 
 
 def _failure_message(exc):
@@ -194,7 +214,8 @@ async def _complete_turn(provider, messages, refresh_provider):
 @app.post("/wissen/interviews/{interview_id:int}/antwort", dependencies=[Depends(check_csrf)])
 async def answer_interview(request: Request, interview_id: int, version: int = Form(...),
                            command: str = Form(...), answer: str = Form(""),
-                           include_role_context: bool = Form(False), user: User = Depends(current_user), db: Session = Depends(get_db)):
+                           include_role_context: bool = Form(False), provider_scope: str = Form(""),
+                           user: User = Depends(current_user), db: Session = Depends(get_db)):
     row, space = _owned(db, user, interview_id)
     if row.version != version or row.finished:
         raise HTTPException(409, "Das Interview wurde inzwischen geändert oder abgeschlossen.")
@@ -235,6 +256,11 @@ async def answer_interview(request: Request, interview_id: int, version: int = F
             if provider is None:
                 return _page(request, db, user, row, space, answer=answer, code=403, ai_error=command,
                              submitted_role_context=include_role_context, error=status.message)
+            expected = _provider_scope(row, user, provider)
+            if (len(provider_scope) != len(expected) or not provider_scope.isascii()
+                    or not hmac.compare_digest(expected, provider_scope)):
+                return _page(request, db, user, row, space, answer=answer, code=409, ai_error=command,
+                             submitted_role_context=include_role_context, confirm_provider=True)
             rate_limit(request, "wissen-interview-ai", limit=10, window=60, key=str(user.id))
             allowed, filled = interview.model_context(state, question)
             candidates = interview.question_candidates(state, question)

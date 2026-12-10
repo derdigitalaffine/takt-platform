@@ -1,6 +1,7 @@
 """Walk through a synthetic process interview with the real portal UI."""
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -130,8 +131,17 @@ with tempfile.TemporaryDirectory(prefix="takt-interview-") as root, open(Path(ro
             ai_page.get_by_role("button", name=re.compile("KI-Interview starten|Interviewfrage von der KI stellen lassen")).click()
             expect(ai_page.get_by_role("heading", name="Über welchen Kanal erreicht euch der Antrag?")).to_be_visible()
             expect(ai_page.get_by_text("Das Modell wurde ohne zusätzliche Thinking-Vorgabe angefragt", exact=False)).to_be_visible()
+            # Change the assigned destination between the rendered form and the click.
+            with sqlite3.connect(Path(root) / "data" / "portal.db") as db:
+                db.execute("UPDATE ai_providers SET name = ?, base_url = ? WHERE name = ?",
+                           ("Neuer Test-Anbieter", "https://replacement.invalid/v1", "Gemma fixture"))
             ai_page.get_by_label("Deine Antwort", exact=True).fill("Das kommt darauf an.")
-            ai_page.get_by_role("button", name="Antwort mit KI auswerten", exact=True).click()
+            with ai_page.expect_response(lambda response: response.url.endswith("/antwort")) as changed:
+                ai_page.get_by_role("button", name="Antwort mit KI auswerten", exact=True).click()
+            assert changed.value.status == 409
+            expect(ai_page.get_by_role("alert").filter(has_text="Es wurde nichts an die KI gesendet")).to_contain_text("Neuer Test-Anbieter")
+            expect(ai_page.get_by_label("Deine Antwort", exact=True)).to_have_value("Das kommt darauf an.")
+            ai_page.get_by_role("button", name="KI-Auswertung erneut versuchen", exact=True).click()
             expect(ai_page.get_by_role("heading", name="Kannst du einen konkreten Eingangskanal nennen?")).to_be_visible()
             expect(ai_page.get_by_label("Deine Antwort", exact=True)).to_have_value("Das kommt darauf an.")
             expect(ai_page.get_by_role("alert").filter(has_text="Es wurde keine neue Interviewantwort gespeichert")).to_be_visible()
