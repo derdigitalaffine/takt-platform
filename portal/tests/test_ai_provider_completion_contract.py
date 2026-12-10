@@ -113,6 +113,34 @@ def test_stream_requires_complete_terminal_event(monkeypatch, trailer, message):
         read()
 
 
+@pytest.mark.parametrize("packet", [
+    {"choices": {"internal_data": "nicht weitergeben"}},
+    {"choices": ["nicht weitergeben"]},
+    {"choices": [{"delta": "nicht weitergeben"}]},
+    {"choices": [{"delta": {"content": [{"text": "nicht weitergeben"}]}}]},
+])
+def test_malformed_stream_packet_cannot_be_skipped_as_if_no_text_was_lost(monkeypatch, packet):
+    model_transport(monkeypatch, stream_response(
+        event({"content": "Erster Teil"}), "data: " + json.dumps(packet) + "\n\n",
+        event({"content": "Letzter Teil"}, "stop"), "data: [DONE]\n\n",
+    ))
+    fragments = []
+    with pytest.raises(ai_provider.AIProviderError, match="Ungültiges Streaming-Format") as error:
+        read(fragments=fragments)
+    assert fragments == ["Erster Teil"]
+    assert "nicht weitergeben" not in str(error.value)
+
+
+def test_stream_still_accepts_normal_role_usage_and_null_delta(monkeypatch):
+    model_transport(monkeypatch, stream_response(
+        event({"role": "assistant", "content": None}), event({"content": "Fertige Antwort"}),
+        'data: {"choices":[{"delta":null,"finish_reason":"stop"}]}\n\n',
+        'data: {"usage":{"total_tokens":12},"choices":[]}\n\n',
+        "data: [DONE]\n\n",
+    ))
+    assert read() == "Fertige Antwort"
+
+
 def test_multiline_event_has_bounded_total_size(monkeypatch):
     model_transport(monkeypatch, stream_response("data: " + "x" * 60_000 + "\n",
                                                 "data: " + "y" * 60_000 + "\n\n"))
@@ -170,6 +198,7 @@ def test_no_error_marker_can_coexist_with_a_normal_completion(monkeypatch, strea
 
 @pytest.mark.parametrize(("last_event", "notice"), [
     (event({"content": "nicht weitergeben"}, "content_filter"), "gefiltert"),
+    (event({"content": ["nicht weitergeben"]}), "Ungültiges Streaming-Format"),
     ('data: {"error":{"code":"context_length_exceeded","message":"nicht weitergeben"}}\n\n', "Eingabekontextlimit"),
 ])
 def test_chat_does_not_save_partial_answer_when_provider_fails_at_end(monkeypatch, last_event, notice):
