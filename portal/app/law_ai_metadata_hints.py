@@ -8,9 +8,17 @@ import re
 from . import laws_meta
 from .law_ai_toc import toc_ranges, in_toc
 
-_DATE = r"(?P<date>[0-3]?\d\.[ \t]{0,8}[01]?\d\.[ \t]{0,8}\d{4}|\d{4}-[01]?\d-[0-3]?\d)(?!\w)"
-_GAP = r"[ \t\r\n]{1,16}"
-_GAP_OR_EMPTY = r"[ \t\r\n]{0,16}"
+_SPACE = r"[ \t\r\n\u00a0\u202f]"
+_GAP = rf"{_SPACE}{{1,16}}"
+_GAP_OR_EMPTY = rf"{_SPACE}{{0,16}}"
+# Full month names are accepted only in the same direct event patterns as
+# numeric dates. Keep the unmodified OCR text and validate the calendar date.
+_MONTH = r"(?:Januar|Februar|März|Maerz|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)"
+_DATE = (
+    r"(?P<date>[0-3]?\d\.[ \t\u00a0\u202f]{0,8}[01]?\d\.[ \t\u00a0\u202f]{0,8}\d{4}"
+    rf"|\d{{4}}-[01]?\d-[0-3]?\d"
+    rf"|[0-3]?\d\.{_GAP}{_MONTH}{_GAP}\d{{4}})(?!\w)"
+)
 _DATE_AFTER = rf"(?:am|zum|mit{_GAP}(?:Wirkung{_GAP}vom|Ablauf{_GAP}des))"
 _EVENTS = (
     ("issued_on", rf"\bAusgefertigt{_GAP}(?:am{_GAP})?{_DATE}"),
@@ -23,9 +31,12 @@ _EVENTS = (
     ("valid_until", rf"\bAu(?:ß|ss)erkrafttreten{_GAP_OR_EMPTY}:{_GAP_OR_EMPTY}{_DATE}"),
 )
 _EVENT_PATTERNS = [(field, re.compile(pattern, re.IGNORECASE)) for field, pattern in _EVENTS]
-_NEGATED_PREFIX = re.compile(r"\b(?:nicht|kein(?:e|en|er|es)?|ohne)[ \t\r\n]+$", re.IGNORECASE)
+_NEGATED_PREFIX = re.compile(
+    rf"\b(?:nicht|kein(?:e|en|er|es)?|ohne){_SPACE}+$", re.IGNORECASE
+)
 _UNCERTAIN_SUFFIX = re.compile(
-    r"^[ \t\r\n]*(?:,[ \t\r\n]*)?(?:nicht|sofern|wenn|falls|vorbehaltlich)\b", re.IGNORECASE
+    rf"^{_SPACE}*(?:,{_SPACE}*)?(?:nicht|sofern|wenn|falls|vorbehaltlich|oder|bzw|beziehungsweise|nur)\b",
+    re.IGNORECASE,
 )
 
 _KIND = re.compile(r"(?i)\b((?:Haupt|Gebühren|Haushalts)?satzung|Verordnung|Richtlinie|Dienstanweisung|Geschäftsordnung|Bekanntmachung|Gesetz|Vertrag)\b")

@@ -69,3 +69,40 @@ def test_literal_split_lines_and_additional_dates_are_shown_as_manual_conflict()
     merged = coverage.aggregate("law_metadata", [(section, result, False)], source, "advanced")
     assert len(merged["fields"]) == 2 and all(row["conflicting"] for row in merged["fields"])
     assert all(source[row["source_start"]:row["source_end"]] == row["evidence"] for row in merged["fields"])
+
+
+def test_written_months_keep_literal_evidence_and_cannot_swap_events():
+    issued = "Ausgefertigt am 29. Februar 2024"
+    starts = "tritt mit Wirkung vom\n1.\u00a0März 2024\nin Kraft"
+    ends = "tritt mit Ablauf des 31. Dezember 2024 außer Kraft"
+    source = f"{issued}. Diese Satzung {starts} und {ends}."
+    result = validate(
+        source,
+        proposal("valid_from", "2024-02-29", source),
+        proposal("issued_on", "29. Februar 2024", issued),
+        proposal("valid_from", "1. März 2024", starts),
+        with_hints=True, allow_header=False,
+    )
+    assert [(row["field"], row["value"], row["evidence"], row.get("origin")) for row in result["fields"]] == [
+        ("issued_on", "2024-02-29", issued, None),
+        ("valid_from", "2024-03-01", starts, None),
+        ("valid_until", "2024-12-31", ends, "rule_based"),
+    ]
+    assert any("1 KI-Vorschlag" in warning for warning in result["warnings"])
+    section = coverage.sections(source)[0]
+    merged = coverage.aggregate("law_metadata", [(section, result, False)], source, "advanced")
+    assert len(merged["fields"]) == 3
+    assert all(source[row["source_start"]:row["source_end"]] == row["evidence"]
+               for row in merged["fields"])
+
+
+@pytest.mark.parametrize(("source", "field", "value"), [
+    ("Nicht\u00a0ausgefertigt am 29. Februar 2024", "issued_on", "2024-02-29"),
+    ("Ausgefertigt am 29. Februar 2025", "issued_on", "2025-02-28"),
+    ("Sie gilt ab 1. März 2026 oder 2. März 2026.", "valid_from", "2026-03-01"),
+    ("Sie gilt ab 1. März 2026 nur wenn die Genehmigung vorliegt.", "valid_from", "2026-03-01"),
+    ("Sie tritt am Tag nach der Bekanntmachung vom 1. März 2026 in Kraft.", "valid_from", "2026-03-01"),
+    ("Sie tritt am 1. März 2026 in Kraft,\u202fsofern genehmigt.", "valid_from", "2026-03-01"),
+])
+def test_written_dates_do_not_turn_invalid_or_conditional_text_into_metadata(source, field, value):
+    assert validate(source, proposal(field, value, source), with_hints=True, allow_header=False)["fields"] == []
