@@ -135,3 +135,59 @@ def test_only_current_or_active_versions_of_this_form_are_listed(db):
     change, = schema_impact(db, form, unaffected)
     assert change["title"] == "Sonstiges"
     assert [p["label"] for p in change["processes"]] == ["Version 0"]
+
+
+def test_schema_warning_uses_late_linked_case_bindings_after_rename_and_unlink():
+    settings(module_forms="1", module_applications="1")
+    client = login(*ADMIN)
+    with SessionLocal() as db:
+        admin = db.scalar(select(User).where(User.email == ADMIN[0]))
+        process = Process(owner_id=admin.id, name="Später verknüpfter Ablauf",
+                          draft_json=json.dumps({
+                              "start": "review", "end_message": "Beleg: {frage:Belegnummer}",
+                              "steps": [{"id": "review", "type": "task", "name": "Prüfen",
+                                         "condition": {"source": "q", "key": "Ort",
+                                                       "op": "eq", "value": "Otterberg"}}],
+                          }))
+        db.add(process)
+        db.flush()
+        version = wf.publish(db, process, admin, "")
+        form = Form(owner_id=admin.id, kind="application", process_id=process.id,
+                    title="Musterantrag", schema_json=json.dumps(fm.clean_schema([
+                        q("bound", "Ort"), q("receipt", "Belegnummer"), q("sibling", "Andere Angabe"),
+                    ]), ensure_ascii=False))
+        db.add(form)
+        db.flush()
+
+        for suffix in ("A", "B"):
+            case = FormResponse(form_id=form.id, ref_no=f"LATE-SCHEMA-{suffix}", status="received",
+                                answers_json='{"bound":"Otterberg","receipt":"NICHT-IM-WARNHINWEIS"}')
+            db.add(case)
+            db.flush()
+            assert wf.start(db, case)
+            assert case.process_version_id == version.id
+            assert json.loads(case.process_form_bindings_json)["conditions"]["Ort"]["id"] == "bound"
+        form.process_id = None  # The cases remain on the old version.
+        did, pid = form.id, process.id
+        db.commit()
+
+    assert post(client, did, [q("bound", "Wohnort"), q("receipt", "Aktenzeichen"), q("sibling", "Ort")]).status_code == 303
+    # Another field has inherited the old title, but it does not affect the frozen cases.
+    assert post(client, did, [q("bound", "Wohnort"), q("receipt", "Aktenzeichen")]).status_code == 303
+    proposed = [q("receipt", "Aktenzeichen", "number")]
+    response = post(client, did, proposed)
+    assert response.status_code == 200 and response.headers["cache-control"] == "private, no-store"
+    warning = response.text.split('aria-labelledby="builder-workflow-warning"', 1)[1].split("</section>", 1)[0]
+    assert "Wohnort</strong> wird gelöscht" in warning
+    assert "Aktenzeichen</strong> wechselt den Typ" in warning
+    assert warning.count(f'href="/processes/{pid}"') == 2  # once per affected field, not per case
+    assert "Version 1" in warning
+    assert "LATE-SCHEMA-" not in response.text and "NICHT-IM-WARNHINWEIS" not in response.text
+    with SessionLocal() as db:
+        assert [x["id"] for x in fm.schema(db.get(Form, did))] == ["bound", "receipt"]
+
+    assert post(client, did, proposed, token=ack(response.text)).status_code == 303
+    with SessionLocal() as db:
+        rows = list(db.scalars(select(FormResponse).where(FormResponse.form_id == did)))
+        assert all(wf.evaluate(wf.steps_of(case)[0]["condition"], case) for case in rows)
+        assert all(wf.fill("{frage:Belegnummer}", case) == "NICHT-IM-WARNHINWEIS" for case in rows)
