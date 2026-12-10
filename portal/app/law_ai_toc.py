@@ -107,14 +107,19 @@ def in_toc(start: int, end: int, spans: list[tuple[int, int]]) -> bool:
     return any(a <= start and end <= b for a, b in spans)
 
 
-def source_line_offsets(source: str, quote: str) -> list[int]:
-    """Return each occurrence (including repeated TOC listings)."""
-    positions = []
+def iter_source_offsets(source: str, quote: str):
+    """Yield every literal occurrence, including overlapping ones."""
+    if not quote:
+        return
     at = 0
     while (idx := source.find(quote, at)) >= 0:
-        positions.append(idx)
-        at = idx + max(1, len(quote))
-    return positions
+        yield idx
+        at = idx + 1
+
+
+def source_line_offsets(source: str, quote: str) -> list[int]:
+    """Return each occurrence (including repeated TOC listings)."""
+    return list(iter_source_offsets(source, quote))
 
 
 def heading_line_offsets(source: str, quote: str) -> list[int]:
@@ -133,6 +138,7 @@ def heading_line_offsets(source: str, quote: str) -> list[int]:
 
 def preferred_quote_offset(source: str, quote: str) -> int | None:
     spans = toc_ranges(source)
-    non_toc = [p for p in source_line_offsets(source, quote)
-               if not in_toc(p, p + len(quote), spans)]
-    return non_toc[0] if len(non_toc) == 1 else None
+    non_toc = (p for p in iter_source_offsets(source, quote)
+               if not in_toc(p, p + len(quote), spans))
+    first = next(non_toc, None)
+    return first if next(non_toc, None) is None else None

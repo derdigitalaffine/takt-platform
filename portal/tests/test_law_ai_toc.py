@@ -209,3 +209,11 @@ def test_stage_metadata_complements_empty_llm_output_when_authorized():
     keys = {item["field"] for item in result["fields"]}
     assert {"title", "doc_type", "issued_on", "valid_from"} <= keys
     assert all(item.get("origin") == "rule_based" for item in result["fields"])
+
+
+def test_overlapping_quotes_are_not_unique_even_on_one_line():
+    source = "🔎 Siehe § 1, § 1, § 1."
+    quote = "§ 1, § 1"
+    assert law_ai_toc.source_line_offsets(source, quote) == [source.index(quote), source.rindex(quote)]
+    assert law_ai_toc.preferred_quote_offset(source, quote) is None
+    assert law_ai_toc.source_line_offsets(source, "") == []

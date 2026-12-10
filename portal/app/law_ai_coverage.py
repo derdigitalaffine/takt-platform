@@ -118,9 +118,10 @@ def aggregate(stage: str, parts: list[tuple[Section, dict, bool]],
     date_events = (law_ai_metadata_hints.date_events(full_source, navigation)
                    if stage == "law_metadata" else [])
     unsupported_dates = 0
-    global_offsets = {}
+    quote_counts: dict[str, int] = {}
+    heading_offsets: dict[str, list[int]] = {}
     locate = (law_ai_toc.heading_line_offsets if stage == "law_structure"
-              else law_ai_toc.source_line_offsets)
+              else law_ai_toc.iter_source_offsets)
     expected_start = 0
     for section, result, sampled in parts:
         if (section.start != expected_start or section.end <= section.start
@@ -143,13 +144,20 @@ def aggregate(stage: str, parts: list[tuple[Section, dict, bool]],
             if not isinstance(quote, str) or not quote or quote not in section.text:
                 excluded += 1
                 continue
-            if quote not in global_offsets:
-                # Check complete lines in the unsplit source. A section boundary
-                # can otherwise turn the tail of a prose line into a false heading.
-                global_offsets[quote] = [p for p in locate(full_source, quote)
-                                         if not law_ai_toc.in_toc(p, p + len(quote), navigation)]
+            if quote not in quote_counts:
+                # Use full-document anchors so a section boundary cannot
+                # make a repeated excerpt look unique or turn prose into a heading.
+                matches = (p for p in locate(full_source, quote)
+                           if not law_ai_toc.in_toc(p, p + len(quote), navigation))
+                if stage == "law_structure":
+                    heading_offsets[quote] = list(matches)
+                    quote_counts[quote] = len(heading_offsets[quote])
+                else:
+                    # Only the count is reused. Do not retain potentially
+                    # many overlapping offsets for every distinct quote.
+                    quote_counts[quote] = sum(1 for _ in matches)
             if stage == "law_structure":
-                usable = [p for p in global_offsets[quote] if section.start <= p and p + len(quote) <= section.end]
+                usable = [p for p in heading_offsets[quote] if section.start <= p and p + len(quote) <= section.end]
             else:
                 offsets = [section.start + p for p in locate(section.text, quote)]
                 usable = [p for p in offsets if not law_ai_toc.in_toc(
@@ -177,7 +185,7 @@ def aggregate(stage: str, parts: list[tuple[Section, dict, bool]],
                 "section": section.number,
                 "source_start": absolute_pos,
                 "source_end": absolute_pos + len(quote),
-                "quote_occurrences": len(global_offsets[quote]),
+                "quote_occurrences": quote_counts[quote],
             })
             fingerprint = (candidate.get("field"), candidate.get("value"),
                            candidate.get("level"), candidate.get("severity"),
