@@ -38,7 +38,7 @@ und übergibt weder die Suchanfrage noch Treffer an ein Sprachmodell.
 ## Quellen, Datenschutz und Fehlersuche
 
 - Sofern freigeschaltet, kannst du in den Chat-Optionen die **freigegebene interne TAKT-Wissensdatenbank** einbeziehen und eine verfügbare **Websuche** zuschalten. Prüfe wichtige Aussagen gegen die Originalquelle.
-- Wechselt die Unterhaltung oder das Modellprofil für **Portalaufträge**, wird der allein für diese Planung zwischengespeicherte Gesprächskontext nicht übernommen. Formuliere den Auftrag dann erneut mit den nötigen Angaben.
+- Wechselt die Unterhaltung oder das Modellprofil für **Portalaufträge**, wird der allein für diese Planung zwischengespeicherte Gesprächskontext nicht übernommen. Formuliere den Auftrag dann erneut mit den nötigen Angaben. Ändert sich Modellzuweisung, Verbindung oder Quellenfreigabe mitten in der Planung, stoppt TAKT. Es übernimmt keinen Entwurf und sendet nicht automatisch an ein anderes Modell.
 - Im **temporären Chat** bleibt der Verlauf im Browser-Tab. Bei einem Wechsel des Modells oder seiner Verbindung wird nichts an das neue Ziel gesendet. Wähle das vorherige Modell oder klicke **Ohne bisherigen Verlauf beginnen**. Deine aktuelle Eingabe bleibt stehen, bis du sie selbst sendest.
 - Der Agent hebt keine Rechte auf. Wenn eine Maske oder eine Aktion nicht erreichbar ist, prüfe den Modulzugriff. Nutze sensible Daten nur in den dafür vorgesehenen Fachmasken.
 - Bei einem Modellfehler nennt TAKT einen passenden nächsten Schritt. Ein unvollständiger Plan wird nicht ausgeführt. Teile einen zu langen Auftrag in kleinere Schritte; bei Zugangs- oder Formatfehlern hilft die KI-Administration.
