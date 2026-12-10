@@ -440,25 +440,31 @@ def calendar_booking_overview(
     # Restrict at the SQL layer before applying a bounded result limit.
     # Otherwise other departments' appointments could exhaust the limit
     # and crowd an authorized person's own terms out of the overview.
-    all_pages = list(db.scalars(select(BookingPage)))
-    view_ids = {
-        item.id for item in all_pages
-        if shares.access_level(db, "booking", item, user) >= shares.VIEW
-    }
-    owned_simple_ids = {
-        item.id for item in all_pages if item.owner_id == user.id
-    }
-    allowed = (
-        or_(Booking.provider_id == user.id,
-            and_(Booking.provider_id.is_(None),
-                 Booking.page_id.in_(owned_simple_ids)))
-        if scope == "mine" else
-        or_(Booking.provider_id == user.id, Booking.page_id.in_(view_ids))
-    )
-    scope_filters = (
-        allowed, Booking.status.in_(("requested", "booked")),
+    window_filters = (
+        Booking.status.in_(("requested", "booked")),
         Booking.starts_at < end, Booking.ends_at > start,
     )
+    # Reuse the canonical access result within this GET only. Detail and
+    # mutation routes still check access independently, as does each new GET.
+    page_levels: dict[int, int] = {}
+
+    def page_level(unit: BookingPage) -> int:
+        if unit.id not in page_levels:
+            page_levels[unit.id] = shares.access_level(db, "booking", unit, user)
+        return page_levels[unit.id]
+
+    if scope == "mine":
+        owned_ids = select(BookingPage.id).where(BookingPage.owner_id == user.id)
+        allowed = or_(Booking.provider_id == user.id,
+                      and_(Booking.provider_id.is_(None), Booking.page_id.in_(owned_ids)))
+    else:
+        # Empty pages and pages outside this time window cannot contribute a
+        # card or picker option. Don't resolve their share/deputy permissions.
+        relevant_ids = select(Booking.page_id).where(*window_filters)
+        relevant_pages = db.scalars(select(BookingPage).where(BookingPage.id.in_(relevant_ids)))
+        view_ids = {unit.id for unit in relevant_pages if page_level(unit) >= shares.VIEW}
+        allowed = or_(Booking.provider_id == user.id, Booking.page_id.in_(view_ids))
+    scope_filters = (allowed, *window_filters)
     # The page picker covers the authorized time window, independently of
     # the selected page/status or the cap on full booking rows.
     page_options = dict(db.execute(
@@ -503,7 +509,7 @@ def calendar_booking_overview(
 
     for booking in db.scalars(query):
         unit = booking.page
-        level = shares.access_level(db, "booking", unit, user)
+        level = page_level(unit)
         assigned = booking.provider_id == user.id or (
             booking.provider_id is None and unit.owner_id == user.id)
         if not assigned and (scope == "mine" or level < shares.VIEW):
