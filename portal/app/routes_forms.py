@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
-from . import applications as apps, fees, formio, forms as fm, payments, shortlinks as sl, worker, ai_provider, ai_knowledge, form_ai
+from . import applications as apps, fees, formio, forms as fm, payments, shortlinks as sl, worker, ai_provider, ai_knowledge, ai_task_routing, form_ai
 from .db import LOCAL_TZ, SessionLocal, Form, FormInvite, FormResponse, FormShare, FormBlock, Group, User, get_settings, to_local, utcnow
 from .ai_models import AIProvider
 from .config import settings
@@ -20,7 +20,7 @@ from .main import (
     app, check_csrf, current_user, enabled_modules, flash, get_db, rate_limit, redirect, render, require, session_user,
 )
 from .planning import parse_emails
-from .security import new_link_token
+from .security import csrf_token, new_link_token
 from . import form_lifecycle as lifecycle, form_fill_drafts as drafts, form_draft_files
 
 forms_user = require("forms")
@@ -139,15 +139,51 @@ def form_builder(request: Request, form_id: int, user: User = Depends(current_us
     return _render_builder(request, db, user, form, level)
 
 
+def _form_ai_default(db):
+    legacy = db.scalar(select(AIProvider).where(
+        AIProvider.active.is_(True), AIProvider.text_key_enc != "").order_by(AIProvider.id))
+    try:
+        provider = ai_task_routing.select_provider(db, "form_draft", fallback=legacy)
+    except ai_provider.AIProviderError:
+        return None
+    return provider if _form_ai_ready(provider) else None
+
+
+def _form_ai_ready(provider):
+    return bool(provider and provider.active and provider.text_key_enc and provider.model_id.strip())
+
+
+def _form_ai_scope(request, user, form, choice, provider):
+    # The browser can submit only the exact recipient/model shown in this builder.
+    payload = json.dumps([
+        "form-ai-provider-v1", user.id, csrf_token(request.session), form.id, choice,
+        provider.id, provider.name, provider.base_url, provider.model_id,
+        provider.allow_private, provider.text_key_enc,
+    ], ensure_ascii=False, separators=(",", ":")).encode()
+    return hmac.new(settings.secret_key.encode(), payload, hashlib.sha256).hexdigest()
+
+
 def _render_builder(request, db, user, form, level, *, proposed=None, **extra):
     ai_allowed = "ai" in enabled_modules() and user.can("ai_chat")
-    ai_providers = (list(db.scalars(select(AIProvider).where(
-        AIProvider.active.is_(True), AIProvider.text_key_enc != "").order_by(AIProvider.name)))
-        if ai_allowed else [])
+    choices = []
+    default = _form_ai_default(db) if ai_allowed else None
+
+    def option(choice, provider):
+        return {"id": choice, "name": provider.name, "model": provider.model_id,
+                "scope": _form_ai_scope(request, user, form, choice, provider)}
+
+    if default:
+        choices.append(option(0, default))
+    if ai_allowed:
+        for provider in db.scalars(select(AIProvider).where(
+            AIProvider.active.is_(True), AIProvider.text_key_enc != "").order_by(AIProvider.name, AIProvider.id)):
+            if (_form_ai_ready(provider)
+                    and (not default or (provider.id, provider.model_id) != (default.id, default.model_id))):
+                choices.append(option(provider.id, provider))
     return render(request, "form_builder.html", user, **_ctx(db, form, "build", level),
                   schema=fm.raw_schema(form) if proposed is None else proposed,
                   subtypes=fm.SUBTYPES, max_file_mb=fm.MAX_FILE_MB,
-                  ai_allowed=ai_allowed, ai_providers=ai_providers,
+                  ai_allowed=ai_allowed, ai_providers=choices, ai_has_default=default is not None,
                   ai_knowledge_allowed=(ai_allowed and user.can("ai_knowledge")
                                         and get_settings(db).get("ai_knowledge_enabled") == "1"),
                   **builder_extras(db, user), **extra)
@@ -177,7 +213,8 @@ async def form_ai_draft(
     request: Request, form_id: int, prompt: str = FormField(""),
     mode: str = FormField("append"), current_json: str = FormField("[]"),
     form_title: str = FormField(""), form_description: str = FormField(""),
-    provider_id: int = FormField(0), include_knowledge: str = FormField(""),
+    provider_id: int = FormField(0), provider_scope: str = FormField(""),
+    include_knowledge: str = FormField(""),
     user: User = Depends(current_user), db: Session = Depends(get_db),
 ):
     """Read-only, authorized generation; result must be reviewed and saved in the existing builder."""
@@ -198,19 +235,12 @@ async def form_ai_draft(
     current = fm.clean_schema(current_raw)
     if len(current) != len(current_raw):
         raise HTTPException(400, "Ein aktuelles Formularelement konnte nicht gelesen werden.")
+    provider = db.get(AIProvider, provider_id) if provider_id else _form_ai_default(db)
+    if (not _form_ai_ready(provider) or not re.fullmatch(r"[a-f0-9]{64}", provider_scope)
+            or not hmac.compare_digest(provider_scope, _form_ai_scope(request, user, existing_form, provider_id, provider))):
+        raise HTTPException(409, "Die KI-Modellauswahl ist nicht mehr aktuell. Es wurde nichts an die KI gesendet. "
+                                 "Sichern Sie Ihre Änderungen vor dem Neuladen und prüfen Sie dann das Modell erneut.")
     rate_limit(request, "ki-form-draft", limit=8, window=600, key=str(user.id))
-    if provider_id:
-        provider = db.get(AIProvider, provider_id)
-    else:
-        from . import ai_task_routing
-        legacy = db.scalar(select(AIProvider).where(
-            AIProvider.active.is_(True), AIProvider.text_key_enc != "").order_by(AIProvider.id))
-        try:
-            provider = ai_task_routing.select_provider(db, "form_draft", fallback=legacy)
-        except ai_provider.AIProviderError as exc:
-            raise HTTPException(503, str(exc)) from exc
-    if provider is None or not provider.active or not provider.text_key_enc:
-        raise HTTPException(503, "Kein aktives KI-Textmodell mit API-Zugang konfiguriert.")
     blocks = []
     for block in db.scalars(select(FormBlock).order_by(FormBlock.name).limit(50)):
         blocks.append({"id": block.id, "name": block.name, "description": block.description[:240] if block.description else ""})
@@ -231,7 +261,7 @@ async def form_ai_draft(
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     return JSONResponse({**draft, "mode": mode, "model": provider.name,
-                         "question_count": len(fm.questions(draft["items"])),
+                         "model_id": provider.model_id, "question_count": len(fm.questions(draft["items"])),
                          "sources": [{"title": s["title"], "url": s["url"]} for s in sources]},
                         headers={"Cache-Control": "no-store"})
 

@@ -92,9 +92,11 @@
             </div>
             <div class="col-sm-5">
               <label for="form-ai-provider" class="form-label small">KI-Modell</label>
-              <select id="form-ai-provider" class="form-select">
-                {% for p in ai_providers %}<option value="{{ p.id }}">{{ p.name }} · {{ p.model_id }}</option>{% endfor %}
+              <select id="form-ai-provider" class="form-select"{% if not ai_has_default %} aria-describedby="form-ai-no-default"{% endif %}>
+                {% if not ai_has_default %}<option value="" selected disabled>Modell auswählen</option>{% endif %}
+                {% for p in ai_providers %}<option value="{{ p.id }}" data-provider-scope="{{ p.scope }}"{% if p.id == 0 %} selected{% endif %}>{{ 'Standard: ' if p.id == 0 else '' }}{{ p.name }} · {{ p.model }}</option>{% endfor %}
               </select>
+              {% if not ai_has_default %}<p id="form-ai-no-default" class="form-text mb-0">Das Standardmodell ist nicht verfügbar. Wählen Sie ein Modell bewusst aus.</p>{% endif %}
             </div>
             <div class="col-sm-2 d-grid">
               <button id="form-ai-generate" type="button" class="btn btn-primary"><i class="fa-solid fa-wand-magic-sparkles me-1"></i>Erstellen</button>
