@@ -32,6 +32,8 @@
 
 **Eine Aktion lässt sich nicht ausführen.** Prüfe den Hinweis auf der Seite und deinen Freigabeumfang; die sichtbare Liste ist kein Ersatz für objektbezogene Bearbeitungsrechte.
 
+**Der KI-Entwurf klappt nicht.** Dein Text bleibt erhalten. Öffne **Ohne KI erfassen**, um ihn zu übernehmen, Titel und Kategorie zu ergänzen und das Anliegen selbst einzureichen. Eine fehlgeschlagene KI-Anfrage reicht nichts ein.
+
 **Wo sehe ich die Bearbeitung?** Nutze die jeweilige Detailansicht und die dort angegebenen Statusmeldungen.
 
 ## Hilfe, Rechte und weiterführende Informationen

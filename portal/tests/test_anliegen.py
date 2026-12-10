@@ -243,6 +243,69 @@ def test_ai_draft_requires_user_action_never_creates_a_case(monkeypatch):
     assert deny.status_code == 403
 
 
+def test_ai_draft_rejects_malformed_content_and_reports_safe_failure(monkeypatch):
+    from app import ai_task_routing
+
+    _enabled()
+    _user("anliegen-ai-errors@example.org", "anliegen_submit,ai_chat")
+    target = object()
+    outcomes = iter([
+        '{"title": ["Stifte"], "description": "Es fehlen Stifte."}',
+        '{"title": "Stifte bestellen", "description": null}',
+        '{"title": "Stifte bestellen", "description": "Es fehlen Stifte.", "category": ["complaint"]}',
+        ai_provider.AIOutputTruncated("DETAIL-NUR-INTERN"),
+        ai_provider.AIProviderHTTPError(429, "DETAIL-NUR-INTERN"),
+    ])
+    calls = []
+
+    def select_provider(db, task):
+        assert task == "anliegen_draft"
+        return target
+
+    async def fake_complete(provider, prompt, *, max_tokens):
+        assert provider is target
+        calls.append(prompt[-1]["content"])
+        outcome = next(outcomes)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(ai_task_routing, "select_provider", select_provider)
+    monkeypatch.setattr(ai_provider, "complete", fake_complete)
+    user = login("anliegen-ai-errors@example.org", "test-anliegen-pass")
+    csrf = csrf_of(user.get("/anliegen/neu").text)
+    category_id = _cat("office_supply")
+    source = "Es fehlen neue Stifte für die Registratur."
+
+    def draft():
+        return user.post("/anliegen/ki-entwurf", data={
+            "csrf": csrf, "category_id": category_id, "text": source,
+        }, headers={"Accept": "application/json"})
+
+    for _ in range(2):
+        bad = draft()
+        assert bad.status_code == 502
+        assert "nicht auswertbar" in bad.json()["detail"]
+        assert bad.headers["cache-control"] == "no-store"
+    valid = draft()
+    assert valid.status_code == 200 and valid.json()["category_id"] == category_id
+    for message in ("nicht zu Ende", "Anfragelimit"):
+        err = draft()
+        assert err.status_code == 502
+        assert message in err.json()["detail"]
+        assert "DETAIL-NUR-INTERN" not in err.text
+
+    def missing_provider(db, task):
+        raise ai_provider.AIProviderError("DETAIL-NUR-INTERN")
+
+    monkeypatch.setattr(ai_task_routing, "select_provider", missing_provider)
+    missing = draft()
+    assert missing.status_code == 503
+    assert "kein einsatzbereiter" in missing.json()["detail"]
+    assert "DETAIL-NUR-INTERN" not in missing.text
+    assert calls == [source] * 5
+
+
 def test_ordering_workflow_fast_actions_and_assignee_filters():
     _enabled()
     sender = _user("anliegen-order-sender@example.org")
