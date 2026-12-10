@@ -667,11 +667,11 @@
   </div>
 </div>
 </div>
+{% endblock %}
 {% block scripts %}
 <script src="/static/law-ai-workspace.js" defer></script>
 <script src="/static/law-md-quality.js" defer></script>
 <script src="/static/law-ai-diff.js" defer></script>
 {% if selected and selected.status == 'ocr_queued' %}<script src="/static/law-ai-ocr-progress.js" defer></script>{% endif %}
 {% if selected and ai_enabled %}<script src="/static/law-ai-agents.js" defer></script>{% endif %}
-{% endblock %}
 {% endblock %}

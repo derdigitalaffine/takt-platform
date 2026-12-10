@@ -31,6 +31,7 @@ def test_ortsrecht_workspace_has_guided_flow_search_and_safe_editor():
 
     page = c.get(f"/laws-assistant/{did}")
     assert page.status_code == 200
+    assert page.text.count('src="/static/law-md-quality.js"') == 1
     assert "Bearbeitungsschritte" in page.text
     assert "Geschützter Arbeitsbereich" in page.text
     assert "Nächster sinnvoller Schritt" in page.text

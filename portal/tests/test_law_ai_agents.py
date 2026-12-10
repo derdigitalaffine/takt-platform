@@ -820,6 +820,7 @@ def test_later_provider_failure_preserves_only_completed_stage(monkeypatch, agen
     page = admin.get(response.headers["location"])
     assert page.status_code == 200 and page.headers["cache-control"] == "private, no-store"
     assert "Teilergebnisse vollständig abgeschlossener Agenten" in page.text
+    assert page.text.count('src="/static/law-ai-agents.js"') == 1
     assert "KI-Prüfung abgeschlossen." not in page.text
     assert 'data-law-ai-apply-heading="§ 2 Gebühren"' in page.text
     assert "Modellprofil nicht erreichbar" in page.text

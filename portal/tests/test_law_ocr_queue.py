@@ -47,6 +47,8 @@ def test_ocr_job_to_review_without_automatic_publication(monkeypatch, tmp_path):
     assert job["storage_key"] == source_key
     assert job["sha256"] == hashlib.sha256(SCAN).hexdigest()
     assert job["language"] == "deu"
+    pending = admin.get(f"/laws-assistant/{draft_id}?bereich=import")
+    assert pending.text.count('src="/static/law-ai-ocr-progress.js"') == 1
     # An OCR worker cannot publish, even with a valid result.
     csrf = csrf_of(admin.get("/laws-assistant").text)
     waiting = admin.post(f"/laws-assistant/{draft_id}/accept", data={
