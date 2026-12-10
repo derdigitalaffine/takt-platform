@@ -24,6 +24,8 @@
 4. Verfolge Einsendungen und berechtigte Auswertungen; lade bei Formularumfragen den **kompakten DIN-A4-Ergebnisbericht** oder CSV herunter.
 5. Unter **Zum Ausfüllen** findest du Formulare, die dir zur Bearbeitung zugewiesen wurden.
 
+**KI-Formularassistent:** Der Baukasten zeigt Anbieter und Modell vor dem Senden an. Das zugewiesene Standardmodell ist vorausgewählt, wenn es verfügbar ist. Andere freigegebene Modelle kannst du bewusst auswählen. Ändert sich die ausgewählte Verbindung seit dem Öffnen des Baukastens, blockiert TAKT die Anfrage, statt den Entwurf an ein anderes Modell zu senden. Sichere in diesem Fall deine Änderungen vor dem Neuladen.
+
 **Wichtig:** Vertrauliche Teilnehmerdaten sind nur für berechtigte Auswertende sichtbar. Ein Ergebnisbericht ist keine öffentliche Teilnehmerbestätigung.
 
 ## Praxisbeispiel: Eine interne Bedarfsabfrage erstellen

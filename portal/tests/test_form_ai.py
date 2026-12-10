@@ -1,11 +1,12 @@
 """KI-Formularassistent: sichere Entwürfe, TAKT-Schema, Freigaben und Schreibschutz."""
 import json
+import re
 
 import pytest
 from sqlalchemy import select
 
 from app import ai_provider, form_ai, forms as fm
-from app.ai_models import AIProvider
+from app.ai_models import AIProvider, AITaskProfile
 from app.db import Form, SessionLocal, User
 from app.security import encrypt, hash_password
 from conftest import client, csrf_of, login, settings
@@ -27,13 +28,49 @@ def _create_form():
         return form.id
 
 
-def _create_provider():
+@pytest.fixture
+def create_provider():
+    created = []
+
+    def create(name="Form Assistant Test", model="test-model"):
+        with SessionLocal() as db:
+            provider = AIProvider(name=name, base_url="https://llm.example.org/api",
+                                  model_id=model, text_key_enc=encrypt("test-key"), active=True)
+            db.add(provider)
+            db.commit()
+            created.append(provider.id)
+            return provider.id
+
+    yield create
     with SessionLocal() as db:
-        provider = AIProvider(name="Form Assistant Test", base_url="https://llm.example.org/api",
-                              model_id="test-model", text_key_enc=encrypt("test-key"), active=True)
-        db.add(provider)
+        for provider_id in created:
+            db.delete(db.get(AIProvider, provider_id))
         db.commit()
-        return provider.id
+
+
+@pytest.fixture
+def assign_form_model(create_provider):
+    with SessionLocal() as db:
+        profile = db.get(AITaskProfile, "form_draft")
+        original = (profile.provider_id, profile.model_id, profile.updated_at) if profile else None
+
+    def assign(provider_id, model_id):
+        with SessionLocal() as db:
+            db.merge(AITaskProfile(task="form_draft", provider_id=provider_id, model_id=model_id))
+            db.commit()
+
+    yield assign
+    with SessionLocal() as db:
+        profile = db.get(AITaskProfile, "form_draft")
+        if original:
+            profile.provider_id, profile.model_id, profile.updated_at = original
+        elif profile:
+            db.delete(profile)
+        db.commit()
+
+
+def _model_option(page, choice):
+    return re.search(rf'<option value="{choice}" data-provider-scope="([a-f0-9]{{64}})"([^>]*)>([^<]+)', page.text)
 
 
 def _suggestion():
@@ -128,9 +165,10 @@ def test_ai_structural_identifiers_require_strings(data):
         form_ai.parse_result(json.dumps({"items": [data]}), [], "replace", set())
 
 
-def test_ai_draft_endpoint_is_read_only_and_uses_takt_context(monkeypatch):
+def test_ai_draft_endpoint_is_read_only_and_uses_takt_context(monkeypatch, create_provider, assign_form_model):
     settings(module_ai="1", module_forms="1")
-    form_id, provider_id = _create_form(), _create_provider()
+    form_id, provider_id = _create_form(), create_provider()
+    assign_form_model(provider_id, "test-model")
     captured = []
 
     async def fake_complete(provider, messages, *, image=False, max_tokens=1024):
@@ -147,7 +185,8 @@ def test_ai_draft_endpoint_is_read_only_and_uses_takt_context(monkeypatch):
     with SessionLocal() as db:
         before = db.get(Form, form_id).schema_json
     payload = {"csrf": csrf, "prompt": "Meldung mit Standort und einer Bedingung",
-               "mode": "append", "provider_id": str(provider_id), "current_json": before,
+               "mode": "append", "provider_id": "0", "provider_scope": _model_option(page, 0)[1],
+               "current_json": before,
                "form_title": "Bisheriger Titel", "form_description": "Bisherige Beschreibung"}
     response = c.post(f"/forms/{form_id}/ai-draft", data=payload)
     assert response.status_code == 200, response.text
@@ -162,9 +201,9 @@ def test_ai_draft_endpoint_is_read_only_and_uses_takt_context(monkeypatch):
         assert db.get(Form, form_id).schema_json == before
 
 
-def test_ai_draft_checks_csrf_and_editor_permission(monkeypatch):
+def test_ai_draft_checks_csrf_and_editor_permission(create_provider):
     settings(module_ai="1", module_forms="1")
-    form_id, provider_id = _create_form(), _create_provider()
+    form_id, provider_id = _create_form(), create_provider()
     admin = login(*ADMIN)
     csrf = csrf_of(admin.get(f"/forms/{form_id}").text)
     no_csrf = admin.post(f"/forms/{form_id}/ai-draft",
@@ -194,3 +233,80 @@ def test_ai_draft_requires_enabled_ai_module():
     response = admin.post(f"/forms/{form_id}/ai-draft",
                           data={"csrf": csrf_of(page.text), "prompt": "Ein Formular"})
     assert response.status_code == 403
+
+
+def test_form_ai_displays_and_uses_the_central_override_or_explicit_choice(monkeypatch, create_provider, assign_form_model):
+    settings(module_ai="1", module_forms="1")
+    form_id = _create_form()
+    alternative = create_provider("A alternatives Modell", "explicit-model")
+    assigned = create_provider("Z Formularprofil", "provider-base")
+    assign_form_model(assigned, "profile-override")
+
+    captured = []
+
+    async def complete(provider, messages, **kwargs):
+        captured.append((provider.id, provider.model_id))
+        return json.dumps({"items": [{"id": "test", "type": "short", "title": "Frage"}]})
+
+    monkeypatch.setattr(ai_provider, "complete", complete)
+    c = login(*ADMIN)
+    url = f"/forms/{form_id}"
+    page = c.get(url)
+    option = _model_option(page, 0)
+    assert option is not None, "A configured model override must be preselected"
+    assert option[2].strip() == "selected"
+    assert option[3] == "Standard: Z Formularprofil · profile-override"
+    for choice, expected in ((0, "profile-override"), (alternative, "explicit-model"),
+                             (assigned, "provider-base")):
+        response = c.post(url + "/ai-draft", data={
+            "csrf": csrf_of(page.text), "prompt": "Entwurf erzeugen",
+            "provider_id": choice, "provider_scope": _model_option(page, choice)[1],
+        })
+        assert response.status_code == 200, response.text
+        assert response.json()["model_id"] == expected
+    assert captured == [(assigned, "profile-override"), (alternative, "explicit-model"),
+                        (assigned, "provider-base")]
+
+
+def test_stale_model_choice_does_not_send_data_to_a_different_recipient(monkeypatch, create_provider, assign_form_model):
+    settings(module_ai="1", module_forms="1")
+    form_id = _create_form()
+    other_form = _create_form()
+    alternative = create_provider("A Alternativmodell")
+    assigned = create_provider("Z Standardmodell")
+    assign_form_model(assigned, "original-model")
+
+    async def unexpected_call(*args, **kwargs):
+        pytest.fail("No model may receive a stale, missing, or foreign selection")
+
+    monkeypatch.setattr(ai_provider, "complete", unexpected_call)
+    c = login(*ADMIN)
+    url = f"/forms/{form_id}"
+    page = c.get(url)
+    payload = {"csrf": csrf_of(page.text), "prompt": "Nicht senden",
+               "provider_id": 0, "provider_scope": _model_option(page, 0)[1]}
+    assert c.post(f"/forms/{other_form}/ai-draft", data=payload).status_code == 409
+    other_session = login(*ADMIN)
+    fresh_csrf = csrf_of(other_session.get(url).text)
+    assert other_session.post(url + "/ai-draft", data={**payload, "csrf": fresh_csrf}).status_code == 409
+    assert c.post(url + "/ai-draft", data={**payload, "provider_scope": ""}).status_code == 409
+    assert c.post(url + "/ai-draft", data={**payload, "provider_id": alternative}).status_code == 409
+
+    with SessionLocal() as db:
+        db.get(AITaskProfile, "form_draft").model_id = "new-model"
+        db.get(AIProvider, alternative).text_key_enc = encrypt("rotated-key")
+        db.commit()
+    assert c.post(url + "/ai-draft", data=payload).status_code == 409
+    assert c.post(url + "/ai-draft", data={**payload, "provider_id": alternative,
+                  "provider_scope": _model_option(page, alternative)[1]}).status_code == 409
+
+    with SessionLocal() as db:
+        db.get(AIProvider, assigned).active = False
+        db.commit()
+    unavailable = c.get(url)
+    assert _model_option(unavailable, 0) is None
+    assert _model_option(unavailable, alternative)
+    assert '<option value="" selected disabled>Modell auswählen</option>' in unavailable.text
+    result = c.post(url + "/ai-draft", data=payload, headers={"Accept": "application/json"})
+    assert result.status_code == 409
+    assert "nichts an die KI gesendet" in result.json()["detail"]

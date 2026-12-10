@@ -95,6 +95,12 @@
       prompt.focus();
       return;
     }
+    var selectedModel = provider.selectedOptions[0];
+    if (!selectedModel || !selectedModel.dataset.providerScope) {
+      setError('Wählen Sie zuerst ein KI-Modell.');
+      provider.focus();
+      return;
+    }
     var snapshot = builder.snapshot();
     proposalSnapshot = JSON.stringify(snapshot);
     proposalMode = mode.value;
@@ -102,7 +108,8 @@
     body.set('csrf', document.querySelector('#builder-form [name="csrf"]').value);
     body.set('prompt', prompt.value.trim());
     body.set('mode', proposalMode);
-    body.set('provider_id', provider.value);
+    body.set('provider_id', selectedModel.value);
+    body.set('provider_scope', selectedModel.dataset.providerScope);
     body.set('current_json', JSON.stringify(snapshot.items));
     body.set('form_title', snapshot.title);
     body.set('form_description', snapshot.description);
