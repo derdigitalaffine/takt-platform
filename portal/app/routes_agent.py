@@ -12,6 +12,20 @@ from .db import User
 from .main import app, check_csrf, current_user, get_db, rate_limit, stash_get, stash_put
 
 
+_PLAN_FAILURES = {
+    "timeout": "Das Modell hat nicht rechtzeitig geantwortet. Warte kurz oder sende einen kürzeren Auftrag.",
+    "blocked": "Der Modellanbieter hat die Antwort verweigert oder gefiltert. Nutze bei Bedarf die Fachmaske.",
+    "unexpected_tool": "Das Modell hat einen Werkzeugaufruf statt eines Arbeitsplans geliefert. Bitte die KI-Administration um Prüfung des Modells.",
+    "truncated": "Das Modell hat einen unvollständigen Arbeitsplan geliefert. Teile den Auftrag in kleinere Schritte.",
+    "context_limit": "Der Auftrag passt nicht in den verfügbaren Modellkontext. Kürze ihn oder starte einen neuen Chat.",
+    "unavailable": "Der Modellanbieter ist gerade nicht erreichbar. Versuch es später erneut.",
+    "access": "Der Modellanbieter hat den Zugriff verweigert. Bitte die KI-Administration um Prüfung der Modellverbindung.",
+    "not_found": "Modell oder API-Pfad nicht gefunden. Bitte die KI-Administration um Prüfung des Aufgabenprofils.",
+    "rate_limit": "Das Anfragelimit des Modellanbieters ist erreicht. Warte kurz und versuche es erneut.",
+    "request_format": "Der Modellanbieter hat das Anfrageformat abgelehnt. Bitte die KI-Administration um Prüfung des Aufgabenprofils.",
+}
+
+
 def _access(user):
     if not agent.available(user):
         raise HTTPException(403, "TAKT Agent ist für dieses Konto nicht freigeschaltet.")
@@ -288,7 +302,9 @@ async def takt_agent_plan(request: Request, prompt: str = Form(...),
         # return 422. A bad model answer cannot become a mutation.
         raise HTTPException(422, str(exc)) from exc
     except ai_provider.AIProviderError as exc:
-        raise HTTPException(502, "Der KI-Provider konnte den Arbeitsplan nicht erstellen.") from exc
+        detail = _PLAN_FAILURES.get(ai_provider.failure_kind(exc),
+                                    "TAKT hat keine nutzbare Antwort vom Modellanbieter erhalten.")
+        raise HTTPException(502, detail + " Es wurde nichts geändert.") from exc
 
     import json
     db.expire_all()

@@ -57,6 +57,25 @@ class AIProviderHTTPError(AIProviderError):
         self.status_code = status_code
 
 
+def failure_kind(exc: Exception) -> str:
+    """Safe categories shared by model callers; never use exception text."""
+    for types, kind in (
+        ((TimeoutError, AIProviderTimeout), "timeout"),
+        ((AIOutputBlocked,), "blocked"),
+        ((AIUnexpectedToolCall,), "unexpected_tool"),
+        ((AIOutputTruncated,), "truncated"),
+        ((AIContextLimit,), "context_limit"),
+        ((AIProviderUnavailable,), "unavailable"),
+        ((AIUnsupportedReasoning,), "unsupported_reasoning"),
+    ):
+        if isinstance(exc, types):
+            return kind
+    if isinstance(exc, AIProviderHTTPError):
+        return {401: "access", 403: "access", 404: "not_found", 429: "rate_limit",
+                400: "request_format", 422: "request_format"}.get(exc.status_code, "http")
+    return "unknown"
+
+
 def _host_check(url: str, allow_private: bool = False) -> None:
     try:
         p = urlsplit(url)
