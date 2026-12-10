@@ -21,7 +21,7 @@
   <section class="alert alert-warning" role="alert" aria-labelledby="builder-workflow-warning">
     <h2 class="h6" id="builder-workflow-warning">Noch nicht gespeichert: Auswirkungen auf Prozesse prüfen</h2>
     {% if workflow_impact %}
-      <p class="mb-2">Bedingungen oder Textbausteine verwenden diese Felder. Bei neuen Anträgen ändern sich dadurch möglicherweise Bearbeitungswege oder Texte. Bei älteren Vorgängen ohne feste Feldbindung kann sich das ebenfalls auswirken. Bereits fest gebundene Vorgänge behalten ihre Feldzuordnung.</p>
+      <p class="mb-2">Bedingungen oder Textbausteine verwenden diese Feldbezüge. Bei laufenden Altvorgängen ohne feste Feldbindung kann ein geänderter Titel auf ein anderes Feld zeigen. Bereits fest gebundene Vorgänge behalten ihre Feldzuordnung.</p>
       <ul class="mb-2">
         {% for change in workflow_impact %}<li>
           <strong>{{ change.title }}</strong> {{ change.action }}.

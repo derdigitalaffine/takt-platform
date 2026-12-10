@@ -191,3 +191,98 @@ def test_schema_warning_uses_late_linked_case_bindings_after_rename_and_unlink()
         rows = list(db.scalars(select(FormResponse).where(FormResponse.form_id == did)))
         assert all(wf.evaluate(wf.steps_of(case)[0]["condition"], case) for case in rows)
         assert all(wf.fill("{frage:Belegnummer}", case) == "NICHT-IM-WARNHINWEIS" for case in rows)
+
+
+def legacy_case(*, condition=True, placeholder=True):
+    """An already-started case without field snapshots, predating stable bindings."""
+    with SessionLocal() as db:
+        admin = db.scalar(select(User).where(User.email == ADMIN[0]))
+        step = {"id": "review", "type": "task", "name": "Prüfen"}
+        if condition:
+            step["condition"] = {"source": "q", "key": " ort ", "op": "eq", "value": "Otterberg"}
+        definition = {"start": "review", "steps": [step],
+                      "end_message": "Anschrift: {frage:Ort}" if placeholder else ""}
+        process = Process(owner_id=admin.id, name="Historischer Prüfablauf",
+                          draft_json=json.dumps(definition))
+        db.add(process)
+        db.flush()
+        form = Form(owner_id=admin.id, kind="application",
+                    title="Musterantrag", schema_json=json.dumps(fm.clean_schema([
+                        q("first", "Ort"), q("second", "Andere Angabe"),
+                    ])))
+        db.add(form)
+        version = ProcessVersion(process_id=process.id, version=1, definition_json=json.dumps(definition))
+        db.add(version)
+        db.flush()
+        case = FormResponse(form_id=form.id, ref_no=f"LEGACY-PRIVATE-{form.id}",
+                            process_version_id=version.id, status="received",
+                            answers_json='{"first":"Otterberg","second":"Daten der Testperson"}')
+        db.add(case)
+        db.commit()
+        return form.id, case.id, process.id
+
+
+def test_reused_unbound_title_warns_before_save_and_changes_no_history():
+    settings(module_forms="1", module_applications="1")
+    client = login(*ADMIN)
+    did, cid, pid = legacy_case()
+    proposed = [q("first", "Wohnort"), q("second", "Ort")]
+    response = post(client, did, proposed)
+    assert response.status_code == 200 and response.headers["cache-control"] == "private, no-store"
+    warning = response.text.split('aria-labelledby="builder-workflow-warning"', 1)[1].split("</section>", 1)[0]
+    assert "Alte Titelreferenz „Ort“" in warning
+    assert "laufenden Verfahren" in warning
+    assert warning.count(f'href="/processes/{pid}"') == 1
+    assert "LEGACY-PRIVATE-" not in response.text and "Daten der Testperson" not in response.text
+    with SessionLocal() as db:
+        case = db.get(FormResponse, cid)
+        before_bindings = case.process_form_bindings_json
+        assert fm.schema(case.form)[0]["title"] == "Ort"
+        assert wf.evaluate(wf.steps_of(case)[0]["condition"], case)
+        assert wf.fill("{frage:Ort}", case) == "Otterberg"
+
+    assert post(client, did, proposed, token=ack(response.text)).status_code == 303
+    with SessionLocal() as db:
+        case = db.get(FormResponse, cid)
+        assert case.process_form_bindings_json == before_bindings
+        assert not wf.evaluate(wf.steps_of(case)[0]["condition"], case)
+        assert wf.fill("{frage:Ort}", case) == "Daten der Testperson"
+
+
+def test_title_only_text_lookup_warns_for_first_match_moving_but_not_for_other_edits(db):
+    from app.workflow_schema_review import schema_impact
+
+    did, cid, _ = legacy_case(condition=False)
+    form = db.get(Form, did)
+    assert schema_impact(db, form, [q("first", " oRT "), q("second", "Anders")]) == []
+    assert schema_impact(db, form, [q("first", "Ort"), q("second", "Ort")]) == []
+    impact, = schema_impact(db, form, [q("second", "Ort"), q("first", "Ort")])
+    assert impact["title"] == "Alte Titelreferenz „Ort“"
+    impact, = schema_impact(db, form, [q("first", "Wohnort"), q("second", "Andere Angabe")])
+    assert impact["title"] == "Alte Titelreferenz „Ort“"
+    db.get(FormResponse, cid).status = "done"
+    db.flush()
+    assert schema_impact(db, form, [q("first", "Wohnort"), q("second", "Ort")]) == []
+
+
+def test_partial_version_metadata_does_not_hide_unbound_text_lookup(db):
+    from app.workflow_schema_review import schema_impact
+
+    did, cid, _ = legacy_case()
+    case = db.get(FormResponse, cid)
+    version = case.process_version
+    definition = wf.version_definition(version)
+    definition["form_condition_bindings"] = {
+        str(did): {"ort": {"id": "first"}, " ort ": {"id": "first"}},
+    }
+    version.definition_json = json.dumps(definition)
+    db.flush()
+    proposed = [q("first", "Wohnort"), q("second", "Ort")]
+    impact, = schema_impact(db, case.form, proposed)
+    assert impact["title"] == "Alte Titelreferenz „Ort“"
+
+    case.process_form_bindings_json = json.dumps({
+        "placeholders": {"frage:Ort": q("first", "Ort")},
+    })
+    db.flush()
+    assert schema_impact(db, case.form, proposed) == []
