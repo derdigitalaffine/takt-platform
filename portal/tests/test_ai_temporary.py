@@ -61,6 +61,11 @@ def test_temporary_chat_does_not_persist_content_regular_fallback(monkeypatch):
     assert "Antwort nur im Arbeitsspeicher." not in client.get("/ki/temporary").text
 
 
+def _done_data(response):
+    return next(json.loads(frame.split("data: ", 1)[1])
+                for frame in response.text.split("\n\n") if frame.startswith("event: done\n"))
+
+
 def test_temporary_stream_with_memory_history_never_creates_db_rows(monkeypatch):
     pid = _setup(stream=True)
     client = login("admin@example.org", "admin-passwort-123")
@@ -74,11 +79,15 @@ def test_temporary_stream_with_memory_history_never_creates_db_rows(monkeypatch)
         yield "SSE-Antwort"
 
     monkeypatch.setattr(ai_provider, "stream_completion", fake_stream)
+    first = client.post("/ki/temporary/updates", data={
+        "csrf": csrf, "provider_id": pid, "message": "Vorherige Frage",
+    })
+    proof = _done_data(first)["temporary_context"]
     history = json.dumps([{"role": "user", "content": "Vorherige Frage"},
                           {"role": "assistant", "content": "Vorherige Antwort"}])
     response = client.post("/ki/temporary/updates", data={
         "csrf": csrf, "provider_id": pid, "message": "Noch eine Frage",
-        "history": history, "use_knowledge": "1",
+        "history": history, "temporary_context": proof, "use_knowledge": "1",
     })
     assert response.status_code == 200
     assert "event: done" in response.text
@@ -88,6 +97,55 @@ def test_temporary_stream_with_memory_history_never_creates_db_rows(monkeypatch)
     assert seen["messages"][1]["content"] == "Vorherige Frage"
     assert seen["messages"][2]["content"] == "Vorherige Antwort"
     assert seen["messages"][-1]["content"] == "Noch eine Frage"
+    assert _counts() == before
+
+
+def test_temporary_refuses_stale_history_before_sending_to_any_model(monkeypatch):
+    pid, other_pid = _setup(), _setup()
+    client = login("admin@example.org", "admin-passwort-123")
+    csrf = csrf_of(client.get("/agent/temporary").text)
+    before = _counts()
+    calls = []
+
+    async def fake_complete(provider, messages, **kwargs):
+        calls.append((provider.id, provider.base_url, [m["content"] for m in messages[1:]]))
+        return "Synthetische Modellantwort"
+
+    monkeypatch.setattr(ai_provider, "complete", fake_complete)
+    url = "/agent/temporary/updates"
+    initial = {"csrf": csrf, "provider_id": pid, "message": "Synthetische alte Frage"}
+    first = client.post(url, data=initial)
+    proof = _done_data(first)["temporary_context"]
+    follow = {
+        **initial, "message": "Noch nicht gesendet",
+        "history": json.dumps([{"role": "user", "content": initial["message"]}]),
+        "temporary_context": proof,
+    }
+    assert client.post(url, data={**follow, "provider_id": other_pid}).status_code == 409
+    assert client.post(url, data={**follow, "temporary_context": "x" * 64}).status_code == 409
+    assert client.post(url, data={**follow, "temporary_context": ""}).status_code == 409
+
+    second_session = login("admin@example.org", "admin-passwort-123")
+    other_csrf = csrf_of(second_session.get("/agent/temporary").text)
+    assert second_session.post(url, data={**follow, "csrf": other_csrf}).status_code == 409
+
+    with SessionLocal() as db:
+        db.get(AIProvider, pid).model_id = "changed-model"
+        db.commit()
+    assert client.post(url, data=follow).status_code == 409
+
+    with SessionLocal() as db:
+        db.delete(db.get(AIProvider, pid))
+        db.flush()
+        db.add(AIProvider(id=pid, name="Replacement", base_url="https://replacement.invalid/api",
+                          model_id="temp-test-model", active=True))
+        db.commit()
+    assert client.post(url, data=follow).status_code == 409
+    assert calls == [(pid, "https://llm.example.org/api", [initial["message"]])]
+
+    fresh = client.post(url, data={**initial, "message": follow["message"]})
+    assert fresh.status_code == 200 and _done_data(fresh)["temporary_context"] != proof
+    assert calls[-1] == (pid, "https://replacement.invalid/api", [follow["message"]])
     assert _counts() == before
 
 

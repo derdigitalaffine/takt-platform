@@ -42,11 +42,31 @@
   var controller = null;
   var temporary = form.dataset.aiTemporary === '1';
   var transientHistory = []; // Browser-memory only; never persisted by TAKT.
+  var temporaryContext = '';
+  function resetTemporaryHistory() {
+    transientHistory.length = 0;
+    temporaryContext = '';
+  }
+
+  function showTemporaryContextConflict() {
+    hint.textContent = 'Das Modell oder seine Verbindung hat sich geändert. Es wurde nichts gesendet. Wähle das vorherige Modell oder beginne ohne Verlauf. ';
+    var reset = document.createElement('button');
+    reset.className = 'btn btn-sm btn-outline-secondary';
+    reset.type = 'button';
+    reset.textContent = 'Ohne bisherigen Verlauf beginnen';
+    reset.addEventListener('click', function () {
+      resetTemporaryHistory();
+      messages.replaceChildren();
+      hint.textContent = 'Verlauf entfernt. Deine Eingabe ist noch da und wurde nicht gesendet.';
+      prompt.focus();
+    });
+    hint.appendChild(reset);
+  }
   if (temporary) {
     // A back/forward cache may otherwise retain the previous page's DOM and
     // JS heap. Explicitly erase both when the temporary chat is left.
     window.addEventListener('pagehide', function () {
-      transientHistory.length = 0;
+      resetTemporaryHistory();
       if (messages) messages.replaceChildren();
       if (prompt) prompt.value = '';
       if (imageInput) imageInput.value = '';
@@ -369,7 +389,10 @@
 
     // FormData must be captured before clearing anything (including an image).
     var body = new FormData(form);
-    if (temporary) body.set('history', JSON.stringify(transientHistory));
+    if (temporary) {
+      body.set('history', JSON.stringify(transientHistory));
+      body.set('temporary_context', temporaryContext);
+    }
     var hasImage = !!(imageInput && imageInput.files && imageInput.files.length);
     var empty = messages.querySelector('[data-ai-empty]');
     if (empty) empty.remove();
@@ -395,6 +418,7 @@
 
     var accepted = false;
     var rejected = false;
+    var contextConflict = false;
     var finished = false;
     var doneData = null;
     var serverError = '';
@@ -409,6 +433,10 @@
       });
       if (!response.ok) {
         rejected = true;
+        if (temporary && response.status === 409) {
+          contextConflict = true;
+          throw new Error('Das Modell oder seine Verbindung hat sich geändert.');
+        }
         if (response.status === 403) throw new Error('Keine Berechtigung oder Sitzung abgelaufen.');
         if (response.status === 429) throw new Error('Zu viele Anfragen. Bitte versuchen Sie es später.');
         throw new Error('Der KI-Dienst konnte die Anfrage nicht annehmen (HTTP ' + response.status + ').');
@@ -492,7 +520,11 @@
       if (temporary) {
         // Persist neither the user prompt nor the model answer. Only the
         // current tab's JS memory supplies context on subsequent requests.
-        if (rawTemporaryAnswer && rawTemporaryAnswer.length <= 8000) {
+        if (!doneData || typeof doneData.temporary_context !== 'string' || !doneData.temporary_context) {
+          resetTemporaryHistory();
+          hint.textContent = 'Der temporäre Verlauf konnte nicht übernommen werden.';
+        } else if (rawTemporaryAnswer && rawTemporaryAnswer.length <= 8000) {
+          temporaryContext = doneData.temporary_context;
           transientHistory.push(
             {role: 'user', content: question},
             {role: 'assistant', content: rawTemporaryAnswer}
@@ -505,7 +537,7 @@
           }
           hint.textContent = '';
         } else {
-          transientHistory.length = 0;
+          resetTemporaryHistory();
           hint.textContent = 'Die letzte Antwort ist für die temporäre Kontextübernahme zu lang. Frühere Nachrichten werden nicht erneut gesendet.';
         }
         status.textContent = 'Nur im Browser-Tab – nicht gespeichert.';
@@ -528,7 +560,10 @@
           progress.textContent = 'Verbindung fehlgeschlagen – gespeicherten Verlauf ggf. neu laden.';
         }
       }
-      if (error && error.name === 'AbortError') {
+      if (contextConflict) {
+        status.textContent = 'Nachricht nicht gesendet.';
+        showTemporaryContextConflict();
+      } else if (error && error.name === 'AbortError') {
         status.textContent = 'Antwort abgebrochen.';
         hint.textContent = 'Die Nachricht kann bereits gespeichert sein, die Teilantwort nicht.';
       } else {
