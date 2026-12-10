@@ -6,7 +6,7 @@ from dateutil.rrule import rrulestr
 from sqlalchemy import func, select, text
 from . import tasks as ts
 from .db import LOCAL_TZ, SessionLocal, User, get_settings, to_local, utcnow
-from .task_models import Task, TaskOccurrence, TaskReminder, TaskSeries
+from .task_models import Task, TaskOccurrence, TaskParticipant, TaskReminder, TaskSeries
 
 PRESETS = {'daily': ('Täglich', 'FREQ=DAILY'), 'weekly': ('Wöchentlich', 'FREQ=WEEKLY'),
            'weekdays': ('Montag bis Freitag', 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR'),
@@ -80,6 +80,11 @@ def save_series(db, user, row, data):
     return series
 
 
+def _is_reminder_participant(db, row, user_id):
+    return (user_id in {row.creator_id, row.assignee_id}
+            or db.get(TaskParticipant, (row.id, user_id)) is not None)
+
+
 def set_reminder(db, user, row, data):
     if not ts.may_work(user, row):
         from fastapi import HTTPException
@@ -94,14 +99,11 @@ def set_reminder(db, user, row, data):
         raise ts.Invalid('Wählen Sie einen angebotenen Erinnerungszeitpunkt.')
     raw = str(data.get('recipient_id', row.assignee_id))
     person = db.get(User, int(raw)) if raw.isdigit() else None
-    involved = {row.creator_id, row.assignee_id}
-    from .task_models import TaskParticipant
-    involved.update(db.scalars(select(TaskParticipant.user_id).where(TaskParticipant.task_id == row.id)))
     if row.source_type == "kita_be":
         from .kita_be_tasks import eligible
         if not eligible(person):
             raise ts.Invalid("Die Person benötigt die Kita-Modulberechtigung.")
-    if not person or not person.active or person.id not in involved:
+    if not person or not person.active or not _is_reminder_participant(db, row, person.id):
         raise ts.Invalid('Erinnerungen können nur an aktive Beteiligte dieser Aufgabe gehen.')
     if person.id != user.id and not ts.may_edit(user, row):
         raise ts.Invalid('Nur Ersteller können Erinnerungen für andere Beteiligte einrichten.')
@@ -167,14 +169,13 @@ def tick(*, now=None):
             row = db.get(Task, reminder.task_id)
             if not row or row.status in {'done', 'cancelled'} or row.archived_at or not row.due_at:
                 continue
-            # A removed participant must not keep receiving task notifications.
+            # Broader reading/management rights do not mean the person is
+            # still participating in this particular task.
             person = db.get(User, reminder.recipient_id)
-            if not person or not person.active or not db.scalar(ts.visible_query(person).where(Task.id == row.id)):
+            if (not person or not person.active
+                    or not _is_reminder_participant(db, row, person.id)
+                    or not db.scalar(ts.visible_query(person).where(Task.id == row.id))):
                 continue
-            if row.source_type == "kita_be":
-                from .task_models import TaskParticipant
-                if person.id not in {row.assignee_id, row.creator_id} and not db.get(TaskParticipant, (row.id, person.id)):
-                    continue
             event_key = row.due_at.isoformat() + ':' + str(row.assignee_id)
             if reminder.sent_for == event_key or now < row.due_at + timedelta(minutes=reminder.offset_minutes):
                 continue
