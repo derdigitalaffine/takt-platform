@@ -13,6 +13,7 @@
   var searchIndex = document.getElementById('nav-search-index');
   var sidebar = document.getElementById('sidebar');
   var mobileToggle = document.getElementById('nav-mobile-toggle');
+  var offcanvas = sidebar && window.bootstrap && window.bootstrap.Offcanvas;
   var searchReturnFocus = null;
   var desktop = window.matchMedia('(min-width: 992px)');
   var toggles = Array.from(nav.querySelectorAll('.nav-group-toggle'));
@@ -88,7 +89,20 @@
     });
   });
   desktop.addEventListener('change', function () { toggles.forEach(syncGroup); revealActive(); });
-  if (mobileToggle && sidebar) {
+  if (mobileToggle && offcanvas) {
+    // The catalog link remains usable when the menu bundle fails to load.
+    mobileToggle.setAttribute('role', 'button');
+    mobileToggle.setAttribute('aria-label', 'Menü öffnen');
+    mobileToggle.setAttribute('aria-controls', 'sidebar');
+    mobileToggle.setAttribute('aria-expanded', 'false');
+    mobileToggle.dataset.bsToggle = 'offcanvas';
+    mobileToggle.dataset.bsTarget = '#sidebar';
+    mobileToggle.addEventListener('keydown', function (event) {
+      if (event.key === ' ') {
+        event.preventDefault();
+        if (!event.repeat) mobileToggle.click();
+      }
+    });
     sidebar.addEventListener('shown.bs.offcanvas', function () {
       mobileToggle.setAttribute('aria-expanded', 'true');
       if (!nav.classList.contains('is-searching')) revealActive();
@@ -249,12 +263,13 @@
       window.dispatchEvent(new Event('resize'));
     }
     var focusSearch = function () { search.focus(); search.select(); };
-    if (!desktop.matches && sidebar && window.bootstrap && !sidebar.classList.contains('show')) {
+    if (!desktop.matches && sidebar && !sidebar.classList.contains('show')) {
+      if (!offcanvas) return;
       var prior = document.activeElement;
       searchReturnFocus = prior && prior !== document.body && !sidebar.contains(prior)
         ? prior : mobileToggle;
       sidebar.addEventListener('shown.bs.offcanvas', focusSearch, { once: true });
-      bootstrap.Offcanvas.getOrCreateInstance(sidebar).show();
+      offcanvas.getOrCreateInstance(sidebar).show();
     } else {
       focusSearch();
     }
@@ -263,7 +278,7 @@
   if (railSearch) railSearch.addEventListener('click', openSearch);
   document.addEventListener('keydown', function (e) {
     var t = e.target, typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
-    if (!search || e.defaultPrevented || e.isComposing || e.altKey) return;
+    if (!search || (!desktop.matches && !offcanvas) || e.defaultPrevented || e.isComposing || e.altKey) return;
     if ((e.key === '/' && !typing && !e.ctrlKey && !e.metaKey) ||
         (e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey))) {
       e.preventDefault();

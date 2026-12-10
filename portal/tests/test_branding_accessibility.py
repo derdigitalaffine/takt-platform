@@ -82,8 +82,13 @@ def test_rendered_login_dashboard_form_and_application_focus_and_names():
                     assert a.get('id') in labels or a.get('aria-label') or a.get('aria-labelledby'),(path,t,a)
         loginpage=client().get('/login').text
         assert '<main id="inhalt"' in loginpage and 'class="skip-link"' in loginpage
-        base=c.get('/').text
-        assert 'aria-label="Menü öffnen"' in base and 'id="nav-rail"' in base
+        base=Markup(c.get('/').text)
+        links=[(t,a) for t,a in base.items if a.get('id')=='nav-mobile-toggle']
+        assert len(links)==1
+        tag, attrs=links[0]
+        assert tag=='a' and attrs.get('href')=='/module' and attrs.get('aria-label')=='Module entdecken'
+        assert 'aria-expanded' not in attrs
+        assert any(a.get('id')=='nav-rail' for _,a in base.items)
     finally:
         with SessionLocal() as db:
             db.delete(db.get(Form,fid));db.commit()

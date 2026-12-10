@@ -220,8 +220,8 @@
 }
 
 
-/* Without scripting the offcanvas button has no action. The native link
-   outside the offcanvas keeps the same role-filtered catalog reachable. */
+/* With scripting disabled, show a text shortcut instead of the icon.
+   Both use the same role-filtered module catalog. */
 body:has(.app-nojs-navigation) #nav-mobile-toggle { display: none !important; }
 .app-nojs-navigation { padding: .5rem 1rem; border-bottom: 1px solid var(--bs-border-color); }
 .app-nojs-navigation .btn { display: inline-flex; min-height: 44px; align-items: center; }
