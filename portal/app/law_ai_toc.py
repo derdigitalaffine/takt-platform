@@ -8,7 +8,9 @@ import re
 
 _TOC_TITLE = re.compile(r"^\s{0,3}(?:#{1,5}\s*)?(?:inhaltsverzeichnis|inhalt|übersicht der regelungen|gliederungsübersicht)\s*:?[\s#]*$", re.I)
 _TOC_ENTRY = re.compile(r"^\s*(?:#{1,5}\s+)?(?:§{1,2}\s*\d+[a-z]?|(?:Art\.|Artikel)\s*\d+[a-z]?|(?:Teil|Kapitel|Abschnitt|Anlage|Buch)\s+[\dIVX]+)", re.I)
-_PAGE_SUFFIX = re.compile(r"(?:\.{3,}|…{2,}|\s{2,}|\s+Seite\s+)\s*\d{1,4}\s*$", re.I)
+# OCR may emit leaders as separate punctuation tokens (including NBSP).
+_PAGE_SUFFIX = re.compile(r"(?:\.(?:[ \t\u00a0]*\.){2,}|…(?:[ \t\u00a0]*…)+|\s{2,}|\s+Seite\s+)\s*\d{1,4}\s*$", re.I)
+_PAGE_SUFFIX_WINDOW = 160
 _BODY_START = re.compile(r"^\s{0,3}(?:#{1,5}\s+)?(?:präambel|eingangsformel|aufgrund\s+des|der\s+(?:gemeinderat|stadtrat|verbandsgemeinderat))\b", re.I)
 
 
@@ -41,23 +43,27 @@ def toc_ranges(source: str) -> list[tuple[int, int]]:
             if _TOC_TITLE.fullmatch(clean) and index > start + 1:
                 break
             is_entry = bool(_TOC_ENTRY.match(clean))
+            # Page leaders are only meaningful at the line end. Avoid rescanning
+            # long OCR prose, and keep the original offsets and text intact.
+            suffix = _PAGE_SUFFIX.search(clean, max(0, len(clean) - _PAGE_SUFFIX_WINDOW))
             # A repeated entry is most likely the beginning of the real law.
-            token = re.sub(r"^#{1,6}\s+", "", _PAGE_SUFFIX.sub("", clean).strip())
+            heading = clean[:suffix.start()].strip() if suffix else clean
+            token = re.sub(r"^#{1,6}\s+", "", heading)
             if not clean and entries >= 2:
                 blank_after_entries = True
-            if is_entry and entries >= 2 and blank_after_entries and not _PAGE_SUFFIX.search(clean):
+            if is_entry and entries >= 2 and blank_after_entries and not suffix:
                 break
             if is_entry and first and token == first and entries >= 2:
                 repeated = True
                 break
             if is_entry:
                 entries += 1
-                if _PAGE_SUFFIX.search(clean):
+                if suffix:
                     page_entries += 1
                 if first is None:
                     first = token
             elif clean and entries >= 2 and not (
-                    _PAGE_SUFFIX.search(clean) or re.match(r"^\d{1,4}\s*$", clean)):
+                    suffix or re.match(r"^\d{1,4}\s*$", clean)):
                 break
             end = index + 1
         if entries >= 2 and (page_entries >= 1 or repeated):

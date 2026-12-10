@@ -1,6 +1,8 @@
 """TOC-safe evidence and conservative legal heading regression cases."""
 import json
 
+import pytest
+
 from app import law_ai_coverage, law_ai_toc
 from app.law_ai_agents import validate
 from app.law_ai_markdown import review
@@ -53,6 +55,44 @@ def test_validator_filters_toc_only_headings_and_grounds_real_heading():
     assert combined["headings"][0]["source_start"] == SOURCE.index(
         "§ 1 Geltungsbereich\n(1)")
     assert combined["headings"][0]["quote_occurrences"] == 1
+
+
+@pytest.mark.parametrize("leader", [". . . . .", ".\u00a0.\u00a0.", "… …"])
+def test_scanned_contents_with_spaced_leaders_cannot_become_legal_headings(leader):
+    source = SOURCE.replace("........ 2", leader + " 2").replace("................ 3", leader + " 3")
+    toc_quote = f"§ 1 Geltungsbereich {leader} 2"
+    true_quote = "§ 1 Geltungsbereich"
+    source_offset = source.index(true_quote + "\n(1)")
+    proposal = review(source)
+    assert proposal["contents_blocks"] == 1
+    assert toc_quote in proposal["proposed_md"] and "### " + toc_quote not in proposal["proposed_md"]
+    assert "### " + true_quote + "\n" in proposal["proposed_md"]
+    answer = json.dumps({"headings": [{"quote": toc_quote, "level": 3}, {"quote": true_quote, "level": 3}]})
+    result = validate("law_structure", answer, source)
+    assert [item["quote"] for item in result["headings"]] == [true_quote]
+    combined = law_ai_coverage.aggregate("law_structure", [
+        (law_ai_coverage.Section(1, 0, len(source), source), result, False),
+    ], source, "advanced")
+    assert combined["headings"][0]["source_start"] == source_offset
+
+
+def test_mixed_ocr_leaders_and_no_blank_line_do_not_hide_first_real_article():
+    source = (
+        "Satzung über kommunale Gebühren\nInhaltsverzeichnis\n"
+        "Artikel 1 Zuständigkeit . . .....2\nArtikel2 Gebühren . . .....3\n"
+        "Artikel 1 Zuständigkeit\n(1) Die Gemeinde erfasst die Anträge.\n"
+        "Artikel 2 Gebühren\n(1) Die Gebühr beträgt acht Euro."
+    )
+    body = source.index("Artikel 1 Zuständigkeit\n(1)")
+    assert law_ai_toc.toc_ranges(source) == [(source.index("Inhaltsverzeichnis"), body)]
+    proposed = review(source)["proposed_md"]
+    assert proposed.startswith(source[:body])
+    assert proposed[body:].startswith("### Artikel 1 Zuständigkeit\n")
+
+
+def test_a_short_ellipsis_sequence_is_not_sufficient_contents_evidence():
+    source = "# Inhalt\n§ 1 Fassung . . 2\n§ 2 Zustand . . 3\nDie Beschreibung folgt.\n"
+    assert law_ai_toc.toc_ranges(source) == []
 
 
 def test_metadata_rejects_date_without_correct_event():
