@@ -208,6 +208,20 @@ def builder_extras(db, user: User | None = None) -> dict:
             "can_blocks": bool(user and user.can("formblocks"))}
 
 
+_FORM_AI_FAILURES = {
+    "timeout": "Das KI-Modell hat nicht rechtzeitig geantwortet. Versuchen Sie es erneut.",
+    "truncated": "Das KI-Modell hat den Vorschlag nicht fertiggestellt. Fordern Sie weniger Bausteine auf einmal an.",
+    "context_limit": "Der Auftrag und der aktuelle Aufbau sind für das Modell zusammen zu umfangreich. Kürzen Sie den Auftrag oder teilen Sie ihn auf.",
+    "blocked": "Der Modellanbieter hat den Entwurf nicht freigegeben. Prüfen Sie den Auftrag oder bearbeiten Sie das Formular ohne KI.",
+    "unexpected_tool": "Das KI-Modell hat statt eines Formularentwurfs eine nicht unterstützte Aktion vorgeschlagen. Es wurde keine Aktion ausgeführt.",
+    "unavailable": "Der Modellanbieter ist gerade nicht erreichbar. Versuchen Sie es später erneut.",
+    "rate_limit": "Das Anfragelimit des Modellanbieters ist erreicht. Versuchen Sie es später erneut.",
+    "access": "Der Modellanbieter lehnt den Zugriff ab. Die Administration kann den KI-Zugang prüfen.",
+    "not_found": "Das ausgewählte Modell ist beim Anbieter nicht verfügbar. Die Administration kann die Zuweisung prüfen.",
+    "request_format": "Der Modellanbieter akzeptiert die Anfrage in diesem Format nicht. Die Administration kann die Modellkonfiguration prüfen.",
+}
+
+
 @app.post("/forms/{form_id:int}/ai-draft", dependencies=[Depends(check_csrf)])
 async def form_ai_draft(
     request: Request, form_id: int, prompt: str = FormField(""),
@@ -255,9 +269,11 @@ async def form_ai_draft(
     )
     try:
         answer = await ai_provider.complete(provider, messages, max_tokens=4096)
+    except (ai_provider.AIProviderError, TimeoutError) as exc:
+        message = _FORM_AI_FAILURES.get(ai_provider.failure_kind(exc), "Das KI-Modell hat keinen nutzbaren Formularentwurf geliefert.")
+        raise HTTPException(502, message) from None
+    try:
         draft = form_ai.parse_result(answer, current, mode, {b["id"] for b in blocks})
-    except ai_provider.AIProviderError as exc:
-        raise HTTPException(502, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     return JSONResponse({**draft, "mode": mode, "model": provider.name,

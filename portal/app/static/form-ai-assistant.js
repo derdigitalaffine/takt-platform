@@ -35,6 +35,10 @@
     proposalSnapshot = '';
     preview.hidden = true;
   }
+  function generationFailed(message) {
+    clearPreview();
+    setError(message + ' Ihr Formular und Ihre Beschreibung bleiben unverändert. Sie können ohne KI weiterarbeiten.');
+  }
   function appendText(tag, content, parent) {
     var el = document.createElement(tag);
     el.textContent = content || '';
@@ -123,21 +127,25 @@
         method: 'POST', body: body, credentials: 'same-origin',
         headers: { 'Accept': 'application/json' }, signal: controller.signal
       });
-      var data = await response.json();
+      var data = await response.json().catch(function () { return null; });
+      if (controller.signal.aborted) { return; }
       if (!response.ok) {
         var message = data && data.detail;
-        throw new Error(typeof message === 'string' ? message : 'Der Formularvorschlag konnte nicht erstellt werden.');
+        var knownError = [400, 403, 404, 409, 413, 422, 429, 502].includes(response.status);
+        generationFailed(knownError && typeof message === 'string' && message.trim() ?
+          message : 'Der Formularvorschlag konnte nicht erstellt werden. Versuchen Sie es später erneut.');
+        return;
       }
       if (!data || !Array.isArray(data.items) || !data.items.length) {
-        throw new Error('Die KI hat keinen verwendbaren Formularvorschlag zurückgegeben.');
+        generationFailed('Die KI hat keinen verwendbaren Formularvorschlag zurückgegeben.');
+        return;
       }
       proposal = data;
       renderPreview(data);
       preview.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     } catch (exc) {
-      if (exc.name !== 'AbortError') {
-        clearPreview();
-        setError(exc.message || 'KI momentan nicht verfügbar.');
+      if (!controller.signal.aborted && exc.name !== 'AbortError') {
+        generationFailed('Der Formularvorschlag konnte nicht abgerufen werden. Versuchen Sie es erneut.');
       }
     } finally {
       if (currentController === controller) { currentController = null; setBusy(false); }
