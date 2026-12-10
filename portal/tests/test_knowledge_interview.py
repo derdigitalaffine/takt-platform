@@ -6,6 +6,7 @@ from time import monotonic
 from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 
+import pytest
 from sqlalchemy import select
 
 from app import ai_provider, knowledge_interview as flow, main, profiles
@@ -423,6 +424,99 @@ def test_explicit_ai_profile_can_extract_multiple_fields_and_denies_unauthorized
             db.delete(db.get(AIProvider, provider_id))
             for grant in db.scalars(select(OrgRoleGrant).where(OrgRoleGrant.user_id == user_id)):
                 db.delete(grant)
+            db.commit()
+
+
+@pytest.mark.parametrize("event, expected", [
+    ("model_reassigned", 409),
+    ("profile_removed_before_retry", 403),
+    ("editing_revoked_after_timeout", 403),
+])
+def test_in_flight_interview_approval_changes_do_not_lose_authorized_input(sample, monkeypatch, event, expected):
+    _, space_id, _, user_id, _, _ = sample
+    settings(module_ai="1")
+    with SessionLocal() as db:
+        db.get(User, user_id).permissions += ",knowledge_ai,ai_chat"
+        provider = AIProvider(name="Erstes Testmodell", model_id="gemma4:e4b", base_url="https://example.org/v1",
+                              text_key_enc="fixture-secret", active=True, timeout_seconds=18)
+        next_provider = AIProvider(name="Neues Testmodell", model_id="gemma4:e2b",
+                                   base_url="https://second.example.org/v1", text_key_enc="second-secret", active=True)
+        db.add_all([provider, next_provider, KnowledgeGrant(resource_kind="space", resource_id=space_id,
+                    principal_kind="user", principal_id=user_id, capability="ai", effect="allow")])
+        db.flush()
+        provider_ids = (provider.id, next_provider.id)
+        db.add(AITaskProfile(task="knowledge_interview", provider_id=provider.id, model_id=provider.model_id))
+        db.commit()
+    row_id = None
+    try:
+        client, csrf, path = start(space_id)
+        row_id = int(path.rsplit("/", 1)[1])
+        scope = re.search(r'name="provider_scope" value="([a-f0-9]{64})"', client.get(path).text)[1]
+        with SessionLocal() as db:
+            original = db.get(KnowledgeInterview, row_id).state_json
+        submissions = []
+        answer = "Der Musterantrag geht ein."
+
+        async def change_while_answering(selected, messages, **options):
+            submissions.append(selected.id)
+            assert selected.id == provider_ids[0]
+            assert json.loads(messages[-1]["content"])["antwort"] == answer
+            with SessionLocal() as db:
+                profile = db.get(AITaskProfile, "knowledge_interview")
+                if event == "model_reassigned":
+                    profile.provider_id, profile.model_id = provider_ids[1], "gemma4:e2b"
+                elif event == "profile_removed_before_retry":
+                    db.delete(profile)
+                else:
+                    db.get(User, user_id).permissions = "knowledge_read,knowledge_ai,ai_chat"
+                db.commit()
+            if event == "profile_removed_before_retry":
+                raise ai_provider.AIUnsupportedReasoning()
+            if event == "editing_revoked_after_timeout":
+                raise TimeoutError
+            return '{"evidence":{"general.trigger":"Der Musterantrag geht ein."}}'
+
+        monkeypatch.setattr(ai_provider, "complete", change_while_answering)
+        response = client.post(path + "/antwort", data={"csrf": csrf, "version": 1, "command": "ai",
+                               "answer": answer, "provider_scope": scope, "include_role_context": "1"})
+        assert response.status_code == expected
+        assert submissions == [provider_ids[0]]
+        with SessionLocal() as db:
+            row = db.get(KnowledgeInterview, row_id)
+            assert row.version == 1 and row.state_json == original
+        if event == "editing_revoked_after_timeout":
+            assert answer not in response.text and "Neues Testmodell" not in response.text
+        else:
+            assert response.headers["cache-control"] == "no-store, private"
+            assert answer + "</textarea>" in response.text
+            assert "während deiner Anfrage geändert" in response.text
+            assert "Es wurde nichts an die KI gesendet" not in response.text
+            assert "fixture-secret" not in response.text and "second-secret" not in response.text
+            if event == "model_reassigned":
+                assert "Neues Testmodell" in response.text
+                assert scope not in response.text
+                assert "Diese Antwort ohne KI speichern" in response.text
+                checkbox = re.search(r'<input[^>]*id="include-role-context"[^>]*>', response.text)
+                assert checkbox and "checked" not in checkbox[0]
+            else:
+                assert 'name="command" value="ai"' not in response.text
+                assert "Antwort ohne KI speichern" in response.text
+            assert client.post(path + "/antwort", data={
+                "csrf": csrf, "version": 1, "command": "manual", "answer": answer,
+            }).status_code == 303
+            assert submissions == [provider_ids[0]]
+    finally:
+        settings(module_ai="0")
+        with SessionLocal() as db:
+            row = db.get(KnowledgeInterview, row_id) if row_id else None
+            if row:
+                db.delete(row)
+            profile = db.get(AITaskProfile, "knowledge_interview")
+            if profile:
+                db.delete(profile)
+                db.flush()
+            for provider_id in provider_ids:
+                db.delete(db.get(AIProvider, provider_id))
             db.commit()
 
 

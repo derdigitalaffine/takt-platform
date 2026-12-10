@@ -32,16 +32,21 @@ def _url(row):
 
 def _page(request, db, user, row, space, *, answer="", error="", code=200,
           decision_after=-1, decision_values=None, decision_error="", view="interview", ai_error=False,
-          submitted_role_context=None, clarification="", confirm_provider=False):
+          submitted_role_context=None, clarification="", confirm_provider=False, provider_changed_in_flight=False):
     state = json.loads(row.state_json)
     status = interview_provider_status(db, user, space) if not row.finished else None
     provider = status.provider if status else None
-    if confirm_provider:
-        error = "Die Modellzuweisung dieser Seite ist nicht mehr aktuell. Es wurde nichts an die KI gesendet. "
+    if confirm_provider or provider_changed_in_flight:
+        if provider_changed_in_flight:
+            error = ("Die Modellzuweisung oder KI-Freigabe wurde während deiner Anfrage geändert. "
+                     "Das bisherige Modellergebnis wurde nicht übernommen. ")
+        else:
+            error = "Die Modellzuweisung dieser Seite ist nicht mehr aktuell. Es wurde nichts an die KI gesendet. "
         if provider:
             error += f"Der aktuelle Anbieter ist „{provider.name}“. Wähle die KI-Aktion bewusst erneut oder fahre ohne KI fort."
         else:
             error += "Fahre ohne KI fort."
+        submitted_role_context = False  # A previous destination's opt-in does not carry over.
     preview, question, gaps = "", None, []
     if not row.finished:
         preview = interview.markdown(state)
@@ -147,6 +152,10 @@ def _provider_scope(row, user, provider):
         _provider_identity(provider),
     ], ensure_ascii=False, separators=(",", ":")).encode()
     return hmac.digest(settings.secret_key.encode(), payload, "sha256").hex()
+
+
+class _ProviderApprovalChanged(HTTPException):
+    """The form is still editable, but its original KI approval is stale."""
 
 
 def _failure_message(exc):
@@ -279,15 +288,19 @@ async def answer_interview(request: Request, interview_id: int, version: int = F
                 model_data["rollenhinweise"] = role_context(db, user, space)
             state["include_role_context"] = include_role_context
             model_input = json.dumps(model_data, ensure_ascii=False)
-            def current():
+            def current_interview():
                 row, space = _owned(db, user, interview_id)
                 if row.finished or row.version != version:
                     raise HTTPException(409, "Das Interview wurde inzwischen geändert.")
+                return row, space
+
+            def current():
+                row, space = current_interview()
                 approved = interview_provider_status(db, user, space).provider
                 if approved is None:
-                    raise HTTPException(403, "Die KI-Berechtigung für diesen Wissensraum wurde geändert.")
+                    raise _ProviderApprovalChanged(403)
                 if _provider_identity(approved) != identity:
-                    raise HTTPException(409, "Die Modellzuweisung wurde inzwischen geändert. Bitte versuche es erneut.")
+                    raise _ProviderApprovalChanged(409)
                 return row, space, approved
 
             def refresh_provider():
@@ -296,16 +309,25 @@ async def answer_interview(request: Request, interview_id: int, version: int = F
                 return approved
 
             db.rollback()
+            failure = None
             try:
-                raw, compatible = await _complete_turn(provider, [
-                    {"role": "system", "content": interview.prompt(allowed)},
-                    {"role": "user", "content": model_input},
-                ], refresh_provider)
-            except (ai_provider.AIProviderError, TimeoutError) as exc:
+                try:
+                    raw, compatible = await _complete_turn(provider, [
+                        {"role": "system", "content": interview.prompt(allowed)},
+                        {"role": "user", "content": model_input},
+                    ], refresh_provider)
+                except (ai_provider.AIProviderError, TimeoutError) as exc:
+                    failure = exc
                 row, space, _ = current()
+            except _ProviderApprovalChanged as exc:
+                # Do not catch a revoked interview ACL or concurrent advance.
+                # Only echo text in the same still-authorized form.
+                row, space = current_interview()
+                return _page(request, db, user, row, space, answer=answer, code=exc.status_code,
+                             ai_error=command, provider_changed_in_flight=True)
+            if failure is not None:
                 return _page(request, db, user, row, space, answer=answer, code=503, ai_error=command,
-                             submitted_role_context=include_role_context, error=_failure_message(exc))
-            row, space, _ = current()
+                             submitted_role_context=include_role_context, error=_failure_message(failure))
             result = interview.parse(raw)
             if not result:
                 return _page(request, db, user, row, space, answer=answer, code=502, ai_error=command,
