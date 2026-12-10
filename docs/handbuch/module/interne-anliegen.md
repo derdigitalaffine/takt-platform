@@ -19,7 +19,7 @@
 ## Schnellstart: So gehst du vor
 
 1. Öffne **Zusammenarbeit → Interne Anliegen** und klicke oben **Anliegen erfassen**.
-2. Beschreibe dein Anliegen kurz in einem Textfeld; verwende auf Wunsch den KI-Entwurf und prüfe alle vorgeschlagenen Angaben. Alternativ erfasse alles manuell.
+2. Beschreibe dein Anliegen kurz in einem Textfeld; verwende auf Wunsch den KI-Entwurf, nachdem du den angezeigten Anbieter, Modellnamen und Server geprüft hast. Prüfe danach alle vorgeschlagenen Angaben. Ändert sich die KI-Zuweisung bei geöffneter Seite, wird nichts an das neue Modell gesendet; dein Text bleibt erhalten. Alternativ erfasse alles manuell.
 3. Wähle eine passende Kategorie, ergänze nötige Angaben und sende erst nach Kontrolle ab. Wenn du zusätzlich einen Prozess auswählst, muss er zur Kategorie passen. Ändert sich die Kategorie, etwa durch einen KI-Vorschlag, entfernt TAKT eine nicht mehr passende Prozessauswahl und weist dich darauf hin. Die KI wählt keinen Prozess aus.
 4. Öffne **Von mir gemeldet → Status ansehen**, um deinen Bearbeitungsstand nachzuverfolgen. Für Aufgaben, die dir zugeteilt wurden, wechsle zur Ansicht **Mir zugewiesen**.
 5. Als zuständige Person kannst du Bearbeitungsstand und Zuständigkeiten mit den angezeigten Schnellaktionen aktualisieren.

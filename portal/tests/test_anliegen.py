@@ -1,8 +1,11 @@
 """Internal Anliegen: routing, task linkage, confidentiality and opt-in AI tests."""
+import re
+from types import SimpleNamespace
+
 from sqlalchemy import select, delete
 import pytest
 
-from app import ai_provider
+from app import ai_provider, ai_task_routing
 from app.anliegen_models import Anliegen, AnliegenCategory, AnliegenEvent
 from app.db import Organization, SessionLocal, User
 from app.org_models import OrgMembership, OrgRoleGrant
@@ -17,7 +20,6 @@ def _isolate_anliegen_tests():
     from app import main
     from app.db import get_settings, set_setting, Organization
     from app.task_models import TaskActivity
-    from app.ai_models import AIProvider
     from app.org_models import OrgMembership, OrgRoleGrant
     with SessionLocal() as db:
         settings_before = get_settings(db)
@@ -43,7 +45,6 @@ def _isolate_anliegen_tests():
             task = db.get(Task, tid)
             if task is not None:
                 db.delete(task)
-        db.execute(delete(AIProvider).where(AIProvider.name == "Anliegen AI Fake"))
         for category_id, values in original_categories.items():
             cat = db.get(AnliegenCategory, category_id)
             if cat:
@@ -201,32 +202,41 @@ def test_category_assignment_to_other_user_requires_management_permission():
         assert db.get(Anliegen, cid).task_id is None
 
 
+def _draft_page(user):
+    page = user.get("/anliegen/neu")
+    assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
+    scope = re.search(r'data-provider-scope="([a-f0-9]{64})"', page.text).group(1)
+    return page, csrf_of(page.text), scope
+
+
+def _mock_provider(**overrides):
+    return SimpleNamespace(**({
+        "id": 171, "name": "Modell für interne Anliegen", "base_url": "https://llm.example.org/v1",
+        "model_id": "gemma4-test", "allow_private": False, "text_key_enc": "SECRET-FIXTURE-ONLY",
+    } | overrides))
+
+
 def test_ai_draft_requires_user_action_never_creates_a_case(monkeypatch):
     _enabled()
     _user("anliegen-ai-user@example.org", "anliegen_submit,ai_chat")
-    from app.ai_models import AIProvider
-    with SessionLocal() as db:
-        profile = db.scalar(select(AIProvider).where(AIProvider.name == "Anliegen AI Fake"))
-        if profile is None:
-            profile = AIProvider(name="Anliegen AI Fake", base_url="https://llm.example.org/api",
-                                 model_id="test-model", active=True)
-            db.add(profile)
-        profile.active = True
-        db.commit()
+    provider = _mock_provider()
+    monkeypatch.setattr(ai_task_routing, "select_provider", lambda db, task: provider)
     seen = {}
     async def fake_complete(provider, prompt, *, max_tokens=1024):
         seen["prompt"] = prompt
         return '{"title":"Stifte bestellen","description":"Es fehlen neue Kugelschreiber.","category":"office_supply"}'
     monkeypatch.setattr(ai_provider, "complete", fake_complete)
     user = login("anliegen-ai-user@example.org", "test-anliegen-pass")
-    csrf = csrf_of(user.get("/anliegen/neu").text)
+    page, csrf, scope = _draft_page(user)
+    assert provider.name in page.text and provider.model_id in page.text
+    assert "https://llm.example.org" in page.text and provider.text_key_enc not in page.text
     before = None
     with SessionLocal() as db:
         before = len(list(db.scalars(select(Anliegen).where(
             Anliegen.reporter_id == db.scalar(select(User.id).where(
                 User.email == "anliegen-ai-user@example.org"))))))
     result = user.post("/anliegen/ki-entwurf", data={
-        "csrf": csrf, "category_id": _cat("office_supply"),
+        "csrf": csrf, "category_id": _cat("office_supply"), "provider_scope": scope,
         "text": "Kannst du bitte eine Meldung für fehlende Stifte schreiben?",
     })
     assert result.status_code == 200 and result.json()["title"] == "Stifte bestellen"
@@ -248,7 +258,7 @@ def test_ai_draft_rejects_malformed_content_and_reports_safe_failure(monkeypatch
 
     _enabled()
     _user("anliegen-ai-errors@example.org", "anliegen_submit,ai_chat")
-    target = object()
+    target = _mock_provider()
     outcomes = iter([
         '{"title": ["Stifte"], "description": "Es fehlen Stifte."}',
         '{"title": "Stifte bestellen", "description": null}',
@@ -273,13 +283,13 @@ def test_ai_draft_rejects_malformed_content_and_reports_safe_failure(monkeypatch
     monkeypatch.setattr(ai_task_routing, "select_provider", select_provider)
     monkeypatch.setattr(ai_provider, "complete", fake_complete)
     user = login("anliegen-ai-errors@example.org", "test-anliegen-pass")
-    csrf = csrf_of(user.get("/anliegen/neu").text)
+    _, csrf, scope = _draft_page(user)
     category_id = _cat("office_supply")
     source = "Es fehlen neue Stifte für die Registratur."
 
     def draft():
         return user.post("/anliegen/ki-entwurf", data={
-            "csrf": csrf, "category_id": category_id, "text": source,
+            "csrf": csrf, "category_id": category_id, "text": source, "provider_scope": scope,
         }, headers={"Accept": "application/json"})
 
     for _ in range(2):
@@ -304,6 +314,60 @@ def test_ai_draft_rejects_malformed_content_and_reports_safe_failure(monkeypatch
     assert "kein einsatzbereiter" in missing.json()["detail"]
     assert "DETAIL-NUR-INTERN" not in missing.text
     assert calls == [source] * 5
+
+
+@pytest.mark.parametrize("change", [
+    {"id": 172}, {"base_url": "https://nuevo.example.org/v1"}, {"model_id": "anderes-modell"},
+    {"text_key_enc": "NEUER-FIXTURE-SCHLUESSEL"}, {"allow_private": True},
+])
+def test_ai_draft_rejects_changed_provider_in_open_tab(monkeypatch, change):
+    _enabled()
+    email = f"anliegen-ai-open-tab-{next(iter(change))}@example.org"
+    _user(email, "anliegen_submit,ai_chat")
+    target = _mock_provider()
+    calls = []
+
+    async def complete(provider, prompt, *, max_tokens):
+        calls.append(provider)
+        return '{"title":"Stifte bestellen","description":"Es fehlen neue Stifte."}'
+
+    monkeypatch.setattr(ai_task_routing, "select_provider", lambda db, task: target)
+    monkeypatch.setattr(ai_provider, "complete", complete)
+    user = login(email, "test-anliegen-pass")
+    _, csrf, scope = _draft_page(user)
+    other = login(email, "test-anliegen-pass")
+    _, other_csrf, _ = _draft_page(other)
+    assert other.post("/anliegen/ki-entwurf", data={
+        "csrf": other_csrf, "category_id": _cat("office_supply"), "provider_scope": scope,
+        "text": "Neue Stifte für die Registratur erbeten.",
+    }).status_code == 409
+    assert calls == []
+
+    def send(token, value=csrf):
+        return user.post("/anliegen/ki-entwurf", data={
+            "csrf": value, "category_id": _cat("office_supply"), "provider_scope": token,
+            "text": "Neue Stifte für die Registratur erbeten.",
+        }, headers={"Accept": "application/json"})
+
+    target = _mock_provider(**change)
+    assert send(scope).status_code == 409
+    assert send("").status_code == 409
+    assert calls == []
+    _, fresh_csrf, fresh_scope = _draft_page(user)
+    assert fresh_scope != scope
+    assert send(fresh_scope, fresh_csrf).status_code == 200
+    assert calls == [target]
+
+
+def test_ai_draft_missing_model_is_manual_and_no_connection(monkeypatch):
+    _enabled()
+    email = "anliegen-ai-not-ready@example.org"
+    _user(email, "anliegen_submit,ai_chat")
+    monkeypatch.setattr(ai_task_routing, "select_provider", lambda db, task: _mock_provider(text_key_enc=""))
+    user = login(email, "test-anliegen-pass")
+    page = user.get("/anliegen/neu")
+    assert "kein einsatzbereiter Anbieter" in page.text
+    assert 'id="anliegen-ai"' not in page.text and 'id="anliegen-review" class="card anliegen-review" open' in page.text
 
 
 def test_ordering_workflow_fast_actions_and_assignee_filters():
@@ -444,8 +508,9 @@ def test_description_first_javascript_does_not_submit_ai_result():
     assert "No automatic submission" in asset or "no auto" in asset or "original" in asset.lower()
 
 
-def test_intake_starts_with_one_prompt_and_manual_editor_is_disclosed():
+def test_intake_starts_with_one_prompt_and_manual_editor_is_disclosed(monkeypatch):
     _enabled()
+    monkeypatch.setattr(ai_task_routing, "select_provider", lambda db, task: _mock_provider())
     _user("anliegen-intake-ux@example.org", "anliegen_submit,ai_chat")
     c = login("anliegen-intake-ux@example.org", "test-anliegen-pass")
     page = c.get("/anliegen/neu")

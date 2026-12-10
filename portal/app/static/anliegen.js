@@ -24,6 +24,7 @@
   var editVersion = 0;
   var controller = null;
   var busy = false;
+  var recipientChanged = false;
   var generated = false;
 
   function isConfidential() {
@@ -39,7 +40,7 @@
   function refresh() {
     secretNote.hidden = !isConfidential();
     if (ai) {
-      ai.disabled = busy || isConfidential();
+      ai.disabled = busy || recipientChanged || isConfidential();
       ai.setAttribute('aria-busy', String(busy));
     }
   }
@@ -132,7 +133,7 @@
   if (!ai || !window.fetch || !window.AbortController) return;
 
   ai.addEventListener('click', async function () {
-    if (busy || isConfidential()) return;
+    if (busy || recipientChanged || isConfidential()) return;
     var input = prompt.value.trim();
     if (input.length < 8) {
       setStatus('Beschreiben Sie Ihr Anliegen mit mindestens 8 Zeichen.', 'error');
@@ -158,13 +159,15 @@
       payload.append('csrf', form.querySelector('input[name="csrf"]').value);
       payload.append('category_id', selectedCategory);
       payload.append('text', input);
+      payload.append('provider_scope', ai.dataset.providerScope);
       var response = await fetch(ai.dataset.action, {
         method: 'POST', credentials: 'same-origin', body: payload,
         headers: {Accept: 'application/json'}, signal: controller.signal, cache: 'no-store'
       });
       if (!response.ok) {
         var problem = '';
-        if (response.status === 502 || response.status === 503) {
+        if (response.status === 409) recipientChanged = true;
+        if (response.status === 409 || response.status === 502 || response.status === 503) {
           var body = await response.json().catch(function () { return null; });
           if (body && typeof body.detail === 'string') problem = body.detail;
         }
