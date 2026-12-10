@@ -193,3 +193,15 @@ def test_same_passage_can_have_distinct_risk_findings():
     result = coverage.aggregate("law_verify",
         [(coverage.sections(source)[0], {"findings": findings}, False)], source, "advanced")
     assert len(result["findings"]) == 2
+
+
+def test_overlapping_legal_citations_do_not_authorize_an_exact_position():
+    quote = "§ 1, § 1"
+    source = "Hinweis: § 1, § 1, § 1 sind redaktionell zu prüfen.\r\n"
+    section = coverage.sections(source)[0]
+    item = {"severity": "medium", "quote": quote, "reason": "Verweise im Original prüfen."}
+    result = coverage.aggregate("law_verify", [(section, {"findings": [item]}, False)],
+                                source, "advanced")
+    finding, = result["findings"]
+    assert source[finding["source_start"]:finding["source_end"]] == quote
+    assert finding["quote_occurrences"] == 2
