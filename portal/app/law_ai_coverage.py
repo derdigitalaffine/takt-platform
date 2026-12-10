@@ -119,6 +119,8 @@ def aggregate(stage: str, parts: list[tuple[Section, dict, bool]],
                    if stage == "law_metadata" else [])
     unsupported_dates = 0
     global_offsets = {}
+    locate = (law_ai_toc.heading_line_offsets if stage == "law_structure"
+              else law_ai_toc.source_line_offsets)
     expected_start = 0
     for section, result, sampled in parts:
         if (section.start != expected_start or section.end <= section.start
@@ -141,9 +143,17 @@ def aggregate(stage: str, parts: list[tuple[Section, dict, bool]],
             if not isinstance(quote, str) or not quote or quote not in section.text:
                 excluded += 1
                 continue
-            offsets = [section.start + p for p in law_ai_toc.source_line_offsets(section.text, quote)]
-            usable = [p for p in offsets if not law_ai_toc.in_toc(
-                p, p + len(quote), navigation)]
+            if quote not in global_offsets:
+                # Check complete lines in the unsplit source. A section boundary
+                # can otherwise turn the tail of a prose line into a false heading.
+                global_offsets[quote] = [p for p in locate(full_source, quote)
+                                         if not law_ai_toc.in_toc(p, p + len(quote), navigation)]
+            if stage == "law_structure":
+                usable = [p for p in global_offsets[quote] if section.start <= p and p + len(quote) <= section.end]
+            else:
+                offsets = [section.start + p for p in locate(section.text, quote)]
+                usable = [p for p in offsets if not law_ai_toc.in_toc(
+                    p, p + len(quote), navigation)]
             # Keep the section-specific anchor but count all body occurrences.
             if not usable:
                 excluded += 1
@@ -162,9 +172,6 @@ def aggregate(stage: str, parts: list[tuple[Section, dict, bool]],
             if full_source[absolute_pos:absolute_pos + len(quote)] != quote:
                 excluded += 1
                 continue
-            if quote not in global_offsets:
-                global_offsets[quote] = [p for p in law_ai_toc.source_line_offsets(full_source, quote)
-                                         if not law_ai_toc.in_toc(p, p + len(quote), navigation)]
             candidate = dict(item)
             candidate.update({
                 "section": section.number,

@@ -230,7 +230,6 @@ def validate(stage: str, answer: str, source: str, *, with_hints: bool = False,
         return quote if quote and (submitted_context is None or quote in submitted_context) else None
 
     if stage == "law_structure":
-        source_lines = {line.strip() for line in source.splitlines()}
         candidates = result.get("headings")
         if not isinstance(candidates, list) or len(candidates) > 90:
             raise InvalidAgentJSON("KI-Gliederung hat ein ungültiges Schema.")
@@ -240,15 +239,16 @@ def validate(stage: str, answer: str, source: str, *, with_hints: bool = False,
                 continue
             quote = verified(item.get("quote"))
             level = item.get("level")
-            if (not quote or type(level) is not int or level not in range(1, 6)
-                    or quote.strip() not in source_lines):
+            if not quote or type(level) is not int or level not in range(1, 6):
                 discarded += 1
                 continue
-            # Reject bare navigation entries from OCR contents tables.
-            quote_offsets = law_ai_toc.source_line_offsets(source, quote)
-            if quote_offsets and all(law_ai_toc.in_toc(
-                    p, p + len(quote), toc_spans)
-                    for p in quote_offsets):
+            # Prose mentions neither prove a heading nor rescue a TOC-only line.
+            if not any(not law_ai_toc.in_toc(p, p + len(quote), toc_spans)
+                       for p in law_ai_toc.heading_line_offsets(source, quote)):
+                discarded += 1
+                continue
+            if (submitted_context is not None
+                    and not law_ai_toc.heading_line_offsets(submitted_context, quote)):
                 discarded += 1
                 continue
             heading = re.sub(r"^#{1,6}\s+", "", quote.strip())
