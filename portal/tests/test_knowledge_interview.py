@@ -67,6 +67,43 @@ def test_model_role_evidence_rejects_denied_uncertain_and_partial_names():
         assert not state["facts"] and question(state) == "general.trigger"
 
 
+def test_model_keeps_conditional_or_hypothetical_roles_out_of_facts_and_conflicts():
+    cases = [
+        ("Falls die Leitung fehlt, ist die Poststelle zuständig.", "Poststelle"),
+        ("Die Poststelle prüft den Antrag, sofern eine Vertretung nötig ist.", "Poststelle"),
+        ("Wenn die Leitung fehlt, übernimmt nicht das Archiv, sondern die Poststelle.", "Poststelle"),
+        ("Für den Fall einer Vertretung prüft die Poststelle.", "Poststelle"),
+        ("Vertretungsweise übernimmt die Poststelle.", "Poststelle"),
+        ("Die Poststelle würde das übernehmen.", "Poststelle"),
+        ("Es wäre denkbar, dass die Poststelle prüft.", "Poststelle"),
+        ("Wenn das Team fehlt, prüft die Poststelle.", "Wenn das Team fehlt, prüft die Poststelle."),
+    ]
+    field = "general.owner"
+    allowed = {field: "Prozessverantwortung"}
+    for answer, quote in cases:
+        state = flow.initial()
+        assert flow.apply_turn(state, {"evidence": {field: quote}}, answer, allowed, {}) == 0, answer
+        assert state["facts"] == {}
+        state["facts"]["owner"] = "Bürgerservice"
+        assert flow.apply_turn(state, {"conflicts": {field: quote}}, answer, {}, {field: "Bürgerservice"}) == 0
+        assert state["conflicts"] == {}
+        assert state["facts"]["owner"] == "Bürgerservice"
+
+
+def test_clear_role_in_an_independent_sentence_is_not_confused_with_a_condition():
+    field = "general.owner"
+    allowed = {field: "Prozessverantwortung"}
+    for answer, quote in (
+        ("Wenn die Leitung fehlt, bleibt der Vorgang offen. Regulär prüft die Poststelle.", "Poststelle"),
+        ("Die Poststelle prüft; falls das Archiv fehlt, entfällt ein späterer Schritt.", "Poststelle"),
+        ("Zuständig ist die Poststelle. Wenn das Archiv fehlt, entfällt ein späterer Schritt.", "Poststelle."),
+        ("Die Poststelle prüft bei Posteingang.", "Poststelle"),
+    ):
+        state = flow.initial()
+        assert flow.apply_turn(state, {"evidence": {field: quote}}, answer, allowed, {}) == 1
+        assert state["facts"]["owner"] == quote
+
+
 def test_model_accepts_clear_role_and_ignores_negative_conflict_suggestion():
     field = "general.owner"
     allowed = {field: "Prozessverantwortung"}
@@ -102,11 +139,12 @@ def test_model_rejects_contextual_denials_and_examples_as_conflict_suggestions()
 
 
 def test_manual_role_note_can_keep_its_full_qualification():
-    state = flow.initial()
-    text = "Die Poststelle ist nicht allein zuständig; wir klären die Abgrenzung noch."
-    assert flow.apply(state, {"general.owner": text}, text, {"general.owner": "Prozessverantwortung"},
-                      model=False) == 1
-    assert state["facts"]["owner"] == text
+    for text in ("Die Poststelle ist nicht allein zuständig; wir klären die Abgrenzung noch.",
+                 "Die Poststelle vertritt die Kämmerei, falls diese nicht besetzt ist."):
+        state = flow.initial()
+        assert flow.apply(state, {"general.owner": text}, text, {"general.owner": "Prozessverantwortung"},
+                          model=False) == 1
+        assert state["facts"]["owner"] == text
 
 
 def start(space_id):

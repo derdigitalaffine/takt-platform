@@ -147,7 +147,9 @@ def prompt(allowed):
         "abweichende Angabe für genau dieselbe Rolle, denselben Schritt und dieselbe Situation. "
         "Unterschiedliche Rollen (z. B. Ausführung und Freigabe), Sonderfälle und Synonyme sind kein Widerspruch. "
         "Unbekanntes und Vermutungen werden ausgelassen. Verwende keine verneinten oder bloß beispielhaft "
-        "genannten Rollen als Zuständigkeit; zitiere bei mehrdeutigen Rollennamen die bestätigende Aussage mit. "
+        "genannten Rollen als Zuständigkeit. Vertretungen, Sonderfälle und hypothetische Rollen sind keine "
+        "allgemeine Zuständigkeit. Frage nach der tatsächlich zuständigen Stelle im Normalfall. "
+        "Zitiere bei mehrdeutigen Rollennamen die bestätigende Aussage mit. "
         "In next wähle aus fragefelder das nächste "
         "relevante Feld, das nach dieser Antwort noch offen ist, und formuliere dazu eine kurze konkrete Rückfrage. "
         "Wenn du aus einer nichtleeren Antwort keine sichere Angabe ableiten kannst, frage zum aktuellen Feld nach, "
@@ -203,6 +205,13 @@ def clean_fact(value):
 _ROLE_FIELDS = {"owner", "executor", "responsible"}
 _ROLE_CLAUSE_BREAK = re.compile(r"[.;!?\n,]|\bsondern\b", re.I)
 _ROLE_SENTENCE_BREAK = re.compile(r"[.;!?\n]|\bsondern\b", re.I)
+# A conditional may govern the text on both sides of a comma or "sondern".
+_ROLE_CONDITION_BREAK = re.compile(r"[.;!?\n]")
+_ROLE_CONDITION = re.compile(
+    r"\b(?:wenn|falls|sofern|vorausgesetzt|unter\s+der\s+voraussetzung|für\s+den\s+fall|"
+    r"bei\s+bedarf|nur\s+bei|im\s+vertretungsfall|vertretungsweise|ersatzweise)\b", re.I,
+)
+_ROLE_HYPOTHETICAL = re.compile(r"\b(?:wäre[n]?|würde[n]?|könnte[n]?|käme[n]?)\b", re.I)
 _ROLE_EXAMPLE_ABBR = re.compile(r"\bz\.\s*b\.", re.I)
 _ROLE_EXAMPLE_MARKER = r"(?:z\.\s*b\.|zum\s+beispiel\b|beispielsweise\b)"
 _ROLE_EXAMPLE = re.compile(
@@ -225,7 +234,7 @@ _ROLE_TRAILING_HEDGE = re.compile(
 
 
 def _grounded_role_quote(value, answer):
-    """Reject literal role quotes that omit example, denial or uncertainty context."""
+    """Reject proposed role facts that omit qualifiers from their literal evidence."""
     if "?" in value:
         return False
     prefix = r"(?<!\w)" if re.match(r"\w", value[0]) else ""
@@ -244,6 +253,10 @@ def _grounded_role_quote(value, answer):
         right = following.start() if following else len(answer)
         sentence_breaks = list(_ROLE_SENTENCE_BREAK.finditer(sentence_text, 0, start))
         sentence_start = sentence_breaks[-1].end() if sentence_breaks else 0
+        condition_breaks = list(_ROLE_CONDITION_BREAK.finditer(sentence_text, 0, start))
+        condition_start = condition_breaks[-1].end() if condition_breaks else 0
+        condition_end = _ROLE_CONDITION_BREAK.search(sentence_text, end - 1)
+        condition_context = answer[condition_start:condition_end.start() if condition_end else len(answer)]
         # Only an immediately attached clause belongs to the quoted role;
         # an already stated action can precede a separate role in the next clause.
         relative = _ROLE_RELATIVE.match(answer[right:]) if not answer[end:right].strip() else None
@@ -252,7 +265,9 @@ def _grounded_role_quote(value, answer):
             resumed = right + relative.end() + 1
             clause_end = _ROLE_CLAUSE_BREAK.search(answer, resumed)
             relative_text += " " + answer[resumed:clause_end.start() if clause_end else len(answer)]
-        if (_ROLE_EXAMPLE.search(answer[sentence_start:end])
+        if (_ROLE_CONDITION.search(condition_context)
+                or _ROLE_HYPOTHETICAL.search(condition_context)
+                or _ROLE_EXAMPLE.search(answer[sentence_start:end])
                 or _ROLE_TRAILING_EXAMPLE.match(answer[end:])
                 or _ROLE_DENIAL.search(relative_text)
                 or _ROLE_DENIAL.search(answer[left:right])
