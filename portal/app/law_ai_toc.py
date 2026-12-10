@@ -7,11 +7,33 @@ must use the real provisions that follow it.
 import re
 
 _TOC_TITLE = re.compile(r"^\s{0,3}(?:#{1,5}\s*)?(?:inhaltsverzeichnis|inhalt|übersicht der regelungen|gliederungsübersicht)\s*:?[\s#]*$", re.I)
-_TOC_ENTRY = re.compile(r"^\s*(?:#{1,5}\s+)?(?:§{1,2}\s*\d+[a-z]?|(?:Art\.|Artikel)\s*\d+[a-z]?|(?:Teil|Kapitel|Abschnitt|Anlage|Buch)\s+[\dIVX]+)", re.I)
+_TOC_ENTRY = re.compile(
+    r"^\s*(?:#{1,5}\s+)?(?:(?P<section_sign>§{1,2})\s*(?P<section>\d+[a-z]?)"
+    r"|(?:Art\.|Artikel)\s*(?P<article>\d+[a-z]?)|(?:Teil|Kapitel|Abschnitt|Anlage|Buch)\s+[\dIVX]+)",
+    re.I,
+)
+_NUMBERED_PARAGRAPH = re.compile(r"^\s*\(\d{1,3}[a-z]?\)[ \t\u00a0]+\S", re.I)
 # OCR may emit leaders as separate punctuation tokens (including NBSP).
 _PAGE_SUFFIX = re.compile(r"(?:\.(?:[ \t\u00a0]*\.){2,}|…(?:[ \t\u00a0]*…)+|\s{2,}|\s+Seite\s+)\s*\d{1,4}\s*$", re.I)
 _PAGE_SUFFIX_WINDOW = 160
 _BODY_START = re.compile(r"^\s{0,3}(?:#{1,5}\s+)?(?:präambel|eingangsformel|aufgrund\s+des|der\s+(?:gemeinderat|stadtrat|verbandsgemeinderat))\b", re.I)
+
+
+def _page_suffix(line: str) -> re.Match[str] | None:
+    return _PAGE_SUFFIX.search(line, max(0, len(line) - _PAGE_SUFFIX_WINDOW))
+
+
+def _starts_numbered_paragraph(line: str) -> bool:
+    line = line.strip()
+    return bool(_NUMBERED_PARAGRAPH.match(line) and not _page_suffix(line))
+
+
+def _provision_number(entry: re.Match[str]) -> tuple[str, str] | None:
+    if number := entry.group("article"):
+        return "article", number.lower()
+    if entry.group("section_sign") == "§":
+        return "section", entry.group("section").lower()
+    return None
 
 
 def toc_ranges(source: str) -> list[tuple[int, int]]:
@@ -33,6 +55,7 @@ def toc_ranges(source: str) -> list[tuple[int, int]]:
         first = None
         entries = 0
         page_entries = 0
+        first_paged_provision = None
         repeated = False
         blank_after_entries = False
         end = start + 1
@@ -42,24 +65,33 @@ def toc_ranges(source: str) -> list[tuple[int, int]]:
                 break
             if _TOC_TITLE.fullmatch(clean) and index > start + 1:
                 break
-            is_entry = bool(_TOC_ENTRY.match(clean))
+            entry = _TOC_ENTRY.match(clean)
             # Page leaders are only meaningful at the line end. Avoid rescanning
             # long OCR prose, and keep the original offsets and text intact.
-            suffix = _PAGE_SUFFIX.search(clean, max(0, len(clean) - _PAGE_SUFFIX_WINDOW))
+            suffix = _page_suffix(clean)
             # A repeated entry is most likely the beginning of the real law.
             heading = clean[:suffix.start()].strip() if suffix else clean
             token = re.sub(r"^#{1,6}\s+", "", heading)
             if not clean and entries >= 2:
                 blank_after_entries = True
-            if is_entry and entries >= 2 and blank_after_entries and not suffix:
+            if entry and entries >= 2 and blank_after_entries and not suffix:
                 break
-            if is_entry and first and token == first and entries >= 2:
+            if entry and first and token == first and entries >= 2:
                 repeated = True
                 break
-            if is_entry:
+            # The TOC sometimes abbreviates the first heading or uses "Art.".
+            # Require two paged rows plus a numbered paragraph before trusting
+            # the matching provision number without exact heading text.
+            if (entry and not suffix and page_entries >= 2 and first_paged_provision
+                    and _provision_number(entry) == first_paged_provision
+                    and index + 1 < len(lines) and _starts_numbered_paragraph(lines[index + 1])):
+                break
+            if entry:
                 entries += 1
                 if suffix:
                     page_entries += 1
+                    if first_paged_provision is None:
+                        first_paged_provision = _provision_number(entry)
                 if first is None:
                     first = token
             elif clean and entries >= 2 and not (

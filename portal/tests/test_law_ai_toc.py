@@ -90,6 +90,55 @@ def test_mixed_ocr_leaders_and_no_blank_line_do_not_hide_first_real_article():
     assert proposed[body:].startswith("### Artikel 1 Zuständigkeit\n")
 
 
+@pytest.mark.parametrize(("contents_entries", "body_heading"), [
+    ("§ 1 Zuständigkeit .... 2\n§ 2 Gebühren .... 3\n", "§ 1 Zuständigkeit der Gemeinde"),
+    ("Art. 1a Zuständigkeit .... 2\nArt. 2 Gebühren .... 3\n", "Artikel 1a Zuständigkeit der Gemeinde"),
+])
+def test_shortened_contents_caption_does_not_hide_the_real_first_provision(contents_entries, body_heading):
+    intro = "Inhaltsverzeichnis\n" + contents_entries
+    source = intro + body_heading + "\n(1) Die Gemeinde erfasst die Anträge.\n"
+    assert law_ai_toc.toc_ranges(source) == [(0, len(intro))]
+    proposed = review(source)["proposed_md"]
+    assert proposed.startswith(intro + "### " + body_heading + "\n")
+    toc_quote = contents_entries.splitlines()[0]
+    result = validate("law_structure", json.dumps({"headings": [
+        {"quote": toc_quote, "level": 3}, {"quote": body_heading, "level": 3},
+    ]}), source)
+    assert [item["quote"] for item in result["headings"]] == [body_heading]
+    assert law_ai_toc.preferred_quote_offset(source, body_heading) == len(intro)
+
+
+def test_same_number_in_numbered_appendix_without_body_paragraph_remains_contents():
+    intro = (
+        "Inhaltsverzeichnis\n"
+        "§ 1 Zuständigkeit .... 2\n§ 2 Gebühren .... 3\n"
+        "Anlage I Mustergebührensatzung .... 5\n§ 1 Geltungsbereich der Anlage\n"
+    )
+    source = intro + "Aufgrund des Kommunalabgabengesetzes ergeht folgende Satzung.\n"
+    assert law_ai_toc.toc_ranges(source) == [(0, len(intro))]
+
+
+def test_numbered_entrance_to_appendix_with_page_leader_is_not_a_body_paragraph():
+    intro = (
+        "Inhaltsverzeichnis\n"
+        "§ 1 Zuständigkeit .... 2\n§ 2 Gebühren .... 3\n"
+        "Anlage I Mustergebührensatzung .... 5\n§ 1 Geltungsbereich der Anlage\n"
+        "(1) Formular .... 5\n"
+    )
+    source = intro + "Aufgrund des Kommunalabgabengesetzes ergeht folgende Satzung.\n"
+    assert law_ai_toc.toc_ranges(source) == [(0, len(intro))]
+
+
+def test_similar_provision_number_does_not_count_as_the_same_contents_entry():
+    intro = (
+        "Inhaltsverzeichnis\n"
+        "§ 1 Zuständigkeit .... 2\n§ 2 Gebühren .... 3\n"
+        "§ 1a Geltungsbereich der Anlage\n"
+    )
+    source = intro + "(1) Übergangsvorschrift der Anlage.\n"
+    assert law_ai_toc.toc_ranges(source) == [(0, len(intro))]
+
+
 def test_a_short_ellipsis_sequence_is_not_sufficient_contents_evidence():
     source = "# Inhalt\n§ 1 Fassung . . 2\n§ 2 Zustand . . 3\nDie Beschreibung folgt.\n"
     assert law_ai_toc.toc_ranges(source) == []
