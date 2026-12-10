@@ -88,6 +88,14 @@ def _markdown(path: Path) -> str:
 def _tsv_words(tsv: str) -> tuple[str, float | None, list[dict]]:
     """Preserve word locations and confidence; never guess missing OCR values."""
     reader = csv.DictReader(io.StringIO(tsv), delimiter="\t")
+    # Missing Tesseract TSV configuration can yield plain text with exit code 0.
+    # A valid table with no words (e.g. a blank scan page) is not an error.
+    fields = reader.fieldnames or []
+    required = {"page_num", "block_num", "par_num", "line_num", "left", "top",
+                "width", "height", "conf", "text"}
+    if not required.issubset(fields) or len(fields) != len(set(fields)):
+        raise OcrFailure("Tesseract hat keine auswertbaren OCR-Positionsdaten geliefert. "
+                         "Bitte die OCR-Konfiguration prüfen.")
     lines: dict[tuple[int, int, int, int], list[str]] = {}
     positions = []
     scores = []
