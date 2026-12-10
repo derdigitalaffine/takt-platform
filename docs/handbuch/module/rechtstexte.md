@@ -34,6 +34,8 @@
 6. In der **Prüfhistorie** findest du die letzten 30 Aufträge einschließlich Einzelprüfungen, Abbrüchen und Modellzuweisung. Ergebnisse einer veränderten Quellfassung stehen nicht zur Übernahme bereit.
 7. Vergleiche Titel, Daten, Wortlaut und Gliederung mit der Originaldatei. Prüfe den Markdown-Text und bestätige die Übernahme als **unveröffentlichten Entwurf**. Die Veröffentlichung erfolgt anschließend separat in der Rechtstextverwaltung.
 
+**Wenn OCR fehlschlägt:** Ist die OCR-Ausgabe beschädigt oder passt sie nicht zum Original, übernimmt TAKT sie nicht. Das Original und bereits vorhandener Entwurfstext bleiben erreichbar. Unter **Import & Original** kannst du die lokale Erkennung erneut starten oder im Texteditor ohne OCR weiterarbeiten.
+
 **Grenzen:** Ein KI-Befund ist keine juristische Prüfung oder amtliche Richtigkeitsbestätigung. Selbst eine vollständige Textübermittlung beweist nicht, dass die KI alle Fehler erkannt hat. Browseränderungen sind bis zur Übernahme nicht dauerhaft gespeichert. Die KI erhält nur den importierten Textvorschlag, nicht das Original als Binärdatei oder deine ungespeicherten Bearbeitungen.
 
 [Technische Dokumentation und administrative Modellzuweisung](../../../portal/docs/law-ai-agents.md).
