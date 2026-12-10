@@ -423,14 +423,25 @@ async def stream_completion(provider, messages: list[dict], *, image: bool = Fal
                             raise AIProviderError("Ungültiges Streaming-Format.")
                         _guard_response_error(obj)
                         choices = obj.get("choices")
-                        if not isinstance(choices, list) or not choices:
-                            continue
-                        choice = choices[0] if isinstance(choices[0], dict) else {}
+                        if choices is None:
+                            continue  # Some providers send metadata without choices.
+                        if not isinstance(choices, list):
+                            raise AIProviderError("Ungültiges Streaming-Format des KI-Providers.")
+                        if not choices:
+                            continue  # Usage-only event.
+                        choice = choices[0]
+                        if not isinstance(choice, dict):
+                            raise AIProviderError("Ungültiges Streaming-Format des KI-Providers.")
                         delta = choice.get("delta")
                         terminal = _check_text_choice(choice, delta)
+                        if delta is not None and not isinstance(delta, dict):
+                            raise AIProviderError("Ungültiges Streaming-Format des KI-Providers.")
                         has_thinking |= _has_thinking(delta)
                         content = delta.get("content") if isinstance(delta, dict) else None
-                        if isinstance(content, str) and content:
+                        if content is not None and not isinstance(content, str):
+                            # A later stop cannot repair lost text in an invalid chunk.
+                            raise AIProviderError("Ungültiges Streaming-Format des KI-Providers.")
+                        if content:
                             if done:
                                 raise AIProviderError("Der KI-Provider hat nach dem Abschluss weiteren Text gesendet.")
                             total += len(content)
