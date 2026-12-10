@@ -203,6 +203,14 @@ def exercise(page):
     page.get_by_role('button',name='Aufgabe anlegen',exact=True).click()
     expect(page).to_have_url(re.compile(r'/tasks\?view=list$'))
     expect(page.get_by_role('link',name='Schnell erfasst',exact=True)).to_be_visible()
+    page.get_by_text('Schnell erfassen', exact=True).click()
+    multiple = 'Muster prüfen @Mara @"Prüfung Team"'
+    page.locator('#capture-text').fill(multiple)
+    page.locator('#capture-text').press('Enter')
+    expect(page.get_by_text('Im Text stehen mehrere Namensangaben.', exact=False)).to_be_visible()
+    expect(page.get_by_label('Verantwortlich', exact=True)).to_have_value('')
+    expect(page.get_by_label('Aufgabe', exact=True)).to_have_value(multiple)
+    no_horizontal_scroll(page)
     assert not errors, '\n'.join(errors)
 
 
