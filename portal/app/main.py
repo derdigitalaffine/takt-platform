@@ -211,6 +211,7 @@ templates.env.filters["local"] = lambda dt, fmt="%d.%m.%Y, %H:%M": to_local(dt).
 MODULES = {
     "ai": ("TAKT Agent", "module_ai", ("/ki", "/agent")),
     "knowledge": ("Wissensmanagement", "module_knowledge", ("/wissen",)),
+    "funding": ("Fördercockpit", "module_funding", ("/foerdercockpit",)),
     "anliegen": ("Interne Anliegen", "module_anliegen", ("/anliegen",)),
     "calendars": ("Kalender & Urlaub", "module_calendars", ("/kalender", "/urlaub", "/caldav", "/.well-known/caldav")),
     "tasks": ("Aufgaben & Zusammenarbeit", "module_tasks", ("/aufgaben",)),
@@ -237,7 +238,7 @@ _module_cache: dict = {"at": 0.0, "enabled": set(MODULES)}
 
 def enabled_modules() -> set[str]:
     """Eingeschaltete Zusatzmodule (für einige Sekunden zwischengespeichert)."""
-    if time.monotonic() - _module_cache["at"] > 5:
+    if not _module_cache["at"] or time.monotonic() - _module_cache["at"] > 5:
         with SessionLocal() as db:
             cfg = get_settings(db)
         enabled = {key for key, (_, setting, _) in MODULES.items() if cfg.get(setting, "1") == "1"}
@@ -642,6 +643,14 @@ def _org_nav(user: User | None) -> bool:
     with SessionLocal() as db:return has_access(db,user)
 
 
+def _funding_nav(user: User | None) -> bool:
+    if user is None or "funding" not in enabled_modules():
+        return False
+    from .funding import has_access
+    with SessionLocal() as db:
+        return has_access(db, user)
+
+
 def _navigation_context(request: Request, user: User | None) -> dict:
     """Reuse access adapters within one request, never across accounts or requests."""
     key = user.id if user else None
@@ -651,7 +660,8 @@ def _navigation_context(request: Request, user: User | None) -> dict:
         task_count = (badge[2] if badge and badge[:2] == (key, enabled_modules())
                       else _task_badge(user))
         values = {"shared_nav": _shared_nav(user), "task_badge": task_count,
-                  "dms_nav": _dms_nav(user), "res_nav": _res_nav(user), "krank_nav": _krank_nav(user), "org_nav": _org_nav(user)}
+                  "dms_nav": _dms_nav(user), "res_nav": _res_nav(user), "krank_nav": _krank_nav(user), "org_nav": _org_nav(user),
+                  "funding_nav": _funding_nav(user)}
         request.state.navigation_context = (key, values)
     return request.state.navigation_context[1]
 
@@ -660,7 +670,7 @@ def nav_ctx(request: Request, user: User, navctx: dict | None = None):
     from . import nav
     n = navctx if navctx is not None else _navigation_context(request, user)
     return nav.Ctx(user=user, path=request.url.path, modules=enabled_modules(), shared=n["shared_nav"],
-                   task_badge=n["task_badge"], dms_nav=n["dms_nav"], res_nav=n["res_nav"], krank_nav=n["krank_nav"], org_nav=n.get("org_nav",False))
+                   task_badge=n["task_badge"], dms_nav=n["dms_nav"], res_nav=n["res_nav"], krank_nav=n["krank_nav"], org_nav=n.get("org_nav", False), funding_nav=n.get("funding_nav", False))
 
 
 def _nav_menu(request: Request, user: User | None, navctx: dict) -> dict:
@@ -2287,14 +2297,21 @@ def _perm_value(selected: list[str], actor: User | None = None, before: set[str]
     return ",".join(p for p in PERMISSIONS if p in chosen)
 
 
-def _can_manage(actor: User, target: User, protected_ids=None) -> bool:
+def _can_manage(actor: User, target: User, protected_ids=None, funding_ids=None) -> bool:
     """Wer Benutzer verwalten darf, aber kein Admin ist, ändert keine Admin-Konten und keine Konten mit Rechten,
     die er selbst nicht hat (sonst ließe sich z. B. über einen Zurücksetzen-Link ein mächtigeres Konto übernehmen)."""
     from sqlalchemy.orm import object_session
-    from .organization import protected_user
+    from .organization import OrgRoleGrant, funding_principals, protected_user
+    if actor.is_admin:
+        return True
     db = object_session(target)
+    if db is not None and actor.id != target.id and actor.can("org_roles"):
+        protected = (target.id in funding_ids if funding_ids is not None else
+                     db.scalar(funding_principals().where(OrgRoleGrant.user_id == target.id)) is not None)
+        if protected:
+            return False
     scoped_ok = actor.id == target.id or actor.can("org_roles") or not db or (target.id not in protected_ids if protected_ids is not None else not protected_user(db, target))
-    return actor.is_admin or (scoped_ok and not target.is_admin and (target.id == actor.id or target.perms <= actor.perms))
+    return scoped_ok and not target.is_admin and (target.id == actor.id or target.perms <= actor.perms)
 
 
 def _set_groups(db: Session, target: User, group_ids: list[str], actor: User) -> None:
@@ -2360,6 +2377,7 @@ def admin_users(request: Request, q: str = "", status: str = "all", role: str = 
         .where(PasskeyCredential.user_id.in_([u.id for u in users]))
         .group_by(PasskeyCredential.user_id)).all()) if users else {}
     org_user_roles = organization.role_directory(db)
+    funding_ids = set(db.scalars(organization.funding_principals())) if not user.is_admin and user.can("org_roles") else None
     counts = {
         "total": total,
         "active": db.scalar(select(func.count(User.id)).where(User.active.is_(True))) or 0,
@@ -2373,7 +2391,7 @@ def admin_users(request: Request, q: str = "", status: str = "all", role: str = 
                   org_directory=organization.directory(db), org_user_roles=org_user_roles,
                   org_group_roles=set(db.scalars(select(organization.OrgRoleGrant.group_id)
                                      .where(organization.OrgRoleGrant.group_id.is_not(None)))),
-                  manageable_users={u.id: _can_manage(user, u, set(org_user_roles)) for u in users},
+                  manageable_users={u.id: _can_manage(user, u, set(org_user_roles), funding_ids) for u in users},
                   away=absence.current_map(db), away_label=absence.label,
                   invite_links=stash_get(request, "invite_links", pop=True),
                   mail_ready=notify.mail_configured(get_settings(db)),
@@ -3252,7 +3270,7 @@ from . import routes_internal_assets  # noqa: E402,F401
 from . import routes_signage  # noqa: E402,F401
 from . import routes_caretakers  # noqa: E402,F401
 from . import routes_qr  # noqa: E402,F401
-from . import routes_kita_be  # noqa: E402,F401
+from . import routes_kita_be, routes_funding  # noqa: E402,F401
 from . import routes_verbandbuch  # noqa: E402,F401  (medizinische Fachdaten isoliert)
 from . import routes_trash  # noqa: E402,F401
 from . import routes_krank  # noqa: E402,F401

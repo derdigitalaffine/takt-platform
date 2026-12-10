@@ -6,7 +6,12 @@ from fastapi import HTTPException
 from .db import Organization, User, Group, GroupMember, Setting
 from .org_models import OrgKind, OrgState, OrgMembership, OrgRoleGrant, OrgAudit
 
+EXACT_FUNDING_ROLES = {
+    "funding_read": ("Fördercockpit: lesen", set(), "Interne Fördervorhaben nur dieser Körperschaft lesen. Einzelpersonen, keine Vererbung."),
+    "funding_capture": ("Fördercockpit: erfassen", set(), "Fördervorhaben und Verfahren nur dieser Körperschaft lesen und erfassen. Einzelpersonen, keine Vererbung."),
+}
 ROLES = {
+    **EXACT_FUNDING_ROLES,
     "viewer": (
         "Bereich ansehen",
         {"view"},
@@ -173,7 +178,8 @@ def has_access(db, user):
             GroupMember.user_id == user.id,
             GroupMember.group_id.in_(
                 select(Group.id).where(Group.org_id.is_not(None)))))
-        or any(active_path(db, g.org_id) for g in grants(db, user))
+        or any(active_path(db, g.org_id) for g in grants(db, user)
+               if g.role not in EXACT_FUNDING_ROLES)
     )
 
 
@@ -324,8 +330,14 @@ def set_role(db, actor, data):
     target = number(raw)
     if role not in ROLES or kind not in {"user", "group"}:
         raise HTTPException(422, "Rolle und Person oder Gruppe prüfen.")
+    if role in EXACT_FUNDING_ROLES:
+        from .orgs import BODY_KINDS
+        if not actor.is_admin:
+            raise HTTPException(403, "Fördermandate nur über die Portaladministration vergeben.")
+        if kind != "user" or db.get(Organization, oid).kind not in BODY_KINDS:
+            raise HTTPException(422, "Fördermandate direkt an eine Person für eine Körperschaft vergeben.")
     obj = db.get(User if kind == "user" else Group, target)
-    if not obj or kind == "user" and not obj.active:
+    if not obj or kind == "user" and (not obj.active or role in EXACT_FUNDING_ROLES and not obj.password_set):
         raise HTTPException(422, "Auswahl nicht verfügbar.")
     field = OrgRoleGrant.user_id if kind == "user" else OrgRoleGrant.group_id
     row = db.scalar(
@@ -341,7 +353,7 @@ def set_role(db, actor, data):
             group_id=target if kind == "group" else None,
         )
         db.add(row)
-    row.include_children = data.get("include_children") == "1"
+    row.include_children = role not in EXACT_FUNDING_ROLES and data.get("include_children") == "1"
     audit(
         db,
         actor,
@@ -359,6 +371,8 @@ def delete_role(db, actor, data):
     if not row:
         raise HTTPException(404)
     require(db, actor, row.org_id, "roles")
+    if row.role in EXACT_FUNDING_ROLES and not actor.is_admin:
+        raise HTTPException(403, "Fördermandate nur über die Portaladministration entziehen.")
     audit(
         db,
         actor,
@@ -389,6 +403,12 @@ def check_group_changes(db, actor, before, after):
                 403,
                 "Gruppen mit Bereichsrollen dürfen nur mit dem Recht „Organisationsrollen vergeben“ geändert werden.",
             )
+
+
+def funding_principals():
+    return select(OrgRoleGrant.user_id).where(
+        OrgRoleGrant.user_id.is_not(None), OrgRoleGrant.role.in_(EXACT_FUNDING_ROLES)
+    )
 
 
 def protected_user(db, user):

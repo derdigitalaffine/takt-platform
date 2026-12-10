@@ -1,0 +1,28 @@
+# Fördercockpit
+
+Das Fördercockpit ist ein interner Arbeitsbereich, noch nicht für die Nutzung
+mit realen Förderakten freigegeben. Ein Vorhaben kann mehrere Förderverfahren
+haben. Die Erfassung in TAKT reicht keinen Antrag beim Fördergeber ein.
+
+## Schnellstart
+
+1. Melden Sie sich im Portal an und öffnen Sie **Formulare & Vorgänge →
+   Fördercockpit**. Die Liste zeigt nur Vorhaben der Körperschaften, für die Sie
+   ein Fördermandat haben. Sie können nach Titel und Körperschaft filtern.
+2. Wählen Sie mit Erfassungsmandat **Fördervorhaben anlegen**. Geben Sie Titel,
+   antragstellende Körperschaft und eine ihrer zuständigen Einheiten an.
+3. Öffnen Sie das gespeicherte Vorhaben. Über **Förderverfahren hinzufügen**
+   erfassen Sie das Förderprogramm, den Fördergeber und bei Bedarf das
+   Aktenzeichen. Vergleichen Sie vorher die vorhandenen Einträge; ähnliche
+   Verfahren werden nicht automatisch zusammengeführt.
+
+## Wer sieht was?
+
+Das Modul ist zunächst ausgeschaltet und hat keine öffentliche Modul-Domain.
+Die Portaladministration kann es aktivieren und Lese- oder Erfassungsmandate
+für einzelne Beschäftigte an einer Körperschaft vergeben. Ein Mandat der VG
+gilt nicht automatisch für deren Ortsgemeinden. Die technische Administration
+allein berechtigt nicht zur Einsicht in die Vorhaben.
+
+[Grundlagen: anmelden und im Portal navigieren](../grundlagen.md) ·
+[Technische Grundstrecke und offene Ausbaustufen](../../FOERDERCOCKPIT.md)

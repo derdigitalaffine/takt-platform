@@ -42,6 +42,7 @@ class Ctx:
     res_nav: bool
     krank_nav: dict
     org_nav: bool = False
+    funding_nav: bool = False
 
     def can(self, perm: str) -> bool:
         return self.user.can(perm)
@@ -223,6 +224,8 @@ ITEMS.append(Item("seminars", "schedule", "/seminare", "fa-chalkboard-user", "Se
 ITEMS.append(Item("circulation_reports", "work", "/umlaeufe/auswertung", "fa-chart-column", "Meine Umläufe & Rückmeldungen", lambda c: "circulations" in c.modules, _pre("/umlaeufe/auswertung")))
 ITEMS.append(Item("calendars", "schedule", "/kalender", "fa-calendar-days", "Kalender", lambda c: "calendars" in c.modules, _pre("/kalender")))
 ITEMS.append(Item("leave", "schedule", "/urlaub", "fa-umbrella-beach", "Urlaub", lambda c: "calendars" in c.modules, _pre("/urlaub")))
+ITEMS.append(Item("funding", "service", "/foerdercockpit", "fa-hand-holding-dollar", "Fördercockpit",
+                  lambda c: "funding" in c.modules and c.funding_nav, _pre("/foerdercockpit")))
 BY_ID = {it.id: it for it in ITEMS}
 # Stable entry IDs preserve bookmarks and personal favorites.
 FAMILIES = [
@@ -232,7 +235,7 @@ FAMILIES = [
     ("meetings", "meeting_plan"), ("seminars",),
     ("resources", "res_planner", "res_bookings"), ("signage",), ("bookings",),
     ("forms", "inbox", "blocks", "locations"), ("app_inbox",), ("processes",),
-    ("knowledge",), ("ai",), ("dms", "dms_persons", "dms_areas"), ("recht", "laws"), ("map", "maps"),
+    ("funding",), ("knowledge",), ("ai",), ("dms", "dms_persons", "dms_areas"), ("recht", "laws"), ("map", "maps"),
     ("absences",), ("kita_be",), ("verbandbuch",), ("krank_me", "krank_mine", "krank_staff"),
 ]
 CONTEXTS = [family for family in FAMILIES if len(family) > 1 and family[0] not in {"surveys", "resources"}]
@@ -245,6 +248,7 @@ ADMIN_SECTIONS = {
     "Portal & Betrieb": ["modules", "design", "public_nav", "sessions", "https", "domains", "trash"],
 }
 DESCRIPTIONS = {
+    "funding": ("Fördervorhaben und Förderverfahren der eigenen Mandatsbereiche intern erfassen.", "Vorhaben finden · Verfahren ergänzen", "Fördermittel Förderverfahren Förderprogramm Körperschaft Kämmerei"),
     "kita_be": ("Betriebserlaubnisse, Testate, Auflagen und Schulungen der Einrichtungen mit Fristen und Nachweisen verwalten.", "Handlungsbedarf prüfen · Nachweise pflegen", "Kita Kindergarten Betriebserlaubnis Testat Jugendamt Schulung Auflage KiDz"),
     "prwahl": ("Wahlvorbereitung und den Wahlvorstand fachlich getrennt organisieren. DIN-A4-Mustervordrucke als geschützte, versionierte Prüfentwürfe erzeugen.", "Wahl organisieren · Vordrucke erstellen", "Personalratswahl Wahlvorstand Wahlorganisation Wahlunterlagen Wahlausschreiben RLP"),
     "anliegen": ("Interne Mängel, Beschaffungen, Wünsche und vertrauliche Beschwerden erfassen und an zuständige Personen leiten.", "Anliegen einreichen · Bearbeitungsstand verfolgen", "Anliegen Mangel Bestellung Beschwerde Büromaterial Möbel"),

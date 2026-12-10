@@ -2887,6 +2887,7 @@ def seed_orgs(db) -> None:
 
 
 DEFAULT_SETTINGS = {
+    "module_funding": "0",  # Explicit administrative activation.
     "module_kita_be": "0",  # Explicit administrative activation.
     "module_verbandbuch": "0",  # Sensible Gesundheitsdaten: bis separate Betriebs-/Datenschutzfreigabe AUS.
     "module_anliegen": "0",
@@ -3337,7 +3338,7 @@ def _migrate_form_fill_draft_owners() -> None:
 
 def init_db() -> None:
     from . import org_models, leave_models, calendar_models, leave_extensions  # noqa: F401
-    from . import kita_be_models  # noqa: F401
+    from . import funding_models, kita_be_models  # noqa: F401
     from . import verbandbuch_models  # noqa: F401 – isolierte Erste-Hilfe-Fachtabellen
     from . import internal_asset_models  # noqa: F401 – separater interner Gerätepool
     from . import task_models  # noqa: F401 – register additive native-task tables
