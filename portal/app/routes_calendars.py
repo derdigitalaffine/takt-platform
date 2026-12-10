@@ -455,16 +455,25 @@ def calendar_booking_overview(
         if scope == "mine" else
         or_(Booking.provider_id == user.id, Booking.page_id.in_(view_ids))
     )
-    query = (
-        select(Booking).where(
-            allowed,
-            Booking.status.in_(("requested", "booked")),
-            Booking.starts_at < end,
-            Booking.ends_at > start,
-        ).order_by(Booking.starts_at, Booking.id).limit(4000)
+    scope_filters = (
+        allowed, Booking.status.in_(("requested", "booked")),
+        Booking.starts_at < end, Booking.ends_at > start,
     )
+    # The page picker covers the authorized time window, independently of
+    # the selected page/status or the cap on full booking rows.
+    page_options = dict(db.execute(
+        select(Booking.page_id, BookingPage.title).join(BookingPage, BookingPage.id == Booking.page_id)
+        .where(*scope_filters).distinct()
+    ).all())
+    query = select(Booking).where(
+        *scope_filters, Booking.ends_at < now if status == "past" else Booking.ends_at >= now,
+    )
+    if page is not None:
+        query = query.where(Booking.page_id == page)
+    if status in ("booked", "requested"):
+        query = query.where(Booking.status == status)
+    query = query.order_by(Booking.starts_at, Booking.id).limit(4000)
     cards = []
-    page_options: dict[int, str] = {}
     provider_options: dict[int, str] = {}
     org_options: dict[int, str] = {}
     org_names: dict[int, str | None] = {}
@@ -498,15 +507,6 @@ def calendar_booking_overview(
         assigned = booking.provider_id == user.id or (
             booking.provider_id is None and unit.owner_id == user.id)
         if not assigned and (scope == "mine" or level < shares.VIEW):
-            continue
-        page_options[unit.id] = unit.title
-        if page is not None and unit.id != page:
-            continue
-        if status in ("booked", "requested") and booking.status != status:
-            continue
-        if status == "past" and booking.ends_at >= now:
-            continue
-        if status != "past" and booking.ends_at < now:
             continue
         visibility = integration.calendar_visibility(
             booking, can_edit=level >= shares.EDIT, responsible=assigned)
