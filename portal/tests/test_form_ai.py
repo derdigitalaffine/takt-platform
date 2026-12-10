@@ -82,6 +82,52 @@ def test_ai_schema_rejects_future_conditional_dependencies():
         ]}), [], "replace", set())
 
 
+def test_append_rejects_an_id_already_used_by_the_existing_form():
+    current = fm.clean_schema([{"id": "status", "type": "short", "title": "Bisheriger Status"}])
+    proposed = [
+        {"id": "status", "type": "short", "title": "Neuer Status"},
+        {"id": "followup", "type": "long", "title": "Nachfrage",
+         "show_if": {"rules": [{"q": "status", "op": "filled"}]}},
+    ]
+    with pytest.raises(ValueError, match="bereits im Formular"):
+        form_ai.parse_result(json.dumps({"items": proposed}), current, "append", set())
+
+    # Replacement has no retained fields; reuse of a temporary model ID is valid here.
+    replacement = form_ai.parse_result(json.dumps({"items": proposed}), current, "replace", set())
+    first, second = replacement["items"]
+    assert second["show_if"]["rules"][0]["q"] == first["id"]
+
+
+@pytest.mark.parametrize("key", ["show_if", "required_if"])
+@pytest.mark.parametrize("q", ["not_in_form", "self", 123])
+def test_ai_conditions_are_never_silently_removed(key, q):
+    item = {"id": "self", "type": "short", "title": "Angabe",
+            key: {"rules": [{"q": q, "op": "filled"}]}}
+    with pytest.raises(ValueError, match="Bedingung"):
+        form_ai.parse_result(json.dumps({"items": [item]}), [], "append", set())
+
+
+def test_append_rejects_partly_lost_condition_instead_of_weakening_it():
+    current = fm.clean_schema([{"id": "existing", "type": "short", "title": "Standort"}])
+    item = {"id": "followup", "type": "long", "title": "Nachfrage",
+            "show_if": {"mode": "all", "rules": [
+                {"q": "existing", "op": "filled"},
+                {"q": "unknown", "op": "empty"},
+            ]}}
+    with pytest.raises(ValueError, match="Bedingung"):
+        form_ai.parse_result(json.dumps({"items": [item]}), current, "append", set())
+
+
+@pytest.mark.parametrize("data", [
+    {"id": 123, "type": "short"},
+    {"id": "field", "type": ["short"]},
+    {"id": "field", "type": "short", "show_if": {"rules": [{"q": "before", "op": []}]}},
+])
+def test_ai_structural_identifiers_require_strings(data):
+    with pytest.raises(ValueError, match="Feldkennung|Feldtyp|Bedingung"):
+        form_ai.parse_result(json.dumps({"items": [data]}), [], "replace", set())
+
+
 def test_ai_draft_endpoint_is_read_only_and_uses_takt_context(monkeypatch):
     settings(module_ai="1", module_forms="1")
     form_id, provider_id = _create_form(), _create_provider()
