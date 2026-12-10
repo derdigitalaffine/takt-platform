@@ -1,6 +1,9 @@
 """Small German parser: proposals only, never writes or guesses ambiguous people."""
 import re
-from datetime import datetime, timedelta
+from calendar import isleap
+from datetime import date, timedelta
+
+from . import tasks
 from .db import to_local, utcnow
 
 WEEKDAYS = ['montag', 'dienstag', 'mittwoch', 'donnerstag', 'freitag', 'samstag', 'sonntag']
@@ -46,12 +49,17 @@ def parse(text, people, user_id, *, now=None):
             else:
                 pieces = token.rstrip('.').split('.')
                 explicit = len(pieces) == 3
-                day = datetime(int(pieces[2]) if explicit else today.year, int(pieces[1]), int(pieces[0])).date()
-                if not explicit and day < today:
-                    day = day.replace(year=day.year + 1)
+                month, day_of_month = int(pieces[1]), int(pieces[0])
+                year = int(pieces[2]) if explicit else today.year + ((month, day_of_month) < (today.month, today.day))
+                # An omitted year means the next actual calendar occurrence,
+                # including leap days after skipped century years.
+                if not explicit and (month, day_of_month) == (2, 29):
+                    while year <= date.max.year and not isleap(year):
+                        year += 1
+                day = date(year, month, day_of_month)
             result['due_date'] = day.isoformat()
             rest = rest[:date_match.start()] + rest[date_match.end():]
-        except ValueError:
+        except (ValueError, OverflowError):
             notices.append('Das Datum ist ungültig. Bitte die Fälligkeit korrigieren; der ursprüngliche Text bleibt erhalten.')
     clock = re.search(r'(?<![\w:])(?:um\s+)?(\d{1,2})(?:(?::(\d{2}))(?:\s*Uhr)?|\s*Uhr)(?!\w)', rest, re.I)
     if clock:
@@ -59,6 +67,12 @@ def parse(text, people, user_id, *, now=None):
         if hour < 24 and minute < 60 and result['due_date']:
             result['due_time'] = f'{hour:02d}:{minute:02d}'
             rest = rest[:clock.start()] + rest[clock.end():]
+            try:
+                tasks.deadline_values(result["due_date"], result["due_time"], None)
+            except tasks.Invalid as exc:
+                # Do not silently drop the time: the form must still require
+                # deliberate correction (or removing the time) before save.
+                notices.append(f'Bitte korrigieren Sie die Uhrzeit. {exc}')
         else:
             notices.append('Zur Uhrzeit fehlt ein gültiges Datum oder die Uhrzeit ist ungültig. Bitte unten korrigieren.')
     result['title'] = re.sub(r'\s+', ' ', rest).strip() or original
