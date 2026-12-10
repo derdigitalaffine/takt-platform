@@ -8,6 +8,12 @@ from .db import to_local, utcnow
 
 WEEKDAYS = ['montag', 'dienstag', 'mittwoch', 'donnerstag', 'freitag', 'samstag', 'sonntag']
 PRIORITY = {'dringend': 'urgent', 'hoch': 'high', 'mittel': 'normal', 'normal': 'normal', 'niedrig': 'low'}
+_DATE = re.compile(
+    r"(?<!\w)(?P<deadline>bis\s+)?(?P<value>übermorgen|morgen|heute|(?:nächsten?\s+)?(?:"
+    + "|".join(WEEKDAYS) + r")|\d{1,2}\.\d{1,2}\.(?:\d{4})?)(?!\w)",
+    re.I,
+)
+_CLOCK = re.compile(r"(?<![\w:])(?:um\s+)?(\d{1,2})(?:(?::(\d{2}))(?:\s*Uhr)?|\s*Uhr)(?!\w)", re.I)
 
 
 def parse(text, people, user_id, *, now=None):
@@ -35,10 +41,16 @@ def parse(text, people, user_id, *, now=None):
         else:
             result['assignee_id'] = ''
             notices.append('Der Name ist mehrdeutig. Bitte die verantwortliche Person auswählen.' if candidates else 'Zum Namen gibt es keinen aktiven Treffer. Bitte eine Person auswählen; der Name bleibt im Text erhalten.')
-    date_pattern = r'(?<!\w)(?:bis\s+)?(übermorgen|morgen|heute|(?:nächsten?\s+)?(?:' + '|'.join(WEEKDAYS) + r')|\d{1,2}\.\d{1,2}\.(?:\d{4})?)(?!\w)'
-    date_match = re.search(date_pattern, rest, re.I)
+    dates = list(_DATE.finditer(rest))
+    explicit_deadlines = [match for match in dates if match["deadline"]]
+    date_match = None
+    clock_start = None
+    if len(explicit_deadlines) > 1:
+        notices.append('Im Text stehen mehrere Fristen. Bitte wähle das gewünschte Datum und ggf. die Uhrzeit unten aus.')
+    elif dates:
+        date_match = (explicit_deadlines or dates)[0]
     if date_match:
-        token = date_match[1].lower()
+        token = date_match["value"].lower()
         try:
             if token in {'heute', 'morgen', 'übermorgen'}:
                 day = today + timedelta(days={'heute': 0, 'morgen': 1, 'übermorgen': 2}[token])
@@ -58,10 +70,17 @@ def parse(text, people, user_id, *, now=None):
                         year += 1
                 day = date(year, month, day_of_month)
             result['due_date'] = day.isoformat()
-            rest = rest[:date_match.start()] + rest[date_match.end():]
+            clock_start = date_match.start()
+            rest = rest[:clock_start] + rest[date_match.end():]
         except (ValueError, OverflowError):
             notices.append('Das Datum ist ungültig. Bitte die Fälligkeit korrigieren; der ursprüngliche Text bleibt erhalten.')
-    clock = re.search(r'(?<![\w:])(?:um\s+)?(\d{1,2})(?:(?::(\d{2}))(?:\s*Uhr)?|\s*Uhr)(?!\w)', rest, re.I)
+    # A clock directly following the recognized date belongs to that date.
+    # With an explicit "bis" deadline, other times stay part of the task title.
+    clock = _CLOCK.search(rest, clock_start) if clock_start is not None else None
+    if clock and rest[clock_start:clock.start()].strip():
+        clock = None
+    if clock is None and not explicit_deadlines:
+        clock = _CLOCK.search(rest)
     if clock:
         hour, minute = int(clock[1]), int(clock[2] or 0)
         if hour < 24 and minute < 60 and result['due_date']:

@@ -114,6 +114,31 @@ def test_parser_dates_people_and_no_silent_ambiguity(task_people, monkeypatch):
     assert ts.local_date('2026-03-29T03:30') == datetime(2026, 3, 29, 1, 30)
 
 
+@pytest.mark.parametrize(("raw", "title", "expected_time"), [
+    ("Termin am Montag um 14:30 zusammenfassen bis Freitag 10:00",
+     "Termin am Montag um 14:30 zusammenfassen", "10:00"),
+    ("Termin am Montag um 14:30 zusammenfassen bis Freitag",
+     "Termin am Montag um 14:30 zusammenfassen", ""),
+    ("Sitzung um 14:30 dokumentieren bis Freitag um 10 Uhr",
+     "Sitzung um 14:30 dokumentieren", "10:00"),
+    ("Folie für heute vorbereiten bis 11.12.2026",
+     "Folie für heute vorbereiten", ""),
+])
+def test_capture_prefers_explicit_deadline_and_leaves_title_dates_and_times(raw, title, expected_time):
+    proposed, notices, _ = task_capture.parse(raw, [], 1, now=datetime(2026, 12, 7, 12))
+    assert proposed["title"] == title
+    assert (proposed["due_date"], proposed["due_time"]) == ("2026-12-11", expected_time)
+    assert not notices
+
+
+def test_capture_keeps_two_explicit_deadlines_in_the_text_for_manual_choice():
+    raw = "Plan prüfen bis Donnerstag 10 Uhr oder bis Freitag 14 Uhr"
+    proposed, notices, _ = task_capture.parse(raw, [], 1, now=datetime(2026, 12, 7, 12))
+    assert proposed["title"] == raw
+    assert not proposed["due_date"] and not proposed["due_time"]
+    assert any("mehrere Fristen" in notice for notice in notices)
+
+
 @pytest.mark.parametrize("now, expected", [
     (datetime(2026, 12, 31, 12), "2028-02-29"),
     (datetime(2028, 2, 29, 12), "2028-02-29"),
