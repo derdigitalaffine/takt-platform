@@ -430,3 +430,76 @@ def test_calendar_assignment_checks_exact_person_and_current_availability(db, ta
         settings(module_bookings=old.get("module_bookings", "1"),
                  module_calendars=old.get("module_calendars", "0"),
                  smtp_host=old.get("smtp_host", ""), mail_from=old.get("mail_from", ""))
+
+
+def test_calendar_team_resolves_shares_once_per_relevant_page_and_rechecks_after_change(db, task_people):
+    from sqlalchemy import event
+    from app import shares
+    from app.db import BookingShare, engine
+
+    owner, assigned, viewer = task_people[:3]
+    old = get_settings(db)
+    settings(module_bookings="1", module_calendars="1")
+    pages = [
+        BookingPage(owner_id=owner.id, title=label, public_token=secrets.token_hex(20))
+        for label in ("Geteilter Testkalender", "Leere Testbuchungsseite", "Alte Testbuchungsseite")
+    ]
+    db.add_all(pages)
+    db.flush()
+    page, empty, historic = pages
+    start = utcnow() + timedelta(days=4)
+    past = start - timedelta(days=60)
+    rows = [
+        Booking(page_id=page.id, provider_id=assigned.id, starts_at=start,
+                ends_at=start + timedelta(minutes=30), status="requested", name=f"Testgast {i:03d}",
+                email="gast@example.invalid", token=secrets.token_hex(20))
+        for i in range(120)
+    ]
+    rows.append(Booking(page_id=historic.id, starts_at=past, ends_at=past + timedelta(minutes=30),
+                        status="booked", name="Testgast Historisch", email="gast@example.invalid",
+                        token=secrets.token_hex(20)))
+    grant = BookingShare(page_id=page.id, user_id=viewer.id, level=shares.VIEW)
+    db.add_all([grant, *rows])
+    db.commit()
+
+    def levels(conn, cursor, statement, params, context, executemany):
+        if statement.lstrip().startswith("SELECT booking_shares.level"):
+            queried_ids.append(params[0])
+
+    queried_ids = []
+    try:
+        browser = login(viewer.email, "task-passwort-123")
+        event.listen(engine, "before_cursor_execute", levels)
+        url = "/kalender/buchungen?scope=team"
+        response = browser.get(url)
+        assert response.status_code == 200 and response.text.count("Bürgertermin (belegt)") == 120
+        assert "Testgast 119" not in response.text and "/bestaetigen" not in response.text
+        assert queried_ids.count(page.id) == 1
+        assert empty.id not in queried_ids and historic.id not in queried_ids
+
+        grant.level = shares.EDIT
+        db.commit()
+        response = browser.get(url)
+        assert "Testgast 119" in response.text and "/bestaetigen" in response.text
+        assert queried_ids.count(page.id) == 2
+
+        db.delete(grant)
+        db.commit()
+        response = browser.get(url)
+        assert page.title not in response.text and "Testgast 119" not in response.text
+        assert queried_ids.count(page.id) == 3
+        assert browser.get(f"/kalender/buchungen/{rows[0].id}").status_code == 404
+
+        personal = login(assigned.email, "task-passwort-123")
+        queried_ids.clear()
+        mine = personal.get("/kalender/buchungen")
+        assert "Testgast 119" in mine.text
+        assert queried_ids == [page.id]
+    finally:
+        if event.contains(engine, "before_cursor_execute", levels):
+            event.remove(engine, "before_cursor_execute", levels)
+        for item in pages:
+            db.delete(item)
+        db.commit()
+        settings(module_bookings=old.get("module_bookings", "1"),
+                 module_calendars=old.get("module_calendars", "0"))
