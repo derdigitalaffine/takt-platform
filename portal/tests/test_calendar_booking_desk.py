@@ -94,6 +94,55 @@ def test_booking_calendar_overview_redacts_and_scopes_private_guests(db, task_pe
                  module_calendars=old.get("module_calendars", "0"))
 
 
+def test_booking_page_and_status_filters_apply_before_candidate_budget(db, task_people):
+    from sqlalchemy import insert
+
+    owner, outsider = task_people[:2]
+    old = get_settings(db)
+    settings(module_bookings="1", module_calendars="1")
+    early, late = [
+        BookingPage(owner_id=owner.id, title=title, public_token=secrets.token_hex(20))
+        for title in ("Frühe Buchungsseite", "Späte Buchungsseite")
+    ]
+    db.add_all([early, late])
+    db.flush()
+    start = utcnow() + timedelta(days=1)
+    # Earlier eligible entries for another status and page occupy the entire
+    # candidate budget, so neither filter may be applied only after that limit.
+    db.execute(insert(Booking), [
+        dict(page_id=early.id, starts_at=start, ends_at=start + timedelta(minutes=15),
+             status="booked", name="Früher Testtermin", email="test@example.invalid",
+             token=secrets.token_hex(20))
+        for _ in range(4000)
+    ])
+    wanted = Booking(page_id=late.id, starts_at=start + timedelta(days=1),
+                     ends_at=start + timedelta(days=1, minutes=15), status="requested",
+                     name="Passender später Termin", email="test@example.invalid", token=secrets.token_hex(20))
+    db.add(wanted)
+    db.commit()
+    try:
+        manager = login(owner.email, "task-passwort-123")
+        for query in ("status=requested", f"page={late.id}"):
+            response = manager.get(f"/kalender/buchungen?scope=team&{query}")
+            assert response.status_code == 200
+            assert "Passender später Termin" in response.text
+            assert "Früher Testtermin" not in response.text
+            assert f'value="{early.id}"' in response.text
+            assert f'value="{late.id}"' in response.text
+
+        outside = login(outsider.email, "task-passwort-123")
+        response = outside.get(f"/kalender/buchungen?scope=team&status=requested&page={late.id}")
+        assert response.status_code == 200
+        assert "Passender später Termin" not in response.text
+        assert "Späte Buchungsseite" not in response.text
+    finally:
+        db.delete(early)
+        db.delete(late)
+        db.commit()
+        settings(module_bookings=old.get("module_bookings", "1"),
+                 module_calendars=old.get("module_calendars", "0"))
+
+
 def test_calendar_provider_filter_only_matches_detail_visible_rows(db, task_people):
     owner, one, two = task_people[:3]
     old = get_settings(db)
