@@ -154,3 +154,44 @@ def test_date_evidence_after_independent_condition_sentence_is_kept():
     source = f"Falls Fragen offen sind, bitte die Redaktion kontaktieren. Die Satzung {quote}."
     assert len(validate(source, proposal("valid_from", "1. März 2026", quote),
                         with_hints=True, allow_header=False)["fields"]) == 1
+
+
+@pytest.mark.parametrize(("left", "quote", "right", "field", "value"), [
+    ("Sie ", "gilt ab 01.03.2026", " jedoch nicht mehr.", "valid_from", "2026-03-01"),
+    ("Sie ", "tritt am 01.03.2026 in Kraft", ", aber nur nach Genehmigung.", "valid_from", "2026-03-01"),
+    ("", "Inkrafttreten: 1. März 2026", " (voraussichtlich).", "valid_from", "2026-03-01"),
+    ("", "Inkrafttreten: 1. März 2026", ", [vorläufig].", "valid_from", "2026-03-01"),
+    ("Sie ", "tritt zum 31.12.2026 außer Kraft", " –\nvorbehaltlich der Zustimmung.", "valid_until", "2026-12-31"),
+    ("", "Ausgefertigt am 13.11.2026", " (nur bei Genehmigung).", "issued_on", "2026-11-13"),
+    ("Voraussichtlich ", "gilt ab 1. März 2026", ".", "valid_from", "2026-03-01"),
+    ("", "Außerkrafttreten: 31.12.2026", " (frühestens).", "valid_until", "2026-12-31"),
+])
+def test_attached_qualifications_disallow_rule_and_shortened_model_dates(left, quote, right, field, value):
+    assert validate(left + quote + right, proposal(field, value, quote),
+                    with_hints=True, allow_header=False)["fields"] == []
+
+
+@pytest.mark.parametrize("after", [
+    ", jedoch schreibt § 2 ein anderes Formular vor.",
+    " (siehe § 2).",
+    ". Falls Sie Fragen haben, wenden Sie sich an die Redaktion.",
+])
+def test_attached_unrelated_text_does_not_invalidate_date(after):
+    quote = "gilt ab 1. März 2026"
+    out = validate("Die Satzung " + quote + after,
+                   proposal("valid_from", "2026-03-01", quote), with_hints=True, allow_header=False)
+    assert [(row["value"], row["evidence"]) for row in out["fields"]] == [("2026-03-01", quote)]
+
+
+def test_attached_qualification_in_next_section_blocks_unqualified_local_quote():
+    quote = "tritt am 01.03.2026 in Kraft"
+    left = f"Die Verordnung {quote}\n"
+    right = "– aber nur nach Zustimmung. Die Satzung tritt am 02.03.2026 in Kraft."
+    first = coverage.Section(1, 0, len(left), left)
+    second = coverage.Section(2, len(left), len(left + right), right)
+    local = validate(left, proposal("valid_from", "2026-03-01", quote), with_hints=True, allow_header=False)
+    assert [row["value"] for row in local["fields"]] == ["2026-03-01"]
+    merged = coverage.aggregate("law_metadata", [(first, local, False),
+        (second, validate(right, with_hints=True, allow_header=False), False)], left + right, "advanced")
+    assert [row["value"] for row in merged["fields"]] == ["2026-03-02"]
+    assert any("vollständigen Quelltext" in warning for warning in merged["warnings"])

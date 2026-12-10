@@ -31,11 +31,17 @@ _EVENTS = (
     ("valid_until", rf"\bAu(?:ß|ss)erkrafttreten{_GAP_OR_EMPTY}:{_GAP_OR_EMPTY}{_DATE}"),
 )
 _EVENT_PATTERNS = [(field, re.compile(pattern, re.IGNORECASE)) for field, pattern in _EVENTS]
-_NEGATED_PREFIX = re.compile(
-    rf"\b(?:nicht|kein(?:e|en|er|es)?|ohne){_SPACE}+$", re.IGNORECASE
+_UNSAFE_DATE_PREFIX = re.compile(
+    rf"\b(?:nicht|kein(?:e|en|em|er|es)?|ohne|voraussichtlich|vorläufig){_SPACE}+$",
+    re.IGNORECASE,
 )
+# Attached reservations can follow punctuation, an OCR line break, or an
+# adversative connector. Do not span a sentence boundary.
 _UNCERTAIN_SUFFIX = re.compile(
-    rf"^{_SPACE}*(?:,{_SPACE}*)?(?:nicht|sofern|wenn|falls|vorbehaltlich|oder|bzw|beziehungsweise|nur)\b",
+    rf"^{_SPACE}*(?:[,(\[–—-]{_SPACE}*){{0,2}}"
+    rf"(?:(?:aber|jedoch|allerdings|hingegen){_GAP})?"
+    rf"(?:nicht|sofern|wenn|falls|vorbehaltlich|oder|bzw|beziehungsweise|nur|"
+    rf"voraussichtlich|vorläufig|frühestens|spätestens)\b",
     re.IGNORECASE,
 )
 
@@ -84,7 +90,7 @@ def date_events(source: str, spans: list | None = None) -> list[tuple[str, str, 
     for field, pattern in _EVENT_PATTERNS:
         for match in pattern.finditer(source):
             start, end = match.span()
-            if (in_toc(start, end, spans) or _NEGATED_PREFIX.search(source[max(0, start - 60):start])
+            if (in_toc(start, end, spans) or _UNSAFE_DATE_PREFIX.search(source[max(0, start - 60):start])
                     or _UNCERTAIN_SUFFIX.match(source[end:end + 60])
                     or _has_preposed_condition(source, start)):
                 continue
