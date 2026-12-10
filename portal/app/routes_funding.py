@@ -48,8 +48,59 @@ def detail(request, user, db, scope, project, **values):
     return page(request, user, scope, project=project, procedures=procedures, events=events, **values)
 
 
-def audit(db, project, user, action):
-    db.add(FundingEvent(project_id=project.id, actor_id=user.id, action=action))
+def audit(db, project, user, action, **changes):
+    db.add(FundingEvent(project_id=project.id, actor_id=user.id, action=action, **changes))
+
+
+def editable_project(db, user, project_id):
+    scope = access(db, user)
+    project = project_for(db, scope, project_id)
+    if project.applicant_id not in scope.capture:
+        raise HTTPException(403)
+    return scope, project
+
+
+def unit_change_page(request, user, db, scope, project, selected, status=200, error=None):
+    if scope.unit_body.get(selected) != project.applicant_id:
+        selected = project.unit_id
+    return detail(request, user, db, scope, project, status=status, fields={},
+                  edit_unit=True, unit_choice=selected, unit_stale=status == 409, error=error)
+
+
+@app.get(ROOT + "/{project_id}/zustaendigkeit")
+def funding_unit_edit(project_id: UUID, request: Request,
+                      user: User = Depends(current_user), db: Session = Depends(get_db)):
+    scope, project = editable_project(db, user, project_id)
+    return unit_change_page(request, user, db, scope, project, project.unit_id)
+
+
+@app.post(ROOT + "/{project_id}/zustaendigkeit", dependencies=[Depends(check_csrf)])
+async def funding_unit_update(project_id: UUID, request: Request,
+                              user: User = Depends(current_user), db: Session = Depends(get_db)):
+    scope, project = editable_project(db, user, project_id)
+    form = await request.form()
+    unit_id = allowed_int(form.get("unit"))
+    conflict = "Das Vorhaben wurde inzwischen geändert. Prüfen Sie die aktuelle Zuständigkeit vor dem Speichern."
+    if allowed_int(form.get("version")) != project.version:
+        return unit_change_page(request, user, db, scope, project, unit_id, 409, conflict)
+    if scope.unit_body.get(unit_id) != project.applicant_id:
+        return unit_change_page(request, user, db, scope, project, unit_id, 422,
+                                "Wählen Sie eine aktive Einheit derselben Körperschaft.")
+    link = f"{ROOT}/{project.id}"
+    if unit_id == project.unit_id:
+        flash(request, "Die zuständige Einheit bleibt unverändert.")
+        return redirect(link)
+    previous = project.unit_id
+    project.unit_id = unit_id
+    audit(db, project, user, "unit_changed", previous_unit_id=previous, next_unit_id=unit_id)
+    try:
+        db.commit()
+    except StaleDataError:
+        db.rollback()
+        scope, project = editable_project(db, user, project_id)
+        return unit_change_page(request, user, db, scope, project, unit_id, 409, conflict)
+    flash(request, "Die zuständige Einheit wurde geändert. Die Körperschaft bleibt gleich.")
+    return redirect(link)
 
 
 def allowed_int(value):
@@ -120,10 +171,7 @@ def funding_detail(project_id: UUID, request: Request,
 @app.post(ROOT + "/{project_id}/verfahren", dependencies=[Depends(check_csrf)])
 async def funding_procedure_create(project_id: UUID, request: Request,
                                    user: User = Depends(current_user), db: Session = Depends(get_db)):
-    scope = access(db, user)
-    project = project_for(db, scope, project_id)
-    if project.applicant_id not in scope.capture:
-        raise HTTPException(403)
+    scope, project = editable_project(db, user, project_id)
     form = await request.form()
     fields = {k: bounded(form, k, n) for k, n in (("program", 200), ("authority", 200), ("file_number", 80))}
     if allowed_int(form.get("version")) != project.version:

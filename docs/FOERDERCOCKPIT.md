@@ -26,7 +26,11 @@ Versand an Fördergeber.
    selbst; Ähnlichkeiten werden nicht automatisch zusammengeführt.
 
 Die Entwicklung ist additiv und hat noch keine Freigabe für reale Bestände.
-Federführung und Vertretung, Zuständigkeitswechsel, gesonderte Prüfung und
+Die zuständige Einheit kann mit Erfassungsmandat innerhalb derselben
+Körperschaft geändert werden. Der Verlauf protokolliert Zeitpunkt, Person und
+beide Organisationsreferenzen. Namen werden nur aufgelöst, solange beide
+Einheiten weiterhin derselben Körperschaft zugeordnet und aktiv sind.
+
+Persönliche Federführung und Vertretung, gesonderte Prüfung und
 Bestätigung, Quellen und Fristen, Akten-/Aufgabenverknüpfungen, Nachweise und
-Pilotabnahme sind weitere Schritte. Der erste Verlauf protokolliert Anlage und
-Hinzufügen eines Verfahrens; er ersetzt kein förmliches Aktenjournal.
+Pilotabnahme sind weitere Schritte. Der Verlauf ersetzt kein förmliches Aktenjournal.

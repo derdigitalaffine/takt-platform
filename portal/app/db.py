@@ -3080,6 +3080,10 @@ DEFAULT_SETTINGS = {
 
 # Spalten, die in späteren Versionen dazukamen (SQLite: ALTER TABLE ADD COLUMN)
 _NEW_COLUMNS = {
+    "funding_events": {
+        "previous_unit_id": "INTEGER REFERENCES organizations(id) ON DELETE SET NULL",
+        "next_unit_id": "INTEGER REFERENCES organizations(id) ON DELETE SET NULL",
+    },
     "form_fill_drafts": {"saved_at": "DATETIME"},
     # Preserve the permitted label for existing subscriptions; new ones default
     # to busy in the application form. This setting never expands source rights.

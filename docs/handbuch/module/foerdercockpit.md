@@ -16,6 +16,11 @@ haben. Die Erfassung in TAKT reicht keinen Antrag beim Fördergeber ein.
    Aktenzeichen. Vergleichen Sie vorher die vorhandenen Einträge; ähnliche
    Verfahren werden nicht automatisch zusammengeführt.
 
+4. Mit **Zuständige Einheit ändern** übergeben Sie das Vorhaben bei Bedarf
+   an eine andere aktive Einheit derselben Körperschaft. Der Wechsel erscheint
+   unter **Änderungsverlauf**. Wenn sich das Vorhaben zwischenzeitlich geändert
+   hat, prüfen Sie den aktuellen Stand, bevor Sie erneut speichern.
+
 ## Wer sieht was?
 
 Das Modul ist zunächst ausgeschaltet und hat keine öffentliche Modul-Domain.
