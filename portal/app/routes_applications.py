@@ -272,7 +272,9 @@ def application_detail(request: Request, form_id: int, resp_id: int, user: User 
     case_payments = [p for p in [fees.payment_of(db, resp)] + [workflow.payment_of_task(db, t) for t in resp.tasks
                                                                 if t.kind == "payment"] if p is not None]
     case_payments = [pay.box(db, user, p, f"/forms/{resp.form_id}/applications/{resp.id}") for p in case_payments]
+    legacy_conditions, legacy_placeholders = workflow.legacy_title_references(resp)
     return render(request, "application.html", user, resp=resp, form=resp.form, level=level, items=items, case_payments=case_payments,
+                  legacy_conditions=legacy_conditions, legacy_placeholders=legacy_placeholders,
                   questions=workflow.case_questions(resp), display=fm.display, statuses=apps.STATUSES, closed=apps.CLOSED,
                   users=db.scalars(select(User).where(User.active.is_(True)).order_by(User.name)).all(),
                   groups=db.scalars(select(Group).order_by(Group.name)).all(), now=utcnow(),

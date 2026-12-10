@@ -408,3 +408,52 @@ def test_relink_checks_published_field_identity_not_a_reused_title(db, workflow_
     form.schema_json = json.dumps([question("new")])
     with pytest.raises(wf.FormConditionBindingError, match="nicht vorhanden"):
         wf.check_form_process_link(form, process)
+
+
+def test_legacy_warning_distinguishes_unbound_frozen_and_closed_cases(db, workflow_case):
+    from app.db import utcnow
+    from conftest import login, settings
+
+    settings(module_forms="1", module_applications="1")
+    actor, process, add_form = workflow_case
+    form = add_form("Antrag", question("town"))
+    raw = json.loads(process.draft_json)
+    raw["end_message"] = "{frage:Ortsgemeinde} / {frage:Belegnummer} / {frage-id:town}"
+    process.draft_json = json.dumps(raw)
+    legacy = ProcessVersion(version=1, definition_json=json.dumps(wf.definition_of(process)))
+    process.versions.append(legacy)
+    modern = wf.publish(db, process, actor, "")
+    process.draft_json = json.dumps({**raw, "end_message": ""})
+    latest = wf.publish(db, process, actor, "")
+    later_form = add_form("Noch später verknüpft", question("later"))
+    rows = [FormResponse(form=form, process_version=version, ref_no=f"WF-WARN-{i}", status="received",
+                         track_token=f"synthetic-token-for-test-{i}", answers_json='{"town":"Otterberg"}')
+            for i, version in enumerate((legacy, modern, legacy))]
+    rows[2].closed_at = utcnow()
+    late_case = FormResponse(form=later_form, ref_no="WF-WARN-LATE", status="received")
+    db.add_all([*rows, late_case])
+    db.flush()
+    assert wf.start(db, late_case) and late_case.process_version_id == latest.id
+    assert wf.legacy_title_references(rows[0]) == (["Ortsgemeinde"], ["Belegnummer", "Ortsgemeinde"])
+    assert wf.legacy_title_references(rows[1]) == ([], [])  # Includes an explicitly reserved follow-up.
+    assert wf.legacy_title_references(rows[2]) == ([], [])
+    assert wf.legacy_title_references(late_case) == ([], [])
+    form.schema_json = json.dumps([question("replacement"), question("town", "Wohnort")])
+    db.commit()
+
+    client = login("admin@example.org", "admin-passwort-123")
+    for row in [*rows, late_case]:
+        page = client.get(f"/forms/{row.form_id}/applications/{row.id}")
+        assert page.status_code == 200
+        assert ('id="legacy-field-links"' in page.text) is (row.id == rows[0].id)
+        if row.id == rows[0].id:
+            assert "Bedingungen nach Fragetitel: Ortsgemeinde" in page.text
+            assert "Textplatzhalter nach Fragetitel: Belegnummer, Ortsgemeinde" in page.text
+    from fastapi.testclient import TestClient
+    from app.main import app
+    guest = TestClient(app)
+    status = guest.get(f"/a/{rows[0].track_token}")
+    assert status.status_code == 200 and "Feldbezüge dieses Altvorgangs" not in status.text
+    db.refresh(rows[0])
+    assert rows[0].process_version_id == legacy.id
+    assert not rows[0].tasks and rows[0].status == "received"
