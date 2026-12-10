@@ -4,7 +4,7 @@ Every source character belongs to exactly one consecutive segment. No semantic
 retrieval, OCR correction, silent truncation or automatic legal text changes.
 """
 from dataclasses import dataclass
-from . import law_ai_agents, law_ai_toc
+from . import law_ai_agents, law_ai_metadata_hints, law_ai_toc
 
 MAX_CHUNK_CHARS = 14_000
 MIN_CHUNK_CHARS = 12_000
@@ -115,6 +115,9 @@ def aggregate(stage: str, parts: list[tuple[Section, dict, bool]],
     metadata_values: dict[str, set[str]] = {}
     excluded = 0
     navigation = law_ai_toc.toc_ranges(full_source)
+    date_events = (law_ai_metadata_hints.date_events(full_source, navigation)
+                   if stage == "law_metadata" else [])
+    unsupported_dates = 0
     global_offsets = {}
     expected_start = 0
     for section, result, sampled in parts:
@@ -145,6 +148,16 @@ def aggregate(stage: str, parts: list[tuple[Section, dict, bool]],
             if not usable:
                 excluded += 1
                 continue
+            field = item.get("field")
+            if stage == "law_metadata" and field in law_ai_metadata_hints.DATE_FIELDS:
+                # A section may begin just after a condition or negation.
+                # Revalidate against the original before assigning the anchor.
+                usable = law_ai_metadata_hints.date_quote_offsets(
+                    date_events, field, item.get("value"), usable, len(quote))
+                if not usable:
+                    excluded += 1
+                    unsupported_dates += 1
+                    continue
             absolute_pos = usable[0]
             if full_source[absolute_pos:absolute_pos + len(quote)] != quote:
                 excluded += 1
@@ -200,6 +213,11 @@ def aggregate(stage: str, parts: list[tuple[Section, dict, bool]],
     ]
     if mode == "simple" and any(sampled for _, _, sampled in parts):
         critical.insert(0, "Schnellprüfung nutzte Textauszüge; nicht alle Abschnitte gingen an die KI.")
+    if unsupported_dates:
+        critical.append(
+            f"{unsupported_dates} Datumsvorschlag/-vorschläge im vollständigen Quelltext "
+            "nicht eindeutig und ohne Bedingung belegt. Bitte am Original prüfen."
+        )
     return {
         "schema": 2, key: accumulated,
         "warnings": (critical + warnings)[:MAX_WARNINGS],

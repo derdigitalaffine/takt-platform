@@ -43,11 +43,11 @@ def test_combined_evidence_positions_and_conflicts():
     segments = coverage.sections(source)
     first = {
         "schema": 1, "fields": [{"field": "issued_on", "value": "2026-11-13",
-                                 "evidence": "13.11.2026"}], "warnings": [],
+                                 "evidence": "Ausgefertigt am 13.11.2026"}], "warnings": [],
     }
     last = {
         "schema": 1, "fields": [{"field": "issued_on", "value": "2026-11-14",
-                                 "evidence": "14.11.2026"}], "warnings": [],
+                                 "evidence": "Ausgefertigt am 14.11.2026"}], "warnings": [],
     }
     items = [(section, first if idx == 0 else last if idx == len(segments) - 1 else
              {"schema": 1, "fields": [], "warnings": []}, False)
@@ -150,7 +150,7 @@ def test_metadata_conflicts_flagged_even_if_other_value_omitted(monkeypatch):
     monkeypatch.setattr(coverage, "MAX_COMBINED_ITEMS", 1)
     source = "Ausgefertigt am 13.11.2026\nAusgefertigt am 14.11.2026"
     fields = [{"field": "issued_on", "value": "2026-11-" + day,
-               "evidence": day + ".11.2026"} for day in ("13", "14")]
+               "evidence": "Ausgefertigt am " + day + ".11.2026"} for day in ("13", "14")]
     result = coverage.aggregate("law_metadata",
         [(coverage.sections(source)[0], {"fields": fields}, False)], source, "advanced")
     assert result["fields"][0]["conflicting"] is True

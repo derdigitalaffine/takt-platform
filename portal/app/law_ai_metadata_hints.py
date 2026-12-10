@@ -39,6 +39,36 @@ _UNCERTAIN_SUFFIX = re.compile(
     re.IGNORECASE,
 )
 
+DATE_FIELDS = frozenset(field for field, _ in _EVENTS)
+# Preserve sentence context across single OCR line breaks. A period in
+# "1. März" is not a sentence boundary; a final period after a year can be.
+_SENTENCE_BOUNDARY = re.compile(
+    r"[!?;](?=\s)|(?:(?<!\d)|(?<=\b\d{4}))\.(?=\s+[A-ZÄÖÜ])|\r?\n[ \t]*\r?\n"
+)
+_CONDITIONAL_PREFIX = re.compile(
+    rf"(?:^|[,:(\n]){_SPACE}*(?:(?:nur{_GAP})?(?:wenn|falls|sofern|soweit)|vorbehaltlich|vorausgesetzt|"
+    rf"unter{_GAP}der{_GAP}Voraussetzung)\b",
+    re.IGNORECASE,
+)
+
+
+def _has_preposed_condition(source: str, start: int) -> bool:
+    prefix = source[max(0, start - 1000):start]
+    sentence_start = 0
+    for boundary in _SENTENCE_BOUNDARY.finditer(prefix):
+        sentence_start = boundary.end()
+    prefix = prefix[sentence_start:]
+    return any("," in prefix[match.end():] for match in _CONDITIONAL_PREFIX.finditer(prefix))
+
+
+def date_quote_offsets(events, field, value, quote_offsets, quote_length) -> list[int]:
+    """Return only exact quote occurrences that contain the requested event."""
+    spans = [(start, end) for event, date, start, end in events
+             if (event, date) == (field, value)]
+    return [pos for pos in quote_offsets
+            if any(pos <= start and end <= pos + quote_length for start, end in spans)]
+
+
 _KIND = re.compile(r"(?i)\b((?:Haupt|Gebühren|Haushalts)?satzung|Verordnung|Richtlinie|Dienstanweisung|Geschäftsordnung|Bekanntmachung|Gesetz|Vertrag)\b")
 
 
@@ -55,7 +85,8 @@ def date_events(source: str, spans: list | None = None) -> list[tuple[str, str, 
         for match in pattern.finditer(source):
             start, end = match.span()
             if (in_toc(start, end, spans) or _NEGATED_PREFIX.search(source[max(0, start - 60):start])
-                    or _UNCERTAIN_SUFFIX.match(source[end:end + 60])):
+                    or _UNCERTAIN_SUFFIX.match(source[end:end + 60])
+                    or _has_preposed_condition(source, start)):
                 continue
             value = laws_meta.parse_date(match["date"])
             if value:
