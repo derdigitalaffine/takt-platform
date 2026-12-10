@@ -286,8 +286,12 @@ def test_explicit_ai_profile_can_extract_multiple_fields_and_denies_unauthorized
     try:
         c, token, path = start(space_id)
         assert "Wie möchtest du das Interview führen?" in c.get(path).text
-        assert "KI-Interview starten" in c.get(path).text
-        assert 'value="ai">Antwort mit KI auswerten</button>' not in c.get(path).text
+        first_page = c.get(path).text
+        assert "KI-Interview starten" in first_page
+        assert 'value="ai">Antwort mit KI auswerten</button>' not in first_page
+        assert 'id="include-role-context"' in first_page and "Sachbearbeitung Poststelle" in first_page
+        role_signature = r'name="role_scope" value="([a-f0-9]{64})"'
+        initial_roles = re.search(role_signature, first_page)[1]
         row_id = int(path.rsplit("/", 1)[1])
 
         denied_answers = (
@@ -328,15 +332,32 @@ def test_explicit_ai_profile_can_extract_multiple_fields_and_denies_unauthorized
         monkeypatch.setattr("app.ai_provider.complete", mock_complete)
         def submit(version, command, answer="", **options):
             data = {"csrf": token, "version": version, "command": command, "answer": answer}
-            if command in {"ai", "ai_question"} and "provider_scope" not in options:
-                match = re.search(r'name="provider_scope" value="([a-f0-9]{64})"', c.get(path).text)
-                if match:
-                    data["provider_scope"] = match[1]
+            if command in {"ai", "ai_question"}:
+                page = c.get(path).text
+                for field in ("provider_scope", "role_scope"):
+                    if match := re.search(r'name="' + field + r'" value="([a-f0-9]{64})"', page):
+                        data[field] = match[1]
             return c.post(path + "/antwort", data={**data, **options})
 
         assert submit(1, "ai_question", provider_scope="").status_code == 409
+        assert submit(1, "ai_question", include_role_context="1", role_scope="").status_code == 409
+        with SessionLocal() as db:
+            db.get(User, user_id).profile_data_enc = profiles.store({"job_title": "Neue Testposition"})
+            db.commit()
+        stale_roles = submit(1, "ai_question", include_role_context="1", role_scope=initial_roles)
+        assert stale_roles.status_code == 409
+        assert "Es wurde nichts an die KI gesendet" in stale_roles.text
+        assert "Neue Testposition" in stale_roles.text and initial_roles not in stale_roles.text
+        assert "checked" not in re.search(r'<input[^>]*id="include-role-context"[^>]*>', stale_roles.text)[0]
+        with SessionLocal() as db:
+            assert db.get(KnowledgeInterview, row_id).version == 1
+            db.get(User, user_id).profile_data_enc = profiles.store(
+                {"job_title": "Sachbearbeitung Poststelle", "employee_number": "VERTRAULICH"})
+            db.commit()
         assert submit(1, "ai_question", include_role_context="1").status_code == 303
-        assert "Wie landet ein Brief bei der Poststelle?" in c.get(path).text
+        next_page = c.get(path).text
+        assert "Wie landet ein Brief bei der Poststelle?" in next_page
+        assert "checked" not in re.search(r'<input[^>]*id="include-role-context"[^>]*>', next_page)[0]
         with SessionLocal() as db:
             before = db.get(KnowledgeInterview, row_id).state_json
         # A local quota response must leave the interview form usable without
@@ -461,6 +482,8 @@ def test_stale_tab_keeps_answer_outside_the_new_question_without_saving_it(sampl
 @pytest.mark.parametrize("event, expected", [
     ("model_reassigned", 409),
     ("profile_removed_before_retry", 403),
+    ("roles_changed_before_retry", 409),
+    ("roles_changed_during_result", 409),
     ("editing_revoked_after_timeout", 403),
     ("interview_advanced", 409),
 ])
@@ -468,7 +491,9 @@ def test_in_flight_interview_approval_changes_do_not_lose_authorized_input(sampl
     _, space_id, _, user_id, _, _ = sample
     settings(module_ai="1")
     with SessionLocal() as db:
-        db.get(User, user_id).permissions += ",knowledge_ai,ai_chat"
+        user = db.get(User, user_id)
+        user.permissions += ",knowledge_ai,ai_chat"
+        user.profile_data_enc = profiles.store({"job_title": "Bisherige Testposition"})
         provider = AIProvider(name="Erstes Testmodell", model_id="gemma4:e4b", base_url="https://example.org/v1",
                               text_key_enc="fixture-secret", active=True, timeout_seconds=18)
         next_provider = AIProvider(name="Neues Testmodell", model_id="gemma4:e2b",
@@ -483,7 +508,9 @@ def test_in_flight_interview_approval_changes_do_not_lose_authorized_input(sampl
     try:
         client, csrf, path = start(space_id)
         row_id = int(path.rsplit("/", 1)[1])
-        scope = re.search(r'name="provider_scope" value="([a-f0-9]{64})"', client.get(path).text)[1]
+        form = client.get(path).text
+        scope = re.search(r'name="provider_scope" value="([a-f0-9]{64})"', form)[1]
+        roles = re.search(r'name="role_scope" value="([a-f0-9]{64})"', form)[1]
         with SessionLocal() as db:
             original = db.get(KnowledgeInterview, row_id).state_json
         submissions = []
@@ -499,6 +526,8 @@ def test_in_flight_interview_approval_changes_do_not_lose_authorized_input(sampl
                     profile.provider_id, profile.model_id = provider_ids[1], "gemma4:e2b"
                 elif event == "profile_removed_before_retry":
                     db.delete(profile)
+                elif event.startswith("roles_changed"):
+                    db.get(User, user_id).profile_data_enc = profiles.store({"job_title": "Geänderte Testposition"})
                 elif event == "interview_advanced":
                     row = db.get(KnowledgeInterview, row_id)
                     state = json.loads(row.state_json)
@@ -508,7 +537,7 @@ def test_in_flight_interview_approval_changes_do_not_lose_authorized_input(sampl
                 else:
                     db.get(User, user_id).permissions = "knowledge_read,knowledge_ai,ai_chat"
                 db.commit()
-            if event == "profile_removed_before_retry":
+            if event in {"profile_removed_before_retry", "roles_changed_before_retry"}:
                 raise ai_provider.AIUnsupportedReasoning()
             if event == "editing_revoked_after_timeout":
                 raise TimeoutError
@@ -516,7 +545,7 @@ def test_in_flight_interview_approval_changes_do_not_lose_authorized_input(sampl
 
         monkeypatch.setattr(ai_provider, "complete", change_while_answering)
         response = client.post(path + "/antwort", data={"csrf": csrf, "version": 1, "command": "ai",
-                               "answer": answer, "provider_scope": scope, "include_role_context": "1"})
+                               "answer": answer, "provider_scope": scope, "role_scope": roles, "include_role_context": "1"})
         assert response.status_code == expected
         assert submissions == [provider_ids[0]]
         with SessionLocal() as db:
@@ -545,6 +574,12 @@ def test_in_flight_interview_approval_changes_do_not_lose_authorized_input(sampl
                 assert "Diese Antwort ohne KI speichern" in response.text
                 checkbox = re.search(r'<input[^>]*id="include-role-context"[^>]*>', response.text)
                 assert checkbox and "checked" not in checkbox[0]
+            elif event.startswith("roles_changed"):
+                assert "Geänderte Testposition" in response.text and roles not in response.text
+                assert "Rollenhinweise wurden während deiner Anfrage geändert" in response.text
+                checkbox = re.search(r'<input[^>]*id="include-role-context"[^>]*>', response.text)
+                assert checkbox and "checked" not in checkbox[0]
+                assert "Diese Antwort ohne KI speichern" in response.text
             else:
                 assert 'name="command" value="ai"' not in response.text
                 assert "Antwort ohne KI speichern" in response.text
