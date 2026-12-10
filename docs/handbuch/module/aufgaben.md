@@ -14,7 +14,7 @@
 
 1. Öffne **Meine Aufgaben**. Die Ansicht zeigt zuerst, was du bearbeiten kannst. Oben wechselst du etwa zu **Überfällig**, **Heute fällig** oder **Demnächst**. Unter **Weitere Ansichten und Filter** kannst du zusätzlich nach Perspektive, Priorität oder Herkunft filtern.
 2. Öffne **Schnell erfassen** für einen kurzen Aufgabentext oder **Mit Formular anlegen** für die vollständige Eingabe.
-3. Kontrolliere Zuständigkeit, Fälligkeit und Checkliste, bevor du speicherst. Ein Datum ohne Jahreszahl meint den nächsten passenden Kalendertag, auch beim 29. Februar. Eine beim Zeitwechsel nicht eindeutige oder übersprungene Uhrzeit wird bereits in der Vorschau markiert. Du kannst sie korrigieren oder bewusst nur das Datum speichern.
+3. Kontrolliere Zuständigkeit, Fälligkeit und Checkliste, bevor du speicherst. Ein Datum ohne Jahreszahl meint den nächsten passenden Kalendertag, auch beim 29. Februar. Die Vorschau erklärt, ob eine Uhrzeit bei der Zeitumstellung übersprungen wird oder zweimal vorkommt. Wähle eine andere Uhrzeit oder lass das Uhrzeitfeld leer, um bewusst nur das Datum zu speichern.
 4. Wechsle zwischen **Liste**, **Kalender** und **Zeitachse**. Für ein gemeinsames Kanbanboard wähle **Aufgabenboards öffnen**.
 5. Fachaufgaben aus Anträgen, Umläufen oder Ressourcen bearbeiten sich weiterhin im jeweiligen Fachmodul.
 

@@ -160,14 +160,17 @@ def local_date(value, *, date_only=False):
             parsed = datetime.combine(parsed.date(), time(23, 59, 59))
         aware = parsed.replace(tzinfo=LOCAL_TZ)
         utc = aware.astimezone(timezone.utc)
-        if utc.astimezone(LOCAL_TZ).replace(tzinfo=None) != parsed:
-            raise ValueError
-        # Ambiguous fall-back times require an explicit choice instead of guessing.
-        if not date_only and parsed.replace(tzinfo=LOCAL_TZ, fold=0).utcoffset() != parsed.replace(tzinfo=LOCAL_TZ, fold=1).utcoffset():
-            raise Invalid('Diese Uhrzeit kommt beim Zeitwechsel zweimal vor. Bitte wählen Sie eine eindeutige Uhrzeit.')
-        return utc.replace(tzinfo=None)
+        round_trip = utc.astimezone(LOCAL_TZ).replace(tzinfo=None)
     except (ValueError, OverflowError):
         raise Invalid('Bitte ein gültiges Datum und eine im Portal eindeutige Uhrzeit eingeben.') from None
+    if round_trip != parsed:
+        if date_only:
+            raise Invalid('Dieses Datum ist in der Portalzeitzone nicht als Fälligkeit möglich.')
+        raise Invalid('Diese Uhrzeit wird beim Zeitwechsel übersprungen. Bitte wählen Sie eine andere Uhrzeit.')
+    # Check the spring gap first: both gaps and folds can have two UTC offsets.
+    if not date_only and aware.utcoffset() != aware.replace(fold=1).utcoffset():
+        raise Invalid('Diese Uhrzeit kommt beim Zeitwechsel zweimal vor. Bitte wählen Sie eine eindeutige Uhrzeit.')
+    return utc.replace(tzinfo=None)
 
 
 def deadline_values(day, clock, starts):
