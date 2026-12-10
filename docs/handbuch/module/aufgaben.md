@@ -28,6 +28,8 @@
 
 In der Liste siehst du bei Aufgaben mit Checkliste, wie viele Punkte erledigt sind. Blockiert ein Vorgänger die Aufgabe, kannst du aus der Aufgabenansicht zu ihm wechseln, wenn du Zugriff darauf hast. Liegen Entscheidungen bei dir, führt **Freigaben prüfen** zu deiner persönlichen Freigabeliste.
 
+Eingerichtete Fristerinnerungen gehen nur an aktuell beteiligte Personen: Ersteller, zuständige Person oder eingetragene Mitwirkende. Wer nach einer Neuzuweisung nicht mehr beteiligt ist, erhält keine neuen Erinnerungen für diese Aufgabe, auch wenn sie für diese Person weiterhin lesbar ist.
+
 ## Häufige Fragen
 
 **Ich finde das Modul nicht.** Prüfe die Suche im Menü oder **Module entdecken**. Je nach Berechtigung und Modulschalter ist der Bereich möglicherweise nicht sichtbar.

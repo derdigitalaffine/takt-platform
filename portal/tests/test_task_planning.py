@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from sqlalchemy import select, func
 from app import tasks as ts, task_external, task_schedule, task_sources
 from app.db import DmsArea, DmsAccess, DmsRecord, Recording, Meeting, User, utcnow
-from app.task_models import Task, TaskAttachment, TaskActivity, TaskComment, TaskExternal, TaskReminder, TaskSeries, TaskOccurrence
+from app.task_models import Task, TaskAttachment, TaskActivity, TaskComment, TaskExternal, TaskReminder, TaskSeries, TaskOccurrence, TaskParticipant
 from conftest import client, csrf_of, settings
 from test_native_tasks import task_people, make, client_for  # noqa: F401
 
@@ -49,6 +49,42 @@ def test_reminders_are_atomic_retried_and_currently_authorized(db, task_people, 
     db.refresh(row)
     row.due_at = datetime(2026,1,2,12); db.commit()
     assert task_schedule.tick(now=datetime(2026,1,3)) == 1
+
+
+@pytest.mark.parametrize("role_change", ["reassigned", "participant_removed"])
+def test_reminders_require_current_participation_even_with_management_visibility(db, task_people, monkeypatch, role_change):
+    owner, previous_assignee, new_assignee, former_participant = task_people
+    recipient = previous_assignee if role_change == "reassigned" else former_participant
+    recipient.permissions += ",tasks_manage"
+    row = make(db, task_people, due_date="2026-01-01")
+    if role_change == "participant_removed":
+        db.add(TaskParticipant(task_id=row.id, user_id=recipient.id))
+        db.commit()
+    task_schedule.set_reminder(db, owner, row, {"offset_minutes": "0", "recipient_id": recipient.id})
+    task_schedule.set_reminder(db, owner, row, {"offset_minutes": "0", "recipient_id": owner.id})
+    db.commit()
+    if role_change == "reassigned":
+        ts.update(db, owner, row, {**ts.form_values(row), "assignee_id": str(new_assignee.id)})
+    else:
+        db.delete(db.get(TaskParticipant, (row.id, recipient.id)))
+    db.commit()
+    # Broad visibility must not reactivate delivery to a former participant.
+    assert db.scalar(ts.visible_query(recipient).where(Task.id == row.id)) is not None
+    from app import notify
+    queued = []
+
+    def enqueue(_db, email, *args, **kwargs):
+        queued.append(email)
+        return True
+
+    monkeypatch.setattr(notify, "enqueue", enqueue)
+    now = datetime(2026, 1, 2)
+    assert task_schedule.tick(now=now) == 1
+    assert task_schedule.tick(now=now) == 0
+    assert queued == [owner.email]
+    stale = db.scalar(select(TaskReminder).where(TaskReminder.task_id == row.id,
+                                                TaskReminder.recipient_id == recipient.id))
+    assert stale is not None and not stale.sent_for
 
 
 def test_external_links_expiry_revocation_exact_scope_and_review(db, task_people):
