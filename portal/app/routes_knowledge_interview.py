@@ -32,11 +32,13 @@ def _url(row):
 
 def _page(request, db, user, row, space, *, answer="", error="", code=200,
           decision_after=-1, decision_values=None, decision_error="", view="interview", ai_error=False,
-          submitted_role_context=None, clarification="", confirm_provider=False, provider_changed_in_flight=False,
-          recovered_answer=""):
+          clarification="", confirm_provider=False, provider_changed_in_flight=False,
+          role_context_changed=False, recovered_answer=""):
     state = json.loads(row.state_json)
     status = interview_provider_status(db, user, space) if not row.finished else None
     provider = status.provider if status else None
+    provider_scope = _provider_scope(row, user, provider) if provider else ""
+    role_hints = role_context(db, user, space) if provider else {}
     if confirm_provider or provider_changed_in_flight:
         if provider_changed_in_flight:
             error = ("Die Modellzuweisung oder KI-Freigabe wurde während deiner Anfrage geändert. "
@@ -47,7 +49,6 @@ def _page(request, db, user, row, space, *, answer="", error="", code=200,
             error += f"Der aktuelle Anbieter ist „{provider.name}“. Wähle die KI-Aktion bewusst erneut oder fahre ohne KI fort."
         else:
             error += "Fahre ohne KI fort."
-        submitted_role_context = False  # A previous destination's opt-in does not carry over.
     preview, question, gaps = "", None, []
     if not row.finished:
         preview = interview.markdown(state)
@@ -65,14 +66,13 @@ def _page(request, db, user, row, space, *, answer="", error="", code=200,
                       question=question, gaps=gaps, preview=km.render_markdown(preview),
                       can_draft=interview.has_process(state), may_add_step=len(state["steps"]) < interview.MAX_STEPS,
                       provider_name=provider.name if provider else "",
-                      provider_scope=_provider_scope(row, user, provider) if provider else "",
+                      provider_scope=provider_scope,
                       gemma_thinking=bool(provider and interview.gemma4(provider.model_id)),
                       ai_status_code=status.code if status else "",
                       ai_status_message=status.message if status else "",
                       ai_admin_href=status.admin_href if status else None,
-                      role_context=role_context(db, user, space) if provider and not row.finished else {},
-                      use_role_context=state.get("include_role_context", False) if submitted_role_context is None
-                      else submitted_role_context,
+                      role_context=role_hints, role_scope=_role_scope(provider_scope, role_hints) if role_hints else "",
+                      role_context_changed=role_context_changed,
                       ai_error=ai_error, manual_answer_limit=interview.MAX_FACT,
                       step_action=step_action, answer=answer, error=error, recovered_answer=recovered_answer,
                       decision_steps=decision_steps, selected_after=selected_after,
@@ -99,7 +99,6 @@ def _answer_conflict(request, db, user, row, space, answer):
     if row.finished or not 1 <= len(answer) <= interview.MAX_ANSWER or not answer.strip():
         raise _InterviewChanged()
     return _page(request, db, user, row, space, code=409, recovered_answer=answer,
-                 submitted_role_context=False,
                  error="Das Interview wurde inzwischen in einem anderen Tab oder auf einem anderen Gerät geändert. "
                        "Du siehst unten den aktuellen Stand. Deine Antwort wurde nicht übernommen.")
 
@@ -171,8 +170,22 @@ def _provider_scope(row, user, provider):
     return hmac.digest(settings.secret_key.encode(), payload, "sha256").hex()
 
 
+def _role_scope(provider_scope, hints):
+    payload = json.dumps(["takt-knowledge-interview-roles.v1", provider_scope, hints],
+                         ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    return hmac.digest(settings.secret_key.encode(), payload, "sha256").hex()
+
+
+def _matches_scope(submitted, expected):
+    return len(submitted) == len(expected) and submitted.isascii() and hmac.compare_digest(submitted, expected)
+
+
 class _ProviderApprovalChanged(HTTPException):
     """The form is still editable, but its original KI approval is stale."""
+
+
+class _RoleContextChanged(Exception):
+    """Approved optional role hints changed after dispatch."""
 
 
 def _failure_message(exc):
@@ -241,6 +254,7 @@ async def _complete_turn(provider, messages, refresh_provider):
 async def answer_interview(request: Request, interview_id: int, version: int = Form(...),
                            command: str = Form(...), answer: str = Form(""),
                            include_role_context: bool = Form(False), provider_scope: str = Form(""),
+                           role_scope: str = Form(""),
                            user: User = Depends(current_user), db: Session = Depends(get_db)):
     row, space = _owned(db, user, interview_id)
     if row.version != version or row.finished:
@@ -280,20 +294,26 @@ async def answer_interview(request: Request, interview_id: int, version: int = F
             status = interview_provider_status(db, user, space)
             provider = status.provider
             if provider is None:
-                return _page(request, db, user, row, space, answer=answer, code=403, ai_error=command,
-                             submitted_role_context=include_role_context, error=status.message)
+                return _page(request, db, user, row, space, answer=answer, code=403,
+                             ai_error=command, error=status.message)
             expected = _provider_scope(row, user, provider)
-            if (len(provider_scope) != len(expected) or not provider_scope.isascii()
-                    or not hmac.compare_digest(expected, provider_scope)):
+            if not _matches_scope(provider_scope, expected):
                 return _page(request, db, user, row, space, answer=answer, code=409, ai_error=command,
-                             submitted_role_context=include_role_context, confirm_provider=True)
+                             confirm_provider=True)
+            approved_roles = role_context(db, user, space) if include_role_context else None
+            if include_role_context and (
+                not approved_roles or not _matches_scope(role_scope, _role_scope(expected, approved_roles))
+            ):
+                return _page(request, db, user, row, space, answer=answer, code=409, ai_error=command,
+                             role_context_changed=True,
+                             error="Die Rollenhinweise dieser Seite sind nicht mehr aktuell bestätigt. "
+                                   "Es wurde nichts an die KI gesendet. Wähle die Hinweise erneut aus oder fahre ohne sie fort.")
             try:
                 rate_limit(request, "wissen-interview-ai", limit=10, window=60, key=str(user.id))
             except HTTPException as exc:
                 if exc.status_code != 429:
                     raise
                 return _page(request, db, user, row, space, answer=answer, code=429, ai_error=command,
-                             submitted_role_context=include_role_context,
                              error="Zu viele KI-Anfragen in kurzer Zeit. Warte kurz oder fahre jetzt ohne KI fort.")
             allowed, filled = interview.model_context(state, question)
             candidates = interview.question_candidates(state, question)
@@ -301,9 +321,9 @@ async def answer_interview(request: Request, interview_id: int, version: int = F
             # Only this interview, bounded stage context, and no tools.
             model_data = {"titel": row.title, "frage": question["id"], "bisher": filled,
                           "antwort": answer if command == "ai" else "", "fragefelder": candidates}
-            if include_role_context:
-                model_data["rollenhinweise"] = role_context(db, user, space)
-            state["include_role_context"] = include_role_context
+            if approved_roles:
+                model_data["rollenhinweise"] = approved_roles
+            state.pop("include_role_context", None)  # Legacy flags do not authorize a new request.
             model_input = json.dumps(model_data, ensure_ascii=False)
             def current_interview():
                 row, space = _owned(db, user, interview_id)
@@ -318,6 +338,8 @@ async def answer_interview(request: Request, interview_id: int, version: int = F
                     raise _ProviderApprovalChanged(403)
                 if _provider_identity(approved) != identity:
                     raise _ProviderApprovalChanged(409)
+                if approved_roles is not None and role_context(db, user, space) != approved_roles:
+                    raise _RoleContextChanged()
                 return row, space, approved
 
             def refresh_provider():
@@ -345,13 +367,19 @@ async def answer_interview(request: Request, interview_id: int, version: int = F
                 row, space = current_interview()
                 return _page(request, db, user, row, space, answer=answer, code=exc.status_code,
                              ai_error=command, provider_changed_in_flight=True)
+            except _RoleContextChanged:
+                row, space = current_interview()
+                return _page(request, db, user, row, space, answer=answer, code=409, ai_error=command,
+                             role_context_changed=True,
+                             error="Die Rollenhinweise wurden während deiner Anfrage geändert. "
+                                   "TAKT hat kein Modellergebnis übernommen und nichts erneut gesendet. "
+                                   "Wähle die Hinweise erneut aus oder fahre ohne sie fort.")
             if failure is not None:
                 return _page(request, db, user, row, space, answer=answer, code=503, ai_error=command,
-                             submitted_role_context=include_role_context, error=_failure_message(failure))
+                             error=_failure_message(failure))
             result = interview.parse(raw)
             if not result:
                 return _page(request, db, user, row, space, answer=answer, code=502, ai_error=command,
-                             submitted_role_context=include_role_context,
                              error="Das Modell hat keine nutzbare strukturierte Endantwort geliefert. Versuche es erneut oder fahre ohne KI fort.")
             applied = interview.apply_turn(state, result, answer, allowed, filled) if command == "ai" else 0
             if command == "ai" and interview.add_decision_hint(state, result, answer, question):
@@ -364,7 +392,6 @@ async def answer_interview(request: Request, interview_id: int, version: int = F
                 followup = state.get("agent_next", {})
                 clarify_here = next_selected and followup.get("field") == question["id"]
                 return _page(request, db, user, row, space, answer=answer, code=422, ai_error="ai",
-                             submitted_role_context=include_role_context,
                              clarification=followup["question"] if clarify_here else "",
                              error=("Die KI braucht eine genauere Angabe zu dieser Frage." if clarify_here else
                                     "Die KI konnte keine eindeutige Angabe übernehmen. Präzisiere deine Antwort oder übernimm sie ohne KI."))

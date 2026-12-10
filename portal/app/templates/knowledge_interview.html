@@ -75,6 +75,12 @@
             <div class="interview-choice">
               <h3 class="h6">Mit KI-Interviewer</h3>
               <p class="small">Sendet den Prozesstitel an {{provider_name}}. Die KI formuliert daraus die erste Frage. Spätere Antworten werden erst beim Klick auf „Antwort mit KI auswerten“ gesendet.</p>
+              {% if role_scope %}
+              <details class="interview-secondary mb-2"{% if role_context_changed %} open{% endif %}>
+                <summary>Optionale Rollenhinweise</summary>
+                {% include "_knowledge_interview_role_context.html" %}
+              </details>
+              {% endif %}
               <button class="btn btn-primary" name="command" value="ai_question">{{'KI-Start erneut versuchen' if ai_error else 'KI-Interview starten'}}</button>
             </div>
             <div class="interview-choice">
@@ -124,21 +130,10 @@
                 <p class="small text-secondary mt-1">„Ohne Antwort weiter“ markiert den Punkt als Lücke. Nicht gespeicherter Text wird nicht übernommen.</p>
               {% endif %}
               {% if provider_name %}
-                <details class="interview-secondary">
+                <details class="interview-secondary"{% if role_context_changed %} open{% endif %}>
                   <summary>KI-Modus und gesendete Daten</summary>
                   <p class="small mt-2">Bei einem KI-Klick erhält {{provider_name}} den Prozesstitel, die aktuelle Antwort und bereits erfasste Angaben zum Prozessrahmen und diesem Schritt. {% if gemma_thinking %}Gemma 4 Thinking ist angefordert.{% endif %}</p>
-                  {% if role_context %}
-                  <div class="form-check mb-3">
-                    <input class="form-check-input" type="checkbox" id="include-role-context" name="include_role_context" value="1" {{'checked' if use_role_context else ''}} aria-describedby="interview-role-preview">
-                    <label class="form-check-label" for="include-role-context">Eigene Position und Bereichsrollen bei KI-Klicks mitsenden</label>
-                    <p class="form-text mb-0" id="interview-role-preview">
-                      {% if role_context.stellenbezeichnung %}Stelle: {{role_context.stellenbezeichnung}}. {% endif %}
-                      {% if role_context.hauptzuordnung %}Hauptzuordnung: {{role_context.hauptzuordnung}}. {% endif %}
-                      {% if role_context.bereich_des_interviews %}Zielbereich: {{role_context.bereich_des_interviews}}. {% endif %}
-                      {% if role_context.bereichsrollen %}Rollen dort: {{role_context.bereichsrollen|join(', ')}}. {% endif %}
-                      Keine festgelegte Prozesszuständigkeit.
-                    </p>
-                  </div>{% endif %}
+                  {% include "_knowledge_interview_role_context.html" %}
                   {% if not ai_error %}
                     {% if answer_mode=='ai' %}
                       <button class="btn btn-outline-secondary" name="command" value="manual">Diese Antwort ohne KI speichern und so fortfahren</button>

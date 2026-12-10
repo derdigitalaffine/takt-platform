@@ -1,0 +1,14 @@
+{% if role_scope %}
+<input type="hidden" name="role_scope" value="{{role_scope}}">
+<div class="form-check mb-3">
+  <input class="form-check-input" type="checkbox" id="include-role-context" name="include_role_context" value="1" aria-describedby="interview-role-preview">
+  <label class="form-check-label" for="include-role-context">Eigene Position und Bereichsrollen für diese KI-Anfrage mitsenden</label>
+  <p class="form-text mb-0" id="interview-role-preview">
+    {% if role_context.stellenbezeichnung %}Stelle: {{role_context.stellenbezeichnung}}. {% endif %}
+    {% if role_context.hauptzuordnung %}Hauptzuordnung: {{role_context.hauptzuordnung}}. {% endif %}
+    {% if role_context.bereich_des_interviews %}Zielbereich: {{role_context.bereich_des_interviews}}. {% endif %}
+    {% if role_context.bereichsrollen %}Rollen dort: {{role_context.bereichsrollen|join(', ')}}. {% endif %}
+    Keine festgelegte Prozesszuständigkeit.
+  </p>
+</div>
+{% endif %}
