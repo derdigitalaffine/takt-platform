@@ -146,6 +146,11 @@ with tempfile.TemporaryDirectory(prefix='takt-navigation-') as root:
                         expect(p.locator('#sidebar')).not_to_have_class(re.compile(r"\bshow\b"))
                         expect(opener).to_have_attribute('aria-expanded', 'false')
                         expect(opener).to_be_focused()
+                        opener.press('Space')
+                        expect(opener).to_have_attribute('aria-expanded', 'true')
+                        p.keyboard.press('Escape')
+                        expect(opener).to_have_attribute('aria-expanded', 'false')
+                        expect(opener).to_be_focused()
                     if width >= 992:
                         sidebar_top = p.locator(".app-sidebar").evaluate(
                             "el => parseFloat(getComputedStyle(el).top)"
@@ -172,6 +177,18 @@ with tempfile.TemporaryDirectory(prefix='takt-navigation-') as root:
                 fallback_search.press('Enter')
                 expect(f.get_by_role('heading',name='Dokumentenablage')).not_to_be_visible() # planner has no DMS access
                 expect(f.get_by_text('Keine passenden Module gefunden')).to_be_visible()
+                # A failed script request does not activate <noscript>.
+                # The header link must still reach the real catalog.
+                broken=browser.new_context(storage_state=ctx.storage_state(),viewport={'width':390,'height':844})
+                broken.route('**/bootstrap.bundle.min.js',lambda route: route.abort())
+                b=broken.new_page()
+                b.goto(BASE+'/meetings')
+                header_link=b.locator('.app-navbar').get_by_role('link', name='Module entdecken')
+                expect(header_link).to_be_visible()
+                expect(b.locator('.app-nojs-navigation')).to_have_count(0)
+                header_link.press('Enter')
+                expect(b).to_have_url(BASE+'/module')
+                broken.close()
                 assert not errors, errors
                 admin=browser.new_context(viewport={'width':1440,'height':1000})
                 a=admin.new_page()

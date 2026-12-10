@@ -57,7 +57,7 @@ Die genaue Wirkung eines Status steht immer in der jeweiligen Modulanleitung. Ei
 
 ![Menüsuche mit Ergebnissen für Kalender und zugehörigen Bereichen](bilder/admin-einstieg/menuesuche.webp)
 
-**Am Smartphone:** Oben links **Menü öffnen** antippen. Die Menüsuche und **Meine Aufgaben** findest du direkt im geöffneten Menü; das X schließt es.
+**Am Smartphone:** Oben links **Menü öffnen** antippen. Die Menüsuche und **Meine Aufgaben** findest du direkt im geöffneten Menü; das X schließt es. Falls das Menü nicht lädt, führt der Link oben links zu **Module entdecken**.
 
 ![Geöffnetes Hauptmenü in der mobilen Ansicht, mit Suchfeld und Menügruppen](bilder/admin-einstieg/menue-mobil.webp)
 

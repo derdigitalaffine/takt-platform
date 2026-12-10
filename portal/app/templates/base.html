@@ -45,7 +45,7 @@
   <div class="container-fluid">
     <div class="d-flex align-items-center gap-2">
       {% if user %}
-      <button class="btn btn-link d-lg-none px-1" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebar" id="nav-mobile-toggle" aria-controls="sidebar" aria-expanded="false" aria-label="Menü öffnen"><i class="fa-solid fa-bars fa-lg"></i></button>
+      <a class="btn btn-link d-lg-none px-1" href="/module" id="nav-mobile-toggle" aria-label="Module entdecken"><i class="fa-solid fa-bars fa-lg" aria-hidden="true"></i></a>
       {% endif %}
       <a class="navbar-brand m-0" href="/" title="{{ brand }} – {{ product }}">
         {% if ui.logo %}<img class="brand-logo" src="{{ ui.logo }}" alt="" style="height:{{ ui.logo_height }}px">{% else %}<span class="brand-dot" aria-hidden="true"></span>{% endif %}
