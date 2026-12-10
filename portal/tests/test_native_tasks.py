@@ -114,6 +114,43 @@ def test_parser_dates_people_and_no_silent_ambiguity(task_people, monkeypatch):
     assert ts.local_date('2026-03-29T03:30') == datetime(2026, 3, 29, 1, 30)
 
 
+@pytest.mark.parametrize("now, expected", [
+    (datetime(2026, 12, 31, 12), "2028-02-29"),
+    (datetime(2028, 2, 29, 12), "2028-02-29"),
+    (datetime(2096, 3, 1, 12), "2104-02-29"),
+])
+def test_capture_resolves_yearless_leap_day_to_the_next_calendar_occurrence(now, expected):
+    proposed, notices, _ = task_capture.parse("Bestand prüfen bis 29.02. 09 Uhr", [], 1, now=now)
+    assert proposed["title"] == "Bestand prüfen"
+    assert (proposed["due_date"], proposed["due_time"]) == (expected, "09:00")
+    assert not notices
+
+
+def test_capture_does_not_roll_an_explicit_invalid_leap_day_into_another_year():
+    proposed, notices, _ = task_capture.parse("Bestand prüfen bis 29.02.2027", [], 1, now=datetime(2026, 12, 31, 12))
+    assert not proposed["due_date"] and "29.02.2027" in proposed["title"] and notices
+
+
+@pytest.mark.parametrize("date_token, day", [("29.03.2026", "2026-03-29"), ("25.10.2026", "2026-10-25")])
+def test_capture_warns_before_saving_at_timezone_gaps_and_folds(db, task_people, monkeypatch, date_token, day):
+    from zoneinfo import ZoneInfo
+    monkeypatch.setattr(ts, "LOCAL_TZ", ZoneInfo("Europe/Berlin"))
+    author = task_people[0]
+    client, csrf = client_for(author)
+    raw = f"Bestand prüfen bis {date_token} 02:30"
+    preview = client.post("/aufgaben/vorschau", data={"csrf": csrf, "capture": raw})
+    assert preview.status_code == 200 and "Bitte korrigieren Sie die Uhrzeit" in preview.text
+    assert raw in preview.text and 'name="due_time" value="02:30"' in preview.text
+    fields = {"csrf": csrf, "inline_capture": "1", "original": raw, "title": "Bestand prüfen",
+              "assignee_id": author.id, "due_date": day, "due_time": "02:30"}
+    rejected = client.post("/aufgaben/neu", data=fields)
+    assert rejected.status_code == 422 and raw in rejected.text
+    assert db.scalar(select(Task).where(Task.creator_id == author.id)) is None
+    assert client.post("/aufgaben/neu", data={**fields, "due_time": "03:30"}).status_code == 303
+    item = db.scalar(select(Task).where(Task.creator_id == author.id))
+    assert item.due_at == ts.local_date(day + "T03:30") and item.due_has_time
+
+
 def test_markdown_mentions_and_checklist_rights(db, task_people):
     row = make(db, task_people)
     html = str(ts.markdown('<script>alert(1)</script> [x](javascript:alert(1)) **okay**'))
