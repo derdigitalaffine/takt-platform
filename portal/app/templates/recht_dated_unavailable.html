@@ -1,0 +1,24 @@
+{% extends layout %}
+{% block title %}{{ headline }} · Rechtstexte{% endblock %}
+{% block content %}
+<nav aria-label="Pfad" class="ds-breadcrumb small mb-3"><a href="{{ R }}">Rechtstexte</a> › {{ law.title }}</nav>
+<section class="card">
+  <div class="card-body">
+    <h1 class="h4">{{ headline }}</h1>
+    <p class="mb-1">{{ law.title }}{% if valid_day %} · {{ fmt_date(valid_day) }}{% endif %}</p>
+    {% if date_status == 'invalid' %}
+    <p>Wähle ein gültiges Kalenderdatum. Es wurde kein Ersatztext geladen.</p>
+    {% elif date_status == 'missing' %}
+    <p>Der vorhandene Bestand dokumentiert keine Fassung für dieses Datum. Daraus folgt nicht, dass die Regelung damals nicht galt.</p>
+    {% else %}
+    <p>Die hinterlegten Zeiträume sind unvollständig oder überschneiden sich. Es wird keine Fassung ersatzweise angezeigt.</p>
+    {% endif %}
+    <form method="get" action="{{ return_path }}" class="d-flex flex-wrap gap-2 align-items-center">
+      <label class="form-label mb-0" for="am">Stichtag</label>
+      <input class="form-control w-auto mw-100" type="date" id="am" name="am" value="{{ valid_day }}" required>
+      <button class="btn btn-primary" type="submit">Fassung anzeigen</button>
+    </form>
+    <a class="d-inline-block mt-3" href="{{ R }}/{{ law.slug }}">Lesefassung ohne Stichtag öffnen</a>
+  </div>
+</section>
+{% endblock %}

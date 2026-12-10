@@ -168,11 +168,29 @@ def _markdown(request: Request, db: Session, embed: bool, slug: str):
 def _law_page(request: Request, db: Session, embed: bool, slug: str, anchor: str | None, version: LawVersion | None = None):
     user, ctx = _ctx(db, request, embed)
     law = _visible_law(db, slug, user)
-    day = request.query_params.get("am", "")
-    if version is None and DATE_RE.match(day):
-        found = lx.version_for_date(law, day, include_internal=user is not None)
-        if found is not None:
-            return redirect(f"{ctx['R']}/{law.slug}/fassung/{found.id}" + (f"#{anchor}" if anchor else ""))
+    day = request.query_params.get("am")
+    if version is None and day is not None:
+        edition = lx.resolve_dated_edition(law, day, include_internal=user is not None)
+        if edition.status == "historical":
+            return _cookieless(request, redirect(f"{ctx['R']}/{law.slug}/fassung/{edition.version.id}"
+                                                 + (f"#{anchor}" if anchor else "")))
+        if edition.status != "current":
+            messages = {
+                "invalid": (400, "Gültiges Datum eingeben"),
+                "missing": (404, "Keine Fassung für diesen Stichtag im Bestand"),
+                "uncertain": (409, "Fassung nicht eindeutig belegbar"),
+            }
+            status, headline = messages[edition.status]
+            if request.query_params.get("format") == "json":
+                res = JSONResponse({"status": edition.status, "detail": headline}, status_code=status)
+            else:
+                res = render(request, "recht_dated_unavailable.html", user, law=law, headline=headline,
+                             valid_day=day if edition.status != "invalid" else "", date_status=edition.status,
+                             return_path=f"{ctx['R']}/{law.slug}" + (f"/{anchor}" if anchor else ""), **ctx)
+                res.status_code = status
+            res.headers["Cache-Control"] = "private, no-store"
+            res.headers["X-Robots-Tag"] = "noindex"
+            return _cookieless(request, res)
     roots, flat = lx.tree_of(version.body_md, law.outline) if version is not None else lx.tree(law)
     current = None
     if anchor is not None:
@@ -208,6 +226,7 @@ def _law_page(request: Request, db: Session, embed: bool, slug: str, anchor: str
                   unit_prefix=lx.jump_prefix([v.section for v in flat]),
                   norm_anchors=" ".join(v.section.anchor for v in flat if v.section.kind == "norm"),
                   link=lambda v: lx.link_refs(v.section.html, law.slug, anchors, ctx["R"]) if version is None else v.html,
+                  requested_day=(day or '') if version is None else '',
                   **ctx))
 
 

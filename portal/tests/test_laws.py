@@ -313,3 +313,61 @@ def test_reference_and_vocabulary_invalidation_during_early_uptime(monkeypatch):
         assert lx.did_you_mean(db, 'Hundsteuer') == 'Hundesteuer'
         assert 'frischer-suchwortschatz' in lx.ref_map(db)
         assert 'veraltet' not in lx.ref_map(db)
+
+
+def test_stichtag_never_substitutes_current_text_in_a_gap_or_for_invalid_date():
+    lid = make_law("belegte-zeitgrenzen", "# Musterregel\n\n### § 1 Regel\n\nNEUER-INHALT",
+                   valid_from="2024-01-01", valid_until="2027-01-01")
+    with SessionLocal() as db:
+        past = LawVersion(law_id=lid, title="Frühere Musterregel", body_md="# Früher\n\n### § 1 Regel\n\nALTER-INHALT",
+                          public=True, valid_from="2020-01-01", valid_until="2022-01-01")
+        db.add(past)
+        db.commit()
+        vid = past.id
+    pub = client()
+    url = "/recht/belegte-zeitgrenzen"
+    for day in ("2019-12-31", "2022-01-01", "2023-12-31", "2027-01-01"):
+        res = pub.get(url, params={"am": day})
+        assert res.status_code == 404 and "Keine Fassung für diesen Stichtag im Bestand" in res.text
+        assert "NEUER-INHALT" not in res.text and "ALTER-INHALT" not in res.text
+        assert f'value="{day}"' in res.text and res.headers["cache-control"] == "private, no-store"
+    for day in ("2026-02-31", "20240101", "2026-02-01\n", ""):
+        res = pub.get(url, params={"am": day})
+        assert res.status_code == 400
+        assert "Gültiges Datum eingeben" in res.text and "NEUER-INHALT" not in res.text
+    result = pub.get(url + "/p1", params={"am": "2023-01-01", "format": "json"})
+    assert result.status_code == 404 and result.json()["status"] == "missing"
+    assert result.headers["cache-control"] == "private, no-store"
+    res = pub.get(url + "/p1", params={"am": "2021-12-31"})
+    assert res.status_code == 303 and res.headers["location"].endswith(f"/fassung/{vid}#p1")
+    assert "NEUER-INHALT" in pub.get(url, params={"am":"2024-01-01"}).text
+    assert "NEUER-INHALT" in pub.get(url).text
+
+
+def test_stichtag_accounts_for_ambiguity_without_disclosing_hidden_editions():
+    lid = make_law("datierte-auswahl", "# Öffentliche Regel\n\n### § 1 Regel\n\nÖFFENTLICHER-TEXT",
+                   valid_from="2024-01-01")
+    with SessionLocal() as db:
+        db.add_all([
+            LawVersion(law_id=lid,title="Internes Stichwort",body_md="GEHEIMER-TEXT",public=True,internal=True,
+                       valid_from="2024-01-01",valid_until="2027-01-01"),
+            LawVersion(law_id=lid,title="Entwurf",body_md="UNVERÖFFENTLICHT",public=False,
+                       valid_from="2024-01-01",valid_until="2027-01-01"),
+        ])
+        db.commit()
+    url="/recht/datierte-auswahl"
+    pub=client()
+    assert "ÖFFENTLICHER-TEXT" in pub.get(url,params={"am":"2025-01-01"}).text
+    signed_reader=editor()
+    signed=signed_reader.get(url,params={"am":"2025-01-01"})
+    assert signed.status_code==409 and "Fassung nicht eindeutig belegbar" in signed.text
+    assert "GEHEIMER-TEXT" not in signed.text and "UNVERÖFFENTLICHT" not in signed.text
+    settings(laws_embed="1")
+    embedded=signed_reader.get("/recht-embed/datierte-auswahl",params={"am":"2025-01-01"})
+    assert embedded.status_code==200 and "ÖFFENTLICHER-TEXT" in embedded.text
+    assert "GEHEIMER-TEXT" not in embedded.text and "UNVERÖFFENTLICHT" not in embedded.text
+    with SessionLocal() as db:
+        db.get(LawText,lid).valid_from = ""
+        db.commit()
+    res=pub.get(url,params={"am":"2025-01-01"})
+    assert res.status_code==409 and "ÖFFENTLICHER-TEXT" not in res.text

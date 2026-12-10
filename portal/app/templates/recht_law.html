@@ -103,9 +103,6 @@
       <div class="dropdown-menu dropdown-menu-end p-2" style="min-width: 19rem">
         <a class="dropdown-item rounded {{ 'active' if not version }}" href="{{ R }}/{{ law.slug }}">Aktuelle Fassung{% if law.valid_from %} <span class="small opacity-75">seit {{ fmt_date(law.valid_from) }}</span>{% endif %}</a>
         {% for ver in versions %}<a class="dropdown-item rounded {{ 'active' if version and version.id == ver.id }}" href="{{ R }}/{{ law.slug }}/fassung/{{ ver.id }}">{% if ver.valid_from %}{{ fmt_date(ver.valid_from) }}{% else %}bis{% endif %} – {{ fmt_date(ver.valid_until) or (ver.saved_at | local('%d.%m.%Y')) }}{% if ver.version_note %}<span class="d-block small opacity-75 text-truncate">{{ ver.version_note }}</span>{% endif %}</a>{% endfor %}
-        <div class="dropdown-divider"></div>
-        <form method="get" action="{{ R }}/{{ law.slug }}" class="px-2"><label class="form-label small mb-1" for="am">Welche Fassung galt am …</label>
-          <div class="input-group input-group-sm"><input class="form-control" type="date" id="am" name="am"><button class="btn btn-outline-primary" type="submit">Zeigen</button></div></form>
         {% if versions %}<a class="dropdown-item rounded mt-2" href="{{ R }}/{{ law.slug }}/vergleich"><i class="fa-solid fa-code-compare me-1"></i>Änderungen vergleichen</a>{% endif %}
       </div></div>
     {% endif %}
@@ -114,6 +111,18 @@
     {% if editor %}<a class="btn btn-sm btn-outline-primary" href="/laws/{{ law.id }}/edit"><i class="fa-solid fa-pen me-1"></i>Bearbeiten</a>{% if law.published and user %}{{ m.qr_button(public_url('laws', '/recht/' ~ law.slug), law.short_title or law.title, '', 'btn btn-sm btn-outline-secondary') }}{% endif %}{% endif %}
   </div>
 </div>
+
+<details class="card mb-4 lex-noprint"{% if requested_day %} open{% endif %}>
+  <summary class="card-header">Fassung am Stichtag</summary>
+  <div class="card-body">
+    {% if requested_day %}<p>Zum {{ fmt_date(requested_day) }} ist die unten gezeigte Fassung dokumentiert.</p>{% endif %}
+    <form method="get" action="{{ R }}/{{ law.slug }}" class="d-flex flex-wrap gap-2 align-items-center">
+      <label class="form-label mb-0" for="am">Stichtag</label>
+      <input class="form-control form-control-sm w-auto mw-100" type="date" id="am" name="am" value="{{ requested_day }}" required>
+      <button class="btn btn-sm btn-outline-primary" type="submit">Fassung anzeigen</button>
+    </form>
+  </div>
+</details>
 
 <div class="row g-4">
   {% if roots %}
