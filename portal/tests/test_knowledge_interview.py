@@ -2,12 +2,13 @@
 import asyncio
 import json
 import re
+from time import monotonic
 from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 
 from sqlalchemy import select
 
-from app import ai_provider, knowledge_interview as flow, profiles
+from app import ai_provider, knowledge_interview as flow, main, profiles
 from app.ai_models import AIProvider, AITaskProfile
 from app.db import SessionLocal, User
 from app.org_models import OrgRoleGrant
@@ -337,6 +338,22 @@ def test_explicit_ai_profile_can_extract_multiple_fields_and_denies_unauthorized
         assert "Wie landet ein Brief bei der Poststelle?" in c.get(path).text
         with SessionLocal() as db:
             before = db.get(KnowledgeInterview, row_id).state_json
+        # A local quota response must leave the interview form usable without
+        # making another model call or saving the submitted answer.
+        with monkeypatch.context() as limited:
+            limited.setitem(main._attempts, f"wissen-interview-ai:{user_id}", [monotonic()] * 10)
+            async def no_call(*args, **kwargs):
+                raise AssertionError("The model must not be called after the local quota is reached.")
+            limited.setattr(ai_provider, "complete", no_call)
+            text = "Dieser Antwortentwurf bleibt trotz KI-Pause erhalten."
+            throttled = submit(2, "ai", text)
+            assert throttled.status_code == 429
+            assert throttled.headers["cache-control"] == "no-store, private"
+            assert text + "</textarea>" in throttled.text
+            assert "Diese Antwort ohne KI speichern" in throttled.text
+            with SessionLocal() as db:
+                row = db.get(KnowledgeInterview, row_id)
+                assert row.version == 2 and row.state_json == before
         stale_scope = re.search(r'name="provider_scope" value="([a-f0-9]{64})"', c.get(path).text)[1]
         with SessionLocal() as db:
             profile = db.get(AITaskProfile, "knowledge_interview")
