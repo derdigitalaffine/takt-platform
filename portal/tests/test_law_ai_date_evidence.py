@@ -106,3 +106,51 @@ def test_written_months_keep_literal_evidence_and_cannot_swap_events():
 ])
 def test_written_dates_do_not_turn_invalid_or_conditional_text_into_metadata(source, field, value):
     assert validate(source, proposal(field, value, source), with_hints=True, allow_header=False)["fields"] == []
+
+
+@pytest.mark.parametrize(("prefix", "quote", "field", "value"), [
+    ("Für den Entwurf gilt: Falls die Genehmigung vorliegt, ", "tritt am 01.03.2026 in Kraft", "valid_from", "2026-03-01"),
+    ("Nur wenn die Genehmigung bis zum 15. Februar 2026 vorliegt,\n", "gilt ab 1. März 2026", "valid_from", "2026-03-01"),
+    ("Für diese Verordnung gilt: Sofern die Auflage erfüllt wurde,\n", "tritt am 01.03.2026 in Kraft", "valid_from", "2026-03-01"),
+    ("Diese Satzung, soweit sie noch gilt, ", "tritt zum 31.12.2026 außer Kraft", "valid_until", "2026-12-31"),
+    ("Unter der Voraussetzung, dass der Beschluss vorliegt, ", "Ausgefertigt am 01.03.2026", "issued_on", "2026-03-01"),
+])
+def test_preposed_conditions_are_not_unconditional_date_evidence(prefix, quote, field, value):
+    assert validate(prefix + quote + ".", proposal(field, value, quote),
+                    with_hints=True, allow_header=False)["fields"] == []
+
+
+def test_new_independent_sentence_keeps_date_and_only_anchors_to_unconditional_occurrence():
+    quote = "gilt ab 1. März 2026"
+    source = f"Wenn die Zustimmung vorliegt, {quote}. Die Satzung {quote}."
+    result = validate(source, proposal("valid_from", "1. März 2026", quote),
+                      with_hints=True, allow_header=False)
+    assert len(result["fields"]) == 1
+    section = coverage.sections(source)[0]
+    merged = coverage.aggregate("law_metadata", [(section, result, False)], source, "advanced")
+    assert len(merged["fields"]) == 1
+    assert merged["fields"][0]["source_start"] == source.rindex(quote)
+    # A repeated quote still does not identify a unique PDF page.
+    assert merged["fields"][0]["quote_occurrences"] == 2
+
+
+def test_conditions_crossing_model_sections_are_checked_against_the_complete_source():
+    quote = "tritt am 01.03.2026 in Kraft"
+    left = ("Muster. " * 1580) + "\nFalls die Genehmigung vorliegt,\n"
+    source = left + ("Diese Satzung " + quote + ". ") + "A" * 1700
+    before, after = coverage.sections(source)
+    assert before.text == left
+    result = validate(after.text, proposal("valid_from", "01.03.2026", quote),
+                      with_hints=True, allow_header=False)
+    assert len(result["fields"]) == 1  # Condition not in this model's input.
+    merged = coverage.aggregate("law_metadata", [(before, {"fields": []}, False),
+                                                (after, result, False)], source, "advanced")
+    assert merged["fields"] == []
+    assert any("vollständigen Quelltext" in warning for warning in merged["warnings"])
+
+
+def test_date_evidence_after_independent_condition_sentence_is_kept():
+    quote = "gilt ab 1. März 2026"
+    source = f"Falls Fragen offen sind, bitte die Redaktion kontaktieren. Die Satzung {quote}."
+    assert len(validate(source, proposal("valid_from", "1. März 2026", quote),
+                        with_hints=True, allow_header=False)["fields"]) == 1

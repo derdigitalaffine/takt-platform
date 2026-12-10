@@ -31,7 +31,7 @@ FIELDS = {
     "valid_until": 40,
 }
 SEVERITIES = {"critical", "high", "medium", "low"}
-_DATE_FIELDS = {"issued_on", "valid_from", "valid_until"}
+_DATE_FIELDS = law_ai_metadata_hints.DATE_FIELDS
 _RISK_WORDS = re.compile(
     r"(?i)\b(?:nicht|kein|keine|ausnahme|ausgenommen|gebühr|euro|frist|"
     r"rückwirkend|außer\s+kraft|inkrafttreten|bekanntmachung)\b|[%€§]|\d+",
@@ -134,6 +134,7 @@ def prompt(stage: str, source: str, *,
             "Inkrafttreten, valid_until nur bei ausdrücklichem Außerkrafttreten. "
             "Zitiere die vollständige Wendung, die genau dieses Datum mit dem Ereignis verbindet. "
             "Ein Datum für ein anderes Ereignis im selben Absatz genügt nicht. "
+            "Bedingte Daten weglassen, auch wenn die Bedingung vor dem Datum steht. "
             "Keine Daten aus relativen Fristen berechnen. "
             "Beschlussdatum, Bekanntmachungsdatum und Druckdatum sind NICHT automatisch "
             "Inkrafttretensdaten. Ortsgemeinde/Verbandsgemeinde nicht raten. "
@@ -288,12 +289,8 @@ def validate(stage: str, answer: str, source: str, *, with_hints: bool = False,
                 continue
             if field in _DATE_FIELDS:
                 normalized = laws_meta.parse_date(value)
-                if not normalized or not any(
-                    kind == field and date_value == normalized
-                    and any(quote_start <= start and end <= quote_start + len(evidence)
-                            for quote_start in positions)
-                    for kind, date_value, start, end in date_events
-                ):
+                if not normalized or not law_ai_metadata_hints.date_quote_offsets(
+                        date_events, field, normalized, positions, len(evidence)):
                     discarded += 1
                     unbound_dates += 1
                     continue
