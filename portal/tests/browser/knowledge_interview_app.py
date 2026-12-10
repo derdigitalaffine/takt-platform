@@ -48,7 +48,9 @@ async def mock_complete(provider, messages, **options):
         return json.dumps({"evidence": {}, "conflicts": {},
                            "next": {"field": "general.trigger",
                                     "question": "Kannst du einen konkreten Eingangskanal nennen?"}})
-    if answer in {"Als Beispiel: die Poststelle.", "Die Poststelle, die hier nicht zuständig ist, leitet nur weiter."}:
+    if answer in {"Als Beispiel: die Poststelle.",
+                  "Die Poststelle, die hier nicht zuständig ist, leitet nur weiter.",
+                  "Falls die Leitung fehlt, ist die Poststelle zuständig."}:
         return json.dumps({"evidence": {"general.owner": "Poststelle"}, "conflicts": {},
                            "next": {"field": "general.owner", "question": "Welche Stelle ist tatsächlich zuständig?"}})
     if answer == "Dieser Text bleibt nach einer Störung erhalten.":
