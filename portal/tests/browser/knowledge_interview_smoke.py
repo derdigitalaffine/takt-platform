@@ -152,7 +152,9 @@ with tempfile.TemporaryDirectory(prefix="takt-interview-") as root, open(Path(ro
             submit = "Antwort mit KI auswerten"
             for rejected in ("Als Beispiel: die Poststelle.",
                              "Die Poststelle, die hier nicht zuständig ist, leitet nur weiter.",
-                             "Falls die Leitung fehlt, ist die Poststelle zuständig."):
+                             "Falls die Leitung fehlt, ist die Poststelle zuständig.",
+                             "Früher war die Poststelle zuständig.",
+                             "Ab nächster Woche prüft die Poststelle."):
                 ai_page.get_by_label("Deine Antwort", exact=True).fill(rejected)
                 ai_page.get_by_role("button", name=submit, exact=True).click()
                 expect(ai_page.get_by_role("heading", name="Welche Stelle ist tatsächlich zuständig?")).to_be_visible()

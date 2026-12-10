@@ -149,6 +149,8 @@ def prompt(allowed):
         "Unbekanntes und Vermutungen werden ausgelassen. Verwende keine verneinten oder bloß beispielhaft "
         "genannten Rollen als Zuständigkeit. Vertretungen, Sonderfälle und hypothetische Rollen sind keine "
         "allgemeine Zuständigkeit. Frage nach der tatsächlich zuständigen Stelle im Normalfall. "
+        "Frühere oder erst geplante Zuständigkeiten belegen keine heutige Rolle und sind kein Konflikt. "
+        "Zitiere bei einem Wechsel die Aussage zur aktuellen Zuständigkeit vollständig mit Zeitbezug. "
         "Zitiere bei mehrdeutigen Rollennamen die bestätigende Aussage mit. "
         "In next wähle aus fragefelder das nächste "
         "relevante Feld, das nach dieser Antwort noch offen ist, und formuliere dazu eine kurze konkrete Rückfrage. "
@@ -212,6 +214,15 @@ _ROLE_CONDITION = re.compile(
     r"bei\s+bedarf|nur\s+bei|im\s+vertretungsfall|vertretungsweise|ersatzweise)\b", re.I,
 )
 _ROLE_HYPOTHETICAL = re.compile(r"\b(?:wäre[n]?|würde[n]?|könnte[n]?|käme[n]?)\b", re.I)
+# No dates are interpreted: these explicit qualifiers are not evidence of the current role.
+_ROLE_OTHER_TIME = re.compile(
+    r"\b(?:früher|vormals|ehemals|damals|bislang|bisher|bis\s+(?:vor\s+kurzem|gestern|heute|jetzt)|"
+    r"künftig|zukünftig|demnächst|in\s+zukunft|erst\s+ab|ab\s+(?:morgen|nächste[nmrs]?|kommende[nmrs]?))\b",
+    re.I,
+)
+_ROLE_PRESENT_SHIFT = re.compile(
+    r",\s*(?:(?:aber|sondern|und)\s+)?(?:heute|jetzt|inzwischen|mittlerweile|nun|aktuell)\b", re.I,
+)
 _ROLE_EXAMPLE_ABBR = re.compile(r"\bz\.\s*b\.", re.I)
 _ROLE_EXAMPLE_MARKER = r"(?:z\.\s*b\.|zum\s+beispiel\b|beispielsweise\b)"
 _ROLE_EXAMPLE = re.compile(
@@ -256,7 +267,14 @@ def _grounded_role_quote(value, answer):
         condition_breaks = list(_ROLE_CONDITION_BREAK.finditer(sentence_text, 0, start))
         condition_start = condition_breaks[-1].end() if condition_breaks else 0
         condition_end = _ROLE_CONDITION_BREAK.search(sentence_text, end - 1)
-        condition_context = answer[condition_start:condition_end.start() if condition_end else len(answer)]
+        sentence_end = condition_end.start() if condition_end else len(answer)
+        condition_context = answer[condition_start:sentence_end]
+        # An explicit shift back to the present can start a new clause. Do not
+        # discard a later qualifier ("prüft, aber erst ab morgen").
+        present_shifts = _ROLE_PRESENT_SHIFT.finditer(answer, condition_start, end)
+        time_start = max((shift.start() + 1 for shift in present_shifts if shift.start() < start),
+                         default=condition_start)
+        time_context = answer[time_start:sentence_end]
         # Only an immediately attached clause belongs to the quoted role;
         # an already stated action can precede a separate role in the next clause.
         relative = _ROLE_RELATIVE.match(answer[right:]) if not answer[end:right].strip() else None
@@ -267,6 +285,7 @@ def _grounded_role_quote(value, answer):
             relative_text += " " + answer[resumed:clause_end.start() if clause_end else len(answer)]
         if (_ROLE_CONDITION.search(condition_context)
                 or _ROLE_HYPOTHETICAL.search(condition_context)
+                or _ROLE_OTHER_TIME.search(time_context)
                 or _ROLE_EXAMPLE.search(answer[sentence_start:end])
                 or _ROLE_TRAILING_EXAMPLE.match(answer[end:])
                 or _ROLE_DENIAL.search(relative_text)
