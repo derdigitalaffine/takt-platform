@@ -335,6 +335,17 @@ def category_settings(request: Request, category_id: int,
     return redirect(f"/anliegen/kategorien#cat-{category_id}")
 
 
+_DRAFT_FAILURES = {
+    "timeout": "Das Modell hat nicht rechtzeitig geantwortet. Versuchen Sie es erneut.",
+    "truncated": "Das Modell hat den Vorschlag nicht zu Ende geschrieben. Versuchen Sie es mit einem kürzeren Text.",
+    "context_limit": "Der Text überschreitet das Kontextlimit des Modells. Kürzen Sie die Beschreibung für einen neuen Versuch.",
+    "blocked": "Der Modellanbieter hat den Vorschlag verweigert oder gefiltert.",
+    "unexpected_tool": "Das Modell hat keinen Textvorschlag geliefert.",
+    "unavailable": "Der Modellanbieter ist gerade nicht erreichbar.",
+    "rate_limit": "Der Modellanbieter hat sein Anfragelimit erreicht. Versuchen Sie es später erneut.",
+}
+
+
 @app.post("/anliegen/ki-entwurf", dependencies=[Depends(check_csrf)])
 async def ai_draft_anliegen(request: Request, category_id: int = Form(...),
                           text: str = Form(...), user: User = Depends(current_user),
@@ -353,7 +364,7 @@ async def ai_draft_anliegen(request: Request, category_id: int = Form(...),
     try:
         provider = ai_task_routing.select_provider(db, "anliegen_draft")
     except ai_provider.AIProviderError as exc:
-        raise HTTPException(503, str(exc)) from exc
+        raise HTTPException(503, "Für Anliegen-Entwürfe ist kein einsatzbereiter KI-Provider eingerichtet.") from exc
     rate_limit(request, "anliegen-ai", limit=10, window=3600, key=str(user.id))
     allowed = list(db.scalars(select(AnliegenCategory).where(
         AnliegenCategory.enabled.is_(True),
@@ -395,17 +406,20 @@ async def ai_draft_anliegen(request: Request, category_id: int = Form(...),
         proposal = json.loads(cleaned)
         if not isinstance(proposal, dict):
             raise ValueError("Not an object")
-        title = str(proposal.get("title", ""))[:200].strip()
-        description = str(proposal.get("description", ""))[:4000].strip()
+        title, description = proposal.get("title"), proposal.get("description")
+        if not isinstance(title, str) or not isinstance(description, str):
+            raise ValueError("Expected text fields")
+        title, description = title.strip(), description.strip()
+        if not (3 <= len(title) <= 200 and 5 <= len(description) <= 4000):
+            raise ValueError("Invalid text length")
         cat_key = proposal.get("category")
-        if len(title) < 3 or len(description) < 5:
-            raise ValueError("Content missing")
-        if cat_key not in names:
+        if not isinstance(cat_key, str) or cat_key not in names:
             cat_key = cat.key
         suggestion = next((c.id for c in allowed if c.key == cat_key), cat.id)
         return JSONResponse({"title": title, "description": description, "category_id": suggestion},
                             headers={"Cache-Control": "no-store"})
     except (ValueError, TypeError):
-        raise HTTPException(502, "Der KI-Entwurf war nicht auswertbar. Bitte manuell erfassen.")
-    except ai_provider.AIProviderError as exc:
-        raise HTTPException(502, str(exc)) from exc
+        raise HTTPException(502, "Der KI-Entwurf war nicht auswertbar.") from None
+    except (ai_provider.AIProviderError, TimeoutError) as exc:
+        message = _DRAFT_FAILURES.get(ai_provider.failure_kind(exc), "TAKT hat keinen nutzbaren KI-Vorschlag erhalten.")
+        raise HTTPException(502, message) from exc

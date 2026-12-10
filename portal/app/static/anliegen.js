@@ -132,7 +132,14 @@
         method: 'POST', credentials: 'same-origin', body: payload,
         headers: {Accept: 'application/json'}, signal: controller.signal, cache: 'no-store'
       });
-      if (!response.ok) throw new Error('Die KI ist nicht verfügbar (HTTP ' + response.status + '). Ihre Angaben bleiben erhalten.');
+      if (!response.ok) {
+        var problem = '';
+        if (response.status === 502 || response.status === 503) {
+          var body = await response.json().catch(function () { return null; });
+          if (body && typeof body.detail === 'string') problem = body.detail;
+        }
+        throw new Error(problem || 'Die KI-Aufbereitung ist gerade nicht verfügbar.');
+      }
       var draft = await response.json();
       if (!draft || typeof draft.title !== 'string' || typeof draft.description !== 'string' ||
           draft.title.trim().length < 3 || draft.description.trim().length < 5) {
@@ -163,8 +170,11 @@
       details.scrollIntoView({behavior: 'smooth', block: 'start'});
       title.focus({preventScroll: true});
     } catch (error) {
-      if (error && error.name !== 'AbortError') {
-        setStatus(error.message || 'Die KI-Aufbereitung ist fehlgeschlagen.', 'error');
+      if (!controller.signal.aborted && error && error.name !== 'AbortError') {
+        setStatus((error.message || 'Die KI-Aufbereitung ist fehlgeschlagen.') +
+          ' Ihre Angaben bleiben erhalten. ' + (generated ?
+            'Sie können den bisherigen Vorschlag weiterbearbeiten.' :
+            'Sie können das Anliegen unter „Ohne KI erfassen“ weiterbearbeiten.'), 'error');
       }
     } finally {
       busy = false;
