@@ -107,3 +107,21 @@ Die Agententests verwenden **Fake-LLM-Modelle** und senden keine echten Daten; g
 - Dokumente über 120.000 Zeichen, adaptive oder parallele Kontextverteilung, juristische Synopsenprüfung und Verifikation rechtsverbindlicher Originalfassungen. Die neue Volltextanalyse ist für Texte innerhalb der genannten Obergrenze nutzbar, nicht für beliebig lange Anlagen.
 - Automatische Rechtskraftprüfung oder KI-gesteuerte Veröffentlichung – **ausdrücklich nicht erlaubt**.
 - Eigenständiger horizontal skalierter LLM-Prozess mit fortgeschrittenem Rate-/Kostenbudget.
+
+
+### Erkannten Text, Gliederung und Prüfbefunde öffnen
+
+Nach erfolgreicher OCR öffnet sich die Textbearbeitung mit dem erkannten Inhalt.
+Unter „Import & Original“ ist der unveränderte OCR-Text zusätzlich direkt
+lesbar. Ohne JavaScript führt der Link zur Textbearbeitung auf dieselbe Ansicht.
+„Gliederung vorschlagen (ohne KI)“ prüft den aktuellen Editorinhalt lokal auf
+klar erkennbare Teile und Einzelvorschriften, auch bei OCR-Zeilen ohne
+Leerzeilen. Erst die bestätigte Anwendung setzt Markdown-Marker im Editor;
+der übernommene Wortlaut muss weiter mit dem Original abgeglichen werden.
+
+Die optionale KI prüft nach ausdrücklicher Freigabe den gespeicherten
+Importtext. Ein fehlgeschlagener Gesamtauftrag zeigt nur Ergebnisse vollständig
+abgeschlossener, geprüfter Agenten und kennzeichnet sie als Teilergebnisse.
+Unvollständige Antworten sowie Ergebnisse einer anderen Textfassung werden
+nicht angezeigt. Fehlgeschlagene Agenten lassen sich einzeln erneut starten.
+Keine dieser Aktionen übernimmt oder veröffentlicht einen Rechtstext.

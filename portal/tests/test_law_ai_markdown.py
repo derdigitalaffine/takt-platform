@@ -89,3 +89,29 @@ def test_workspace_subviews_are_addressable():
         response = c.get("/laws-assistant?bereich=" + tab)
         assert response.status_code == 200
         assert 'data-view="' + tab + '"' in response.text
+
+
+def test_compact_ocr_headings_are_formatted_without_promoting_references():
+    source = (
+        "# Test-Satzung\nAbschnitt 1 Allgemeines\n§ 1 Geltungsbereich\n"
+        "Diese Satzung gilt für alle Personen.\n"
+        "§ 2 Gebühren\nDie Gebühr beträgt 12,50 €.\n"
+        "§ 2 Absatz 1 der Verordnung\nDie Frist bleibt unverändert.\n"
+        "§ 3 Gilt auch im Vertretungsfall\nDer Anspruch bleibt bestehen.\n"
+    )
+    result = review(source)
+    assert [item["line"] for item in result["suggestions"]] == [2, 3, 5]
+    assert "## Abschnitt 1 Allgemeines\n### § 1 Geltungsbereich" in result["proposed_md"]
+    assert "### § 2 Gebühren\nDie Gebühr" in result["proposed_md"]
+    assert "\n§ 2 Absatz 1 der Verordnung\n" in result["proposed_md"]
+    assert "\n§ 3 Gilt auch im Vertretungsfall\n" in result["proposed_md"]
+    assert result["norms"] == 2
+
+
+def test_local_formatter_does_not_promote_ocr_toc_entries():
+    source = ("# Test-Satzung\nInhaltsverzeichnis\n§ 1 Name ... 2\n§ 2 Gebühren ... 3\n\n"
+              "§ 1 Name\nDie Körperschaft heißt Musterstadt.\n§ 2 Gebühren\nDie Gebühr beträgt 15 €.")
+    result = review(source)
+    assert result["contents_blocks"] == 1
+    assert [item["line"] for item in result["suggestions"]] == [6, 8]
+    assert "\n§ 1 Name ... 2\n§ 2 Gebühren ... 3\n" in result["proposed_md"]

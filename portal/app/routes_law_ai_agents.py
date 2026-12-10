@@ -76,7 +76,7 @@ def start_law_ai_agents(
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, "Für diesen Import läuft bereits eine KI-Analyse.") from None
-    return redirect(f"/laws-assistant/{draft_id}")
+    return redirect(f"/laws-assistant/{draft_id}?bereich=ki&analysis_id={job.id}#law-agent-heading")
 
 
 

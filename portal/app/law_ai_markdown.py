@@ -10,6 +10,28 @@ from . import laws, law_ai_toc
 _NORMALIZE_MAX = 2_000_000
 _HEAD = re.compile(r"^\s{0,3}#{1,6}\s+")
 _FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
+# A citation at the start of a wrapped line is not a heading. In particular,
+# references to a subdivision or to another regulation remain source prose.
+_REFERENCE = re.compile(
+    r"^(?:abs(?:atz)?\.?|satz|nr\.?|nummer|buchst(?:abe)?\.?|"
+    r"alternative|halbsatz|variante|i\s*\.\s*v\s*\.\s*m\s*\.|"
+    r"gilt|gelten|findet|finden|bleibt|bleiben|ist|sind|wird|werden)\b"
+    r"|\b(?:gilt|gelten|findet|finden|ist anzuwenden|sind anzuwenden)\b",
+    re.I,
+)
+_PROSE_START = re.compile(
+    r"^(?:\(\d+[a-z]?\)|\d+\.(?:\s|$)|[a-z]\)|"
+    r"Der\b|Die\b|Das\b|Den\b|Dem\b|Diese[rsn]?\b|"
+    r"Ein(?:e[rsnm]?)?\b|Im\b|In\b|Für\b|Bei\b|"
+    r"Es\b|Wer\b|Soweit\b|Wenn\b|Anträge\b)", re.I,
+)
+
+
+def _looks_like_title(value: str) -> bool:
+    return bool(value and value[0].isupper() and len(value) <= 100
+                and not value.endswith((".", ";", ",", ":", "!", "?"))
+                and not _REFERENCE.search(value))
+
 
 
 def review(markdown: str) -> dict:
@@ -41,19 +63,23 @@ def review(markdown: str) -> dict:
         if fence or _HEAD.match(line) or line.startswith(("    ", "\t")):
             continue
         text = line.strip()
-        prev = lines[index - 1].strip() if index else ""
+        previous = lines[index - 1].strip() if index else ""
         following = lines[index + 1].strip() if index + 1 < len(lines) else ""
-        # Only standalone candidates after a blank line are safe to propose.
-        # Preserve all content bytes on each line; only insert ATX markers.
-        if prev or not text or len(text) > 120:
+        if not text or len(text) > 120:
             continue
         norm = laws.NORM_RE.match(text)
+        group = laws.GROUP_RE.match(text)
         norm_title = norm.group("title").strip() if norm else ""
-        if (norm and norm_title and norm_title[:1].isupper() and
-                not norm_title.endswith((".", ";", ",")) and
-                (not following or following.startswith(("(", "§", "Art.", "Artikel")))):
+        next_heading = bool(laws.NORM_RE.match(following) or laws.GROUP_RE.match(following))
+        # OCR often provides no empty lines at all. For a compact heading
+        # require a bounded noun-like title AND independent structural
+        # evidence: a new body sentence, numbered text, or the next heading.
+        if (norm and _looks_like_title(norm_title)
+                and (not following or next_heading or _PROSE_START.match(following))):
             level = 3
-        elif laws.GROUP_RE.match(text) and not following:
+        elif (group and (not group.group("title").strip() or
+                         _looks_like_title(group.group("title").strip()))
+                and (next_heading or (not following and not previous))):
             level = 2
         else:
             continue

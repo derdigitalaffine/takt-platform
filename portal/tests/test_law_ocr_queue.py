@@ -72,6 +72,16 @@ def test_ocr_job_to_review_without_automatic_publication(monkeypatch, tmp_path):
     assert refreshed.status_code == 200, refreshed.text
     assert refreshed.json()["ready"] is True
     assert refreshed.json()["status"] == "ocr_review"
+    edit = refreshed.json()["review_url"]
+    assert edit == f"/laws-assistant/{draft_id}?bereich=editor#law-editor"
+    editor = admin.get(edit)
+    assert 'data-view="editor"' in editor.text
+    assert 'id="law-ai-body"' in editor.text and "Originalbetrag 15 €" in editor.text
+    importer = admin.get(f"/laws-assistant/{draft_id}?bereich=import")
+    assert 'aria-label="Erkannter OCR-Text, unverändert"' in importer.text
+    assert 'OCR-Text bearbeiten und gliedern' in importer.text
+    assert 'Originalbetrag 15 €' in importer.text
+
     assert not (results / (job_key + ".result.json")).exists()
     with SessionLocal() as db:
         row = db.get(LawAiDraft, draft_id)
