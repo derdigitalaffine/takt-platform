@@ -30,6 +30,7 @@ MODULE_PUBLIC = {
 # werden. test_domains.py prüft die Abdeckung gegen main.MODULES im CI.
 # Niemals interne Verwaltungsseiten pauschal auf Modul-Domains freigeben.
 PORTAL_ONLY = {
+    "funding": "Fördervorhaben sind ausschließlich über Portal-Anmeldung und ein Mandat der jeweiligen Körperschaft erreichbar.",
     "kita_be": "Interne Kita-Fachverwaltung mit geschützten Dokumenten und Fachrechten.",
     "ai": "Agent und Chat benötigen eine Anmeldung.",
     "knowledge": "Internes Wissensmanagement mit Berechtigungsprüfung.",

@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}{% if new %}Fördervorhaben anlegen{% elif project %}{{ project.title }}{% else %}Fördercockpit{% endif %}{% endblock %}
+{% block content %}
+<div class="text-break">
+{% if new or project %}<a class="btn btn-link px-0 mb-2" href="{{ root }}">Alle Fördervorhaben</a>{% endif %}
+{% if new %}
+  {% call m.page_head("Fördervorhaben anlegen", "Hier erfassen Sie das interne Vorhaben. Ein Förderverfahren können Sie anschließend hinzufügen.") %}{% endcall %}
+{% elif project %}
+  {% call m.page_head(project.title, "Fördervorhaben") %}{% endcall %}
+{% else %}
+  {% call m.page_head("Fördercockpit", "Interne Vorhaben und ihre Förderverfahren nach Körperschaft.") %}
+    {% if scope.capture %}<a class="btn btn-primary" href="{{ root }}/neu">Fördervorhaben anlegen</a>{% endif %}
+  {% endcall %}
+{% endif %}
+{% if error %}<p role="alert" class="alert alert-danger">{{ error }}</p>{% endif %}
+{% if new %}
+  <form method="post" class="card card-body d-grid gap-3">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div><label class="form-label" for="funding-title">Titel des Vorhabens</label>
+      <input class="form-control" id="funding-title" name="title" value="{{ fields.title or '' }}" required maxlength="200"></div>
+    <div><label class="form-label" for="funding-applicant">Antragstellende Körperschaft</label>
+      <select class="form-select" id="funding-applicant" name="body" required>
+        <option value="">Bitte auswählen</option>
+        {% for id, org in scope.bodies.items() if id in scope.capture %}
+        <option value="{{ id }}" {% if fields.body == id %}selected{% endif %}>{{ org.name }}</option>
+        {% endfor %}
+      </select></div>
+    <div><label class="form-label" for="funding-unit">Zuständige Einheit</label>
+      <select class="form-select" id="funding-unit" name="unit" required>
+        <option value="">Bitte auswählen</option>
+        {% for id, body in scope.bodies.items() if id in scope.capture %}
+        <optgroup label="{{ body.name }}">
+          {% for unit_id, unit in scope.units.items() if scope.unit_body[unit_id] == id %}
+          <option value="{{ unit_id }}" {% if fields.unit == unit_id %}selected{% endif %}>{{ unit.name }}</option>
+          {% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select></div>
+    <div><button class="btn btn-primary" type="submit">Vorhaben speichern</button></div>
+  </form>
+{% elif project %}
+  <dl class="card card-body text-break">
+    <dt>Antragstellende Körperschaft</dt><dd>{{ scope.bodies[project.applicant_id].name }}</dd>
+    <dt>Zuständige Einheit</dt><dd class="mb-0">{{ scope.units[project.unit_id].name }}</dd>
+  </dl>
+  <section class="card card-body mb-3 text-break" aria-labelledby="procedure-heading">
+    <h2 class="h5" id="procedure-heading">Förderverfahren</h2>
+    {% if procedures %}
+    <ul class="list-group list-group-flush">
+      {% for procedure in procedures %}
+      <li class="list-group-item px-0"><strong>{{ procedure.program }}</strong>
+        <div>Fördergeber: {{ procedure.authority }}</div>
+        {% if procedure.file_number %}<div>Aktenzeichen: {{ procedure.file_number }}</div>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="text-body-secondary mb-0">Noch kein Förderverfahren erfasst.</p>{% endif %}
+    {% if project.applicant_id in scope.capture %}
+    <details class="mt-3" {% if error %}open{% endif %}>
+      <summary class="py-2 fw-semibold">Förderverfahren hinzufügen</summary>
+      <form method="post" action="{{ root }}/{{ project.id }}/verfahren" class="d-grid gap-3 mt-2">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="version" value="{{ project.version }}">
+        <p class="mb-0 text-body-secondary">Prüfen Sie vor dem Speichern die bestehende Liste. Ähnliche Einträge werden nicht automatisch zusammengeführt.</p>
+        <div><label class="form-label" for="funding-program">Förderprogramm</label>
+          <input class="form-control" id="funding-program" name="program" value="{{ fields.program or '' }}" required maxlength="200"></div>
+        <div><label class="form-label" for="funding-authority">Fördergeber</label>
+          <input class="form-control" id="funding-authority" name="authority" value="{{ fields.authority or '' }}" required maxlength="200"></div>
+        <div><label class="form-label" for="funding-file">Aktenzeichen (optional)</label>
+          <input class="form-control" id="funding-file" name="file_number" value="{{ fields.file_number or '' }}" maxlength="80"></div>
+        <div><button class="btn btn-primary" type="submit">{{ "Nach Prüfung speichern" if stale else "Verfahren intern speichern" }}</button></div>
+      </form>
+    </details>
+    {% endif %}
+  </section>
+  <section class="card card-body text-break" aria-labelledby="funding-history">
+    <h2 class="h5" id="funding-history">Änderungsverlauf <small class="text-body-secondary">(letzte 30 Einträge)</small></h2>
+    <ul class="list-group list-group-flush">
+      {% for event, actor in events %}<li class="list-group-item px-0">{{ event.at|local }} ·
+        {{ "Vorhaben angelegt" if event.action == "created" else "Förderverfahren erfasst" }}{% if actor %} · {{ actor }}{% endif %}
+      </li>{% endfor %}
+    </ul>
+  </section>
+{% else %}
+  <form action="{{ root }}" method="get" class="card card-body mb-3" aria-label="Fördervorhaben filtern">
+    <div class="row g-3 align-items-end">
+      <div class="col-12 col-md-5"><label class="form-label" for="funding-query">Titel suchen</label>
+        <input class="form-control" id="funding-query" type="search" name="q" value="{{ query_text }}" maxlength="100"></div>
+      <div class="col-12 col-md-5"><label class="form-label" for="funding-body">Körperschaft</label>
+        <select class="form-select" id="funding-body" name="body">
+          <option value="">Alle mit Fördermandat</option>
+          {% for id, org in scope.bodies.items() %}
+          <option value="{{ id }}" {% if body_id == id %}selected{% endif %}>{{ org.name }}</option>
+          {% endfor %}
+        </select></div>
+      <div class="col-12 col-md-auto"><button type="submit" class="btn btn-outline-secondary">Filtern</button></div>
+    </div>
+  </form>
+  <p>{{ count }} Vorhaben{% if count > 100 %} (erste 100 angezeigt; Suche zum Eingrenzen nutzen){% endif %}</p>
+  {% if rows %}<ul class="list-group text-break">{% for row in rows %}
+    <li class="list-group-item p-0"><a class="d-block px-3 py-3" href="{{ root }}/{{ row.id }}">
+      <strong class="d-block">{{ row.title }}</strong>
+      <span class="text-body-secondary">{{ scope.bodies[row.applicant_id].name }} · {{ scope.units[row.unit_id].name }}</span>
+    </a></li>{% endfor %}</ul>
+  {% else %}<p class="card card-body">Keine passenden Fördervorhaben.</p>{% endif %}
+{% endif %}
+</div>
+{% endblock %}

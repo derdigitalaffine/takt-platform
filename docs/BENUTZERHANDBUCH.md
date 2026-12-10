@@ -72,6 +72,7 @@ Die konfigurierbaren Fachmodule und die übergreifenden Arbeitsbereiche haben ei
 |---|---|
 | <a id="8-formulare-erstellen"></a><a id="9-formulare-verteilen"></a><a id="10-antworten-auswerten"></a><a id="11-formulare-mit-kolleginnen-teilen"></a><a id="12-formulare-ausfüllen-zum-ausfüllen"></a><a id="12-formulare-ausfüllen-„zum-ausfüllen“"></a>[**Formulare**](handbuch/module/formulare.md) | Erstellen, ausfüllen, verteilen und auswerten |
 | <a id="12a-online-anträge-erstellen-und-bearbeiten"></a>[**Online-Anträge & Prozesse**](handbuch/module/online-antraege.md) | Anträge, Sachbearbeitung und Abläufe |
+| [**Fördercockpit**](handbuch/module/foerdercockpit.md) | Interne Fördervorhaben und Förderverfahren |
 
 ### Wissen & Zusammenarbeit
 

@@ -16,6 +16,7 @@ BASICS = DOCS / "handbuch" / "grundlagen.md"
 ARCHIVE = DOCS / "handbuch" / "archiv" / "benutzerhandbuch-bisher.md"
 
 MODULE_GUIDES = {
+    "funding": "foerdercockpit.md",
     "ai": "takt-agent.md",
     "knowledge": "wissensmanagement.md",
     "anliegen": "interne-anliegen.md",
