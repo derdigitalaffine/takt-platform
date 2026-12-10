@@ -6,6 +6,7 @@ the existing Jitsi/Prosody meeting chat.
 import base64
 import asyncio
 import contextlib
+import hmac
 import io
 import json
 import time
@@ -23,6 +24,7 @@ from sqlalchemy.orm import Session
 from . import agent_mode, ai_task_routing
 from .ai_models import AIProvider, AIConversation, AIMessage, AIKnowledge, AILawSource, AIKnowledgeVector, AIDmsSource, AITaskProfile
 from . import ai_knowledge, ai_provider, ai_vector, ai_vector_jobs, ai_web, ai_dms, ai_qdrant, ai_source_policy, ai_index_status, ai_law_vector, ai_law_vector_jobs
+from .config import settings
 from .db import LawText, User, DmsRecord, DmsArea, SessionLocal, get_settings, set_setting, utcnow
 from .main import (app, admin_user, check_csrf, current_user, enabled_modules,
                    flash, get_db, rate_limit, redirect, render, require)
@@ -827,6 +829,16 @@ def _temporary_messages(question: str, history_json: str = "[]") -> list[dict]:
     }, *items, {"role": "user", "content": question}]
 
 
+def _temporary_context_token(request: Request, user_id: int, provider: AIProvider) -> str:
+    """Bind browser-only context to this session and the exact saved connection."""
+    scope = json.dumps([
+        "takt-temporary-chat.v1", user_id, request.session.get("csrf"),
+        provider.id, provider.created_at.isoformat(), provider.base_url,
+        provider.model_id, provider.text_key_enc, provider.allow_private,
+    ], separators=(",", ":"), ensure_ascii=False).encode()
+    return hmac.digest(settings.secret_key.encode(), scope, "sha256").hex()
+
+
 def _temporary_page(request: Request, user: User, db: Session, *,
                     provider_id: int | None = None, chat_messages: list[dict] | None = None):
     providers = list(db.scalars(select(AIProvider).where(AIProvider.active.is_(True))
@@ -888,7 +900,8 @@ async def ai_temporary_message(
 @app.post("/ki/temporary/updates", dependencies=[Depends(check_csrf)])
 async def ai_temporary_updates(
     request: Request, message: str = Form(""), history: str = Form("[]"),
-    provider_id: int = Form(...), user: User = Depends(chat_user),
+    temporary_context: str = Form(""), provider_id: int = Form(...),
+    user: User = Depends(chat_user),
     db: Session = Depends(get_db),
 ):
     """Stateless SSE response. Conversation lives only in JavaScript memory."""
@@ -898,6 +911,13 @@ async def ai_temporary_updates(
     rate_limit(request, "ki-temporary", limit=18, window=60, key=str(user.id))
     provider = _provider(db, provider_id, active=True)
     messages = _temporary_messages(message, history)
+    context_token = _temporary_context_token(request, user.id, provider)
+    if len(messages) > 2 and (
+        len(temporary_context) != len(context_token)
+        or not temporary_context.isascii()
+        or not hmac.compare_digest(context_token, temporary_context)
+    ):
+        raise HTTPException(409, "Für dieses Modell kann der bisherige temporäre Verlauf nicht weiterverwendet werden.")
     profile = SimpleNamespace(
         id=provider.id, active=provider.active, base_url=provider.base_url,
         allow_private=provider.allow_private, timeout_seconds=provider.timeout_seconds,
@@ -963,7 +983,8 @@ async def ai_temporary_updates(
                         return
                     # No AIConversation, AIMessage, index row, file or trace written.
                     yield _sse("done", {"sources": [], "model": profile.model_id,
-                                        "html": _ai_markdown(answer)})
+                                        "html": _ai_markdown(answer),
+                                        "temporary_context": context_token})
                     return
         finally:
             if not producer.done():
