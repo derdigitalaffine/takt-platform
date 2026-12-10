@@ -90,6 +90,42 @@ def test_model_keeps_conditional_or_hypothetical_roles_out_of_facts_and_conflict
         assert state["facts"]["owner"] == "Bürgerservice"
 
 
+def test_model_keeps_past_and_planned_roles_out_of_facts_and_conflicts():
+    field = "general.owner"
+    for answer, quote in [
+        ("Früher war die Poststelle zuständig.", "Poststelle"),
+        ("Bisher prüfte die Poststelle.", "Bisher prüfte die Poststelle"),
+        ("Die Poststelle prüfte bis gestern.", "Poststelle"),
+        ("Früher prüfte die Poststelle. Heute prüft die Poststelle wieder.", "Poststelle"),
+        ("Ab nächster Woche prüft die Poststelle.", "Poststelle"),
+        ("Die Poststelle prüft, aber erst ab morgen.", "Poststelle"),
+        ("Künftig ist die Poststelle zuständig, heute prüft der Bürgerservice.", "Poststelle"),
+        ("Die Poststelle, die damals zuständig war, bleibt in der Liste.", "Poststelle"),
+        ("Die Poststelle ist bisher zuständig, und demnächst prüft der Bürgerservice.", "Bürgerservice"),
+    ]:
+        state = flow.initial()
+        assert flow.apply_turn(state, {"evidence": {field: quote}}, answer, {field: "Zuständigkeit"}, {}) == 0, answer
+        assert state["facts"] == {}
+        state["facts"]["owner"] = "Registratur"
+        assert flow.apply_turn(state, {"conflicts": {field: quote}}, answer, {}, {field: "Registratur"}) == 0
+        assert state["conflicts"] == {}
+        assert state["facts"]["owner"] == "Registratur"
+
+
+def test_model_keeps_literal_evidence_of_current_roles_after_time_changes():
+    field = "general.owner"
+    for answer, quote in [
+        ("Früher prüfte das Archiv. Heute prüft die Poststelle.", "Poststelle"),
+        ("Früher prüfte das Archiv, heute prüft die Poststelle.", "Poststelle"),
+        ("Bisher war das Archiv zuständig, inzwischen prüft die Poststelle.", "inzwischen prüft die Poststelle"),
+        ("Seit gestern prüft regulär die Poststelle.", "Poststelle"),
+        ("Die Poststelle bleibt weiterhin zuständig.", "Poststelle"),
+    ]:
+        state = flow.initial()
+        assert flow.apply_turn(state, {"evidence": {field: quote}}, answer, {field: "Zuständigkeit"}, {}) == 1, answer
+        assert state["facts"]["owner"] == quote
+
+
 def test_clear_role_in_an_independent_sentence_is_not_confused_with_a_condition():
     field = "general.owner"
     allowed = {field: "Prozessverantwortung"}
@@ -140,7 +176,8 @@ def test_model_rejects_contextual_denials_and_examples_as_conflict_suggestions()
 
 def test_manual_role_note_can_keep_its_full_qualification():
     for text in ("Die Poststelle ist nicht allein zuständig; wir klären die Abgrenzung noch.",
-                 "Die Poststelle vertritt die Kämmerei, falls diese nicht besetzt ist."):
+                 "Die Poststelle vertritt die Kämmerei, falls diese nicht besetzt ist.",
+                 "Früher prüfte die Poststelle. Heute prüft die Kämmerei."):
         state = flow.initial()
         assert flow.apply(state, {"general.owner": text}, text, {"general.owner": "Prozessverantwortung"},
                           model=False) == 1

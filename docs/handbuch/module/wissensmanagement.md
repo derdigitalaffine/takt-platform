@@ -37,6 +37,6 @@
 - Ändert sich die Modellzuweisung, während das Interview geöffnet ist, sendet TAKT nichts an die KI. Deine Eingabe bleibt stehen. Prüfe den angezeigten Anbieter und starte die Auswertung bewusst erneut oder speichere ohne KI.
 - Wenn das Interviewmodell eine Antwort filtert, keine fertige Antwort liefert oder einen Werkzeugaufruf statt einer Antwort sendet, übernimmt TAKT keine Teilergebnisse. Du kannst dieselbe Antwort manuell übernehmen; bei wiederholten Fehlern prüfe das zugewiesene Interviewmodell.
 - Erkennt die KI keine eindeutige Angabe, bleibt die Frage offen und dein Text zur Überarbeitung im Eingabefeld. Eine passende Rückfrage bezieht sich auf denselben Punkt; erst eine verwertbare Antwort oder eine bewusste Auswahl führt weiter.
-- Verneinte, unsichere, hypothetische oder nur für einen Sonderfall genannte Rollen übernimmt der Interviewer nicht als feste Zuständigkeit. Beschreibe, wer im Normalfall zuständig ist. Vertretungen und Ausnahmen kannst du mit ihrem vollständigen Zusammenhang manuell festhalten.
+- Verneinte, unsichere, hypothetische oder nur für einen Sonderfall genannte Rollen übernimmt der Interviewer nicht als feste Zuständigkeit. Frühere oder erst geplante Zuständigkeiten werden dabei weder als heutige Rolle noch als Widerspruch übernommen. Beschreibe, wer heute im Normalfall zuständig ist. Vertretungen und Ausnahmen kannst du mit ihrem vollständigen Zusammenhang manuell festhalten.
 
 [Zum TAKT Agent](takt-agent.md)
