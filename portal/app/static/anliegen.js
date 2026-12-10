@@ -14,6 +14,8 @@
   var title = document.getElementById('anliegen-title');
   var category = document.getElementById('anliegen-category');
   var finalBody = document.getElementById('anliegen-final-description');
+  var process = document.getElementById('anliegen-process-select');
+  var processStatus = document.getElementById('anliegen-process-status');
   var secretNote = document.getElementById('anliegen-secret');
   var preview = document.getElementById('anliegen-recipient-preview');
   var ai = document.getElementById('anliegen-ai');
@@ -49,6 +51,28 @@
     }
     if (generated) subtitle.textContent = 'Ihre Änderungen werden erst nach dem Einreichen übernommen.';
   }
+  function syncProcessChoice() {
+    if (!process) return;
+    var selected = process.value;
+    var hasChoices = false;
+    var reset = false;
+    for (var option of process.options) {
+      if (option.value === '0') continue;
+      var allowed = option.dataset.category === category.value;
+      option.disabled = !allowed;
+      option.hidden = !allowed;
+      hasChoices = hasChoices || allowed;
+      reset = reset || (option.value === selected && !allowed);
+    }
+    if (reset) process.value = '0';
+    if (processStatus) {
+      processStatus.textContent = reset ?
+        (hasChoices ? 'Die bisherige Prozessauswahl passt nicht zur neuen Kategorie. Wählen Sie bei Bedarf neu.' :
+          'Die bisherige Prozessauswahl wurde entfernt. Für diese Kategorie ist kein Prozess auswählbar.') :
+        (hasChoices ? '' : 'Für diese Kategorie ist kein Prozess auswählbar.');
+    }
+  }
+
   async function previewRecipient() {
     if (!category.value || !window.fetch) return;
     var requestId = ++previewSequence;
@@ -77,8 +101,13 @@
   finalBody.addEventListener('input', manualEdit);
   category.addEventListener('change', function () {
     manualEdit();
+    syncProcessChoice();
     refresh();
     previewRecipient();
+  });
+  if (process) process.addEventListener('change', function () {
+    manualEdit();
+    syncProcessChoice();
   });
   details.addEventListener('toggle', function () {
     if (details.open && !generated && !finalBody.value.trim() && prompt.value.trim()) {
@@ -97,6 +126,7 @@
       }
     });
   }
+  syncProcessChoice();
   refresh();
   if (details.open) previewRecipient();
   if (!ai || !window.fetch || !window.AbortController) return;
@@ -159,6 +189,7 @@
         });
         if (chosen) category.value = chosen.value;
       }
+      syncProcessChoice();
       generated = true;
       label.textContent = 'KI-Vorschlag prüfen und bearbeiten';
       subtitle.textContent = 'Titel, Kategorie und Beschreibung können Sie vollständig ändern.';
@@ -186,22 +217,3 @@
     if (controller) controller.abort();
   });
 }());
-
-/* Category-bound optional internal process choice (independent of the AI draft). */
-(() => {
-  const category = document.getElementById("anliegen-category");
-  const process = document.getElementById("anliegen-process-select");
-  if (!category || !process) return;
-  const sync = () => {
-    const chosen = String(category.value);
-    for (const option of process.options) {
-      if (option.value === "0") continue;
-      const allowed = option.dataset.category === chosen;
-      option.disabled = !allowed;
-      option.hidden = !allowed;
-    }
-    if (process.selectedOptions[0]?.disabled) process.value = "0";
-  };
-  category.addEventListener("change", sync);
-  sync();
-})();

@@ -626,3 +626,17 @@ def test_revoked_anliegen_permissions_block_direct_case_access():
     assert revoked.get("/anliegen?view=all").status_code == 403
     assert revoked.post(f"/anliegen/{case_id}/status", data={
         "csrf": csrf_of(revoked.get("/").text), "status": "done"}).status_code == 403
+
+
+def test_anliegen_process_choice_client_regression():
+    from pathlib import Path
+    from shutil import which
+    from subprocess import run
+
+    node = which("node")
+    if not node:
+        import pytest
+        pytest.skip("Node.js is required for the Anliegen client regression")
+    result = run([node, "--test", str(Path(__file__).with_name("test_anliegen_client.js"))],
+                 capture_output=True, text=True, timeout=15, check=False)
+    assert result.returncode == 0, result.stdout + result.stderr
