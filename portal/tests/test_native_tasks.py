@@ -131,8 +131,11 @@ def test_capture_does_not_roll_an_explicit_invalid_leap_day_into_another_year():
     assert not proposed["due_date"] and "29.02.2027" in proposed["title"] and notices
 
 
-@pytest.mark.parametrize("date_token, day", [("29.03.2026", "2026-03-29"), ("25.10.2026", "2026-10-25")])
-def test_capture_warns_before_saving_at_timezone_gaps_and_folds(db, task_people, monkeypatch, date_token, day):
+@pytest.mark.parametrize("date_token, day, reason", [
+    ("29.03.2026", "2026-03-29", "Diese Uhrzeit wird beim Zeitwechsel übersprungen."),
+    ("25.10.2026", "2026-10-25", "Diese Uhrzeit kommt beim Zeitwechsel zweimal vor."),
+])
+def test_capture_warns_before_saving_at_timezone_gaps_and_folds(db, task_people, monkeypatch, date_token, day, reason):
     from zoneinfo import ZoneInfo
     monkeypatch.setattr(ts, "LOCAL_TZ", ZoneInfo("Europe/Berlin"))
     author = task_people[0]
@@ -140,11 +143,12 @@ def test_capture_warns_before_saving_at_timezone_gaps_and_folds(db, task_people,
     raw = f"Bestand prüfen bis {date_token} 02:30"
     preview = client.post("/aufgaben/vorschau", data={"csrf": csrf, "capture": raw})
     assert preview.status_code == 200 and "Bitte korrigieren Sie die Uhrzeit" in preview.text
+    assert reason in preview.text
     assert raw in preview.text and 'name="due_time" value="02:30"' in preview.text
     fields = {"csrf": csrf, "inline_capture": "1", "original": raw, "title": "Bestand prüfen",
               "assignee_id": author.id, "due_date": day, "due_time": "02:30"}
     rejected = client.post("/aufgaben/neu", data=fields)
-    assert rejected.status_code == 422 and raw in rejected.text
+    assert rejected.status_code == 422 and raw in rejected.text and reason in rejected.text
     assert db.scalar(select(Task).where(Task.creator_id == author.id)) is None
     assert client.post("/aufgaben/neu", data={**fields, "due_time": "03:30"}).status_code == 303
     item = db.scalar(select(Task).where(Task.creator_id == author.id))
