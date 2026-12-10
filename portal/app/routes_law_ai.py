@@ -20,6 +20,7 @@ from .config import settings
 from .db import LawText, User, utcnow, get_settings
 from .law_ai_models import LawAiDraft
 from .law_ai_agent_models import LawAiAnalysis
+from .law_ai_toc import heading_line_offsets
 from .main import app, check_csrf, get_db, rate_limit, redirect, render, require
 
 law_user = require("laws")
@@ -121,7 +122,7 @@ def _attach_original_pages(results: dict, pages: list, source: str, source_sha: 
               and isinstance(page.get("markdown_range"), list)
               and len(page["markdown_range"]) == 2
               and all(type(value) is int for value in page["markdown_range"])]
-    unique_quotes = {}
+    unique_quotes: dict[tuple[bool, str], int] = {}
     for stage, key, quote_key in (("structure", "headings", "quote"),
                                   ("metadata", "fields", "evidence"),
                                   ("verification", "findings", "quote")):
@@ -143,11 +144,19 @@ def _attach_original_pages(results: dict, pages: list, source: str, source_sha: 
             matches = [number for number, lo, hi in ranges if lo <= start < end <= hi]
             if len(matches) != 1:
                 continue
-            if quote not in unique_quotes:
-                # Also exclude repeats in the TOC, page headings and overlaps.
-                first = source.find(quote)
-                unique_quotes[quote] = first if source.find(quote, first + 1) == -1 else -1
-            if unique_quotes[quote] == start:
+            is_heading = stage == "structure"
+            identity = (is_heading, quote)
+            if identity not in unique_quotes:
+                if is_heading:
+                    # Use the same whole-line anchors as the structure agent.
+                    # Still withhold page labels for repeated full lines, even in a TOC.
+                    positions = heading_line_offsets(source, quote)
+                    unique_quotes[identity] = positions[0] if len(positions) == 1 else -1
+                else:
+                    # Arbitrary excerpts must remain unique, even when they overlap.
+                    first = source.find(quote)
+                    unique_quotes[identity] = first if source.find(quote, first + 1) == -1 else -1
+            if unique_quotes[identity] == start:
                 item["original_pdf_page"] = matches[0]
 
 
