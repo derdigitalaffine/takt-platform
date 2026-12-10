@@ -22,7 +22,12 @@
     if (data.ready === true) {
       completed = true;
       if (window.LawReviewUX?.deferRefresh?.()) return;
-      window.location.reload();
+      if (data.status === "ocr_review" && data.review_url ===
+          "/laws-assistant/" + id + "?bereich=editor#law-editor") {
+        window.location.assign(data.review_url);
+      } else {
+        window.location.reload();
+      }
       return;
     }
     const labels = {

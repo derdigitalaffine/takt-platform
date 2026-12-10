@@ -267,6 +267,8 @@
   .law-workspace .law-outline { max-height: 65vh; }
 }
 
+.law-workspace .law-ocr-text { max-height:24rem; overflow:auto; white-space:pre-wrap; }
+
 /* Guided subviews preserve existing secure endpoints and confirmation workflow. */
 .law-area-tabs { display:flex; flex-wrap:wrap; gap:.5rem; padding:.35rem; border:1px solid var(--law-line); border-radius:.85rem; background:var(--law-card); }
 .law-area-tabs a { display:inline-flex; align-items:center; min-height:2.7rem; padding:.5rem .85rem; border-radius:.6rem; text-decoration:none; color:var(--bs-body-color); font-weight:600; }

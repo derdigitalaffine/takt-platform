@@ -201,7 +201,7 @@ def _render(request, db, user, selected=None, bereich="uebersicht", analysis_id=
             advanced_sections = len(law_ai_coverage.sections(selected.proposed_md))
         except ValueError:
             pass
-    if analysis and analysis.status == "done" and analysis_current:
+    if analysis and analysis.status in ("done", "failed") and analysis_current:
         for key, field in (("structure", "outline_json"), ("metadata", "metadata_json"),
                            ("verification", "verification_json")):
             try:
@@ -218,7 +218,8 @@ def _render(request, db, user, selected=None, bereich="uebersicht", analysis_id=
                       ocr_warnings=ocr_warnings if isinstance(ocr_warnings, list) else [],
                       analysis=analysis, analysis_current=analysis_current,
                       analysis_history=analysis_history,
-                      analysis_results=analysis_results, analysis_routes=analysis_routes, advanced_sections=advanced_sections,
+                      analysis_results=analysis_results, analysis_has_completed_stage=any(analysis_results.values()),
+                      analysis_routes=analysis_routes, advanced_sections=advanced_sections,
                       max_model_calls=advanced_sections * len(law_ai_agents.STAGES),
                       ai_enabled=ai_enabled,
                       agent_routes=agent_routes, agent_stages=law_ai_agents.STAGES,
@@ -399,6 +400,8 @@ def law_ai_ocr_status(
         "status": row.status,
         "ready": row.status in ("ocr_review", "ocr_failed"),
         "failure": row.ocr_failure if row.status == "ocr_failed" else "",
+        "review_url": f"/laws-assistant/{row.id}?bereich=editor#law-editor"
+                      if row.status == "ocr_review" else "",
         **_ocr_phase(row),
     }, headers={"Cache-Control": "private, no-store"})
 
@@ -442,7 +445,7 @@ async def law_ai_import(request: Request, file: UploadFile = File(...),
         db.rollback()
         path.unlink(missing_ok=True)
         raise
-    return redirect(f"/laws-assistant/{row.id}?bereich={'ki' if status == 'staged' else 'import'}")
+    return redirect(f"/laws-assistant/{row.id}?bereich={'editor' if status == 'staged' else 'import'}")
 
 
 @app.get("/laws-assistant/{draft_id:int}")

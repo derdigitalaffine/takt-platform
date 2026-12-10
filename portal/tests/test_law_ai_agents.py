@@ -790,3 +790,45 @@ def test_long_simple_review_retries_one_compact_excerpt(monkeypatch, agent_route
         assert job.progress_done == job.progress_total == 1
         assert job.retry_attempts == 1
         assert json.loads(job.outline_json)["coverage"]["mode"] == "excerpts_only"
+
+
+def test_later_provider_failure_preserves_only_completed_stage(monkeypatch, agent_routes):
+    admin = login(*ADMIN)
+    did = _upload(admin)
+    csrf = csrf_of(admin.get(f"/laws-assistant/{did}").text)
+    response = admin.post(f"/laws-assistant/{did}/agents", data={
+        "csrf": csrf, "transmission_confirmed": "1",
+    })
+    assert response.status_code == 303
+    matched = re.search(r"\?bereich=ki&analysis_id=(\d+)#law-agent-heading", response.headers["location"])
+    assert matched
+    job_id = int(matched.group(1))
+    seen = []
+
+    async def simulate(provider, messages, **kwargs):
+        seen.append(provider.model_id)
+        if provider.model_id == "model-step-1":
+            return json.dumps({"headings": [{"quote": "§ 2 Gebühren", "level": 3}]})
+        raise ai_provider.AIProviderError("Modellprofil nicht erreichbar.")
+
+    monkeypatch.setattr(law_ai_agent_jobs.ai_provider, "complete", simulate)
+    with SessionLocal() as db:
+        db.get(LawAiAnalysis, job_id).status = "running"
+        db.commit()
+    asyncio.run(law_ai_agent_jobs.process_one(job_id))
+    assert seen == ["model-step-1", "model-step-2"]
+    page = admin.get(response.headers["location"])
+    assert page.status_code == 200 and page.headers["cache-control"] == "private, no-store"
+    assert "Teilergebnisse vollständig abgeschlossener Agenten" in page.text
+    assert page.text.count('src="/static/law-ai-agents.js"') == 1
+    assert "KI-Prüfung abgeschlossen." not in page.text
+    assert 'data-law-ai-apply-heading="§ 2 Gebühren"' in page.text
+    assert "Modellprofil nicht erreichbar" in page.text
+    with SessionLocal() as db:
+        job = db.get(LawAiAnalysis, job_id)
+        assert job.status == "failed"
+        assert json.loads(job.metadata_json) == json.loads(job.verification_json) == {}
+        assert db.get(LawAiDraft, did).accepted_law_id is None
+        db.get(LawAiDraft, did).proposed_md += "\nDiese Fassung wurde geändert."
+        db.commit()
+    assert "Teilergebnisse vollständig abgeschlossener Agenten" not in admin.get(response.headers["location"]).text

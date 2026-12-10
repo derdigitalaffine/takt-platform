@@ -90,7 +90,7 @@
         {% for item in drafts %}
           {% set draft_status = {'staged': 'Text bereit', 'needs_ocr': 'OCR erforderlich', 'ocr_queued': 'OCR läuft', 'ocr_review': 'OCR prüfen', 'ocr_failed': 'OCR fehlgeschlagen', 'accepted': 'Unveröffentlicht übernommen'}.get(item.status, 'In Bearbeitung') %}
           <div class="law-draft-item">
-          <a href="/laws-assistant/{{ item.id }}?bereich={{ 'import' if item.status in ('needs_ocr','ocr_queued','ocr_failed') else 'ki' if item.status != 'accepted' else 'uebersicht' }}" class="law-draft {{ 'is-selected' if selected and selected.id == item.id else '' }}"
+          <a href="/laws-assistant/{{ item.id }}?bereich={{ 'import' if item.status in ('needs_ocr','ocr_queued','ocr_failed') else 'editor' if item.status != 'accepted' else 'uebersicht' }}" class="law-draft {{ 'is-selected' if selected and selected.id == item.id else '' }}"
              data-law-draft data-law-draft-name="{{ item.original_filename|lower }}" data-law-draft-status="{{ item.status }}"
              {% if selected and selected.id == item.id %}aria-current="page"{% endif %}>
             <span class="law-draft-icon"><i class="fa-solid {{ 'fa-file-pdf' if item.original_filename.lower().endswith('.pdf') else 'fa-file-word' if item.original_filename.lower().endswith('.docx') else 'fa-file-lines' }}" aria-hidden="true"></i></span>
@@ -154,10 +154,10 @@
           <div class="law-actions mt-2">
             <a class="btn btn-sm btn-outline-primary" href="/laws-assistant/{{ selected.id }}/original"><i class="fa-solid fa-file-arrow-down me-1" aria-hidden="true"></i>Original herunterladen</a>
             {% if selected.status in ('staged', 'ocr_review', 'needs_ocr', 'ocr_failed') %}
-              <a class="btn btn-sm btn-outline-secondary" href="#law-editor"><i class="fa-solid fa-pen-to-square me-1" aria-hidden="true"></i>Zum Texteditor</a>
+              <a class="btn btn-sm btn-outline-secondary" href="/laws-assistant/{{ selected.id }}?bereich=editor#law-editor"><i class="fa-solid fa-pen-to-square me-1" aria-hidden="true"></i>{{ 'OCR-Text ansehen und bearbeiten' if selected.status == 'ocr_review' else 'Zum Texteditor' }}</a>
             {% endif %}
             {% if ai_enabled and selected.status in ('staged', 'ocr_review') %}
-              <a class="btn btn-sm btn-outline-secondary" href="#law-agent-heading"><i class="fa-solid fa-brain me-1" aria-hidden="true"></i>Zur KI-Prüfung</a>
+              <a class="btn btn-sm btn-outline-secondary" href="/laws-assistant/{{ selected.id }}?bereich=ki#law-agent-heading"><i class="fa-solid fa-brain me-1" aria-hidden="true"></i>Zur KI-Prüfung</a>
             {% endif %}
           </div>
         </div>
@@ -188,7 +188,7 @@
                 <select class="form-select form-select-sm" id="ocr-language-{{ selected.id }}" name="language"><option value="deu">Deutsch</option><option value="deu+eng">Deutsch und Englisch</option></select></div>
               <button class="btn btn-outline-primary" type="submit"><i class="fa-solid fa-wand-magic-sparkles me-1" aria-hidden="true"></i>Lokale Texterkennung starten</button>
             </form>
-            <p class="form-text mb-0">Benötigt den optionalen Compose-Dienst <code>law-ocr</code> (Profil <code>ocr</code>). Bei inaktivem Dienst bleibt der Auftrag in der Warteschlange.</p>
+            <p class="form-text mb-0">Benötigt den optionalen Compose-Dienst <code>law-ocr</code> (Profil <code>ocr</code>). Bei inaktivem Dienst bleibt der Auftrag in der Warteschlange. <a href="/laws-assistant/{{ selected.id }}?bereich=editor#law-editor">Text stattdessen manuell eingeben</a>.</p>
           </section>
           {% elif selected.status == 'ocr_queued' %}
             <section class="law-surface mb-3" role="status" aria-label="OCR-Auftragsfortschritt" data-law-ocr-pending data-draft-id="{{ selected.id }}">
@@ -215,7 +215,14 @@
               </div>
             </section>
           {% elif selected.status == 'ocr_review' %}
-            <div class="alert alert-warning"><strong>Automatisch erkannter Vorschlag – noch ungeprüft.</strong> MarkItDown und Tesseract können Inhalte falsch erkennen. Besonders Zahlen, Fristen, Verneinungen, Paragraphen und Tabellen am Original prüfen.</div>
+            <div class="alert alert-warning"><strong>Texterkennung abgeschlossen. Der erkannte Text liegt zur Prüfung bereit.</strong> MarkItDown und Tesseract können Inhalte falsch erkennen. Besonders Zahlen, Fristen, Verneinungen, Paragraphen und Tabellen am Original prüfen.</div>
+            {% if bereich == 'import' %}
+              <details class="mb-3" open>
+                <summary class="fw-semibold">Erkannten OCR-Text anzeigen</summary>
+                <pre aria-label="Erkannter OCR-Text, unverändert" tabindex="0" class="law-ocr-text border rounded-3 bg-body-tertiary p-3 mt-2 mb-1 text-break">{{ selected.proposed_md }}</pre>
+                <a class="btn btn-primary btn-sm mt-2" href="/laws-assistant/{{ selected.id }}?bereich=editor#law-editor">OCR-Text bearbeiten und gliedern</a>
+              </details>
+            {% endif %}
             {% if ocr_warnings %}
               <details class="mb-3"><summary class="fw-semibold">Hinweise zur Textqualität ({{ ocr_warnings|length }})</summary>
                 <ul class="small mt-2">{% for w in ocr_warnings %}<li>{{ w }}</li>{% endfor %}</ul>
@@ -372,18 +379,27 @@
                   <div class="alert alert-warning mb-3" role="alert">
                   <div class="fw-semibold mb-1"><i class="fa-solid fa-triangle-exclamation me-2" aria-hidden="true"></i>KI-Prüfung konnte nicht abgeschlossen werden</div>
                   <p class="small mb-2">{{ analysis.failure }}</p>
-                  <p class="small mb-2">Es wurden keine Vorschläge automatisch übernommen. Prüfe die Modellkonfiguration oder starte einen neuen, ausdrücklich bestätigten Prüflauf.</p>
-                  <a class="btn btn-outline-secondary btn-sm" href="#law-agent-heading">Erneut konfigurieren</a>
+                  <p class="small mb-2">Es wurden keine Vorschläge automatisch übernommen. Prüfe die Modellkonfiguration oder starte den fehlenden Agenten einzeln mit einer neuen Bestätigung. Die lokale Gliederung funktioniert ohne KI.</p>
+                  <a class="btn btn-outline-secondary btn-sm" href="#law-ai-selected-stage">Prüfung neu wählen</a>
+                  <a class="btn btn-outline-secondary btn-sm" href="/laws-assistant/{{ selected.id }}?bereich=editor#law-editor">Ohne KI gliedern</a>
                 </div>
                 {% elif analysis.status == 'cancelled' %}
                   <div class="alert alert-secondary mb-2">KI-Analyse abgebrochen. Eine bereits erfolgte Übertragung an den Anbieter lässt sich dadurch nicht rückgängig machen.</div>
                 {% elif analysis.status == 'done' and not analysis_current %}
                   <div class="alert alert-warning mb-2">Dieser KI-Befund bezieht sich auf eine ältere OCR-Textversion und wird daher nicht angezeigt. Bitte neu analysieren.</div>
-                {% elif analysis.status == 'done' and analysis_current %}
+                {% endif %}
+                {% if analysis_current and (analysis.status == 'done' or (analysis.status == 'failed' and analysis_has_completed_stage)) %}
+                  {% if analysis.status == 'done' %}
                   <div class="alert alert-success small">
                     <strong><i class="fa-solid fa-circle-check me-1" aria-hidden="true"></i>KI-Prüfung abgeschlossen.</strong>
                     Hinweise sind Vorschläge mit Fundstellen im importierten Text – keine amtliche oder juristische Bestätigung.
                   </div>
+                  {% else %}
+                  <div class="alert alert-secondary small">
+                    <strong>Teilergebnisse vollständig abgeschlossener Agenten.</strong>
+                    Die Gesamtprüfung ist fehlgeschlagen. Unvollständige Prüfschritte werden nicht angezeigt.
+                  </div>
+                  {% endif %}
                   {% set structure = analysis_results.get('structure', {}) %}
                   {% set metadata = analysis_results.get('metadata', {}) %}
                   {% set verification = analysis_results.get('verification', {}) %}
@@ -397,7 +413,7 @@
                         <div class="small mt-1">{{ 'Gesamter importierter Text wurde abschnittsweise an das Modell übermittelt' if coverage.get('mode') == 'full_text_submitted' else 'Nur Auszüge / Stichprobe' }}</div>
                         <div class="small text-secondary mt-1">{{ coverage.get('sections_analyzed', 0) }} von {{ coverage.get('sections_total', '?') }} Abschnitt(en) · {{ coverage.get('source_chars', 0) }} Quellzeichen</div>
                         {% elif result %}<div class="small text-secondary mt-1">Älterer Befund ohne Abdeckungsnachweis.</div>
-                        {% else %}<div class="small text-secondary mt-1">Nicht ausgeführt.</div>{% endif %}
+                        {% else %}<div class="small text-secondary mt-1">Kein abgeschlossener Befund.</div>{% endif %}
                       </div>
                     {% endfor %}
                   </div>
@@ -410,6 +426,9 @@
                   <p class="small text-secondary">Öffne die passende Gruppe und übertrage nur nach Abgleich mit der Originaldatei. Die KI bietet keine OCR-Texttreue und keine amtliche oder juristische Richtigkeitsgarantie.</p>
                   {% set law_field_names = {'title': 'Titel', 'short_title': 'Kurztitel', 'doc_type': 'Dokumentart', 'level': 'Körperschaft', 'version_note': 'Fassungshinweis', 'issued_on': 'Ausfertigungsdatum', 'valid_from': 'Inkrafttreten', 'valid_until': 'Außerkrafttreten'} %}
                   {% set active_result = analysis.mode.split(':')[-1] %}
+                  {% if analysis.status == 'failed' %}
+                    {% set active_result = 's' if structure else 'm' if metadata else 'v' %}
+                  {% endif %}
                   <div class="accordion mb-2" id="law-agent-results-{{ analysis.id }}">
                     <div class="accordion-item">
                       <h4 class="accordion-header"><button class="accordion-button {{ '' if active_result in ('advanced','m') else 'collapsed' }}" type="button" data-bs-toggle="collapse" data-bs-target="#law-agent-metadata-{{ analysis.id }}" aria-expanded="{{ 'true' if active_result in ('advanced','m') else 'false' }}"><i class="fa-solid fa-id-card me-2" aria-hidden="true"></i>Stammdaten · {{ metadata.get('fields', [])|length }} Vorschläge</button></h4>
@@ -527,6 +546,7 @@
           {% elif selected.status in ('staged', 'ocr_review') %}
             <div class="small alert alert-secondary">Der KI-Agent ist für diesen Benutzer oder die Organisation deaktiviert. Die manuelle Ortsrecht-Bearbeitung bleibt uneingeschränkt möglich.</div>
           {% endif %}
+          {% if bereich != 'import' %}
           <form method="post" action="/laws-assistant/{{ selected.id }}/accept" data-law-review-form id="law-review-form" data-law-editor-panel>
             <input type="hidden" name="csrf" value="{{ csrf }}">
             <div class="row g-3">
@@ -575,7 +595,7 @@
                 </div>
                 <div id="law-md-quality" class="law-md-quality mb-3">
                   <div class="d-flex align-items-center gap-2 flex-wrap">
-                    <button class="btn btn-outline-primary btn-sm" type="button" data-law-md-check><i class="fa-solid fa-list-check me-1" aria-hidden="true"></i>TAKT-Markdown prüfen und gliedern</button>
+                    <button class="btn btn-outline-primary btn-sm" type="button" data-law-md-check><i class="fa-solid fa-list-check me-1" aria-hidden="true"></i>Gliederung vorschlagen (ohne KI)</button>
                     <span class="small text-secondary" data-law-md-status role="status" aria-live="polite">Prüft den aktuellen Text gegen den tatsächlichen TAKT-Parser. Keine automatische Übernahme.</span>
                   </div>
                 </div>
@@ -620,6 +640,7 @@
               </div>
             </div>
           </form>
+          {% endif %}
           <details class="mt-4 border-top pt-3">
             <summary class="small text-secondary">Weitere Optionen: Import endgültig verwerfen</summary>
             <form method="post" action="/laws-assistant/{{ selected.id }}/discard" class="mt-3" data-law-discard-form>
@@ -646,11 +667,11 @@
   </div>
 </div>
 </div>
+{% endblock %}
 {% block scripts %}
 <script src="/static/law-ai-workspace.js" defer></script>
 <script src="/static/law-md-quality.js" defer></script>
 <script src="/static/law-ai-diff.js" defer></script>
 {% if selected and selected.status == 'ocr_queued' %}<script src="/static/law-ai-ocr-progress.js" defer></script>{% endif %}
 {% if selected and ai_enabled %}<script src="/static/law-ai-agents.js" defer></script>{% endif %}
-{% endblock %}
 {% endblock %}
