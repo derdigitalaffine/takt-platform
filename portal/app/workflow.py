@@ -415,6 +415,23 @@ def _case_form_bindings(resp, definition):
             definition.get("form_placeholder_bindings", {}).get(ref, frozen.get("placeholders", {})))
 
 
+def legacy_title_references(resp: FormResponse) -> tuple[list[str], list[str]]:
+    """Identify unbound title lookups for staff review, without resolving or changing them."""
+    if resp.process_version is None or resp.closed_at:
+        return [], []
+    definition = version_definition(resp.process_version)
+    conditions, placeholders = _case_form_bindings(resp, definition)
+    titles = set()
+    if conditions is None:
+        for step in definition["steps"]:
+            cond = step.get("condition") or {}
+            if cond.get("source") == "q" and cond.get("ref") != "id" and cond.get("key"):
+                titles.add(cond["key"])
+    tokens = {key for source, key in _placeholder_keys(definition)
+              if source == "frage" and _binding_key(source, key) not in placeholders}
+    return sorted(titles, key=lambda value: (value.casefold(), value)), sorted(tokens)
+
+
 def publish(db, process: Process, actor: User, note: str) -> ProcessVersion:
     definition = definition_of(process)
     conditions, placeholders = _form_bindings(db, process, definition)

@@ -30,6 +30,16 @@
 
 {# --- Prozess: Schritte und aktueller Arbeitsschritt ------------------------------------- #}
 {% if resp.process_version %}
+{% if legacy_conditions or legacy_placeholders %}
+<section class="alert alert-warning small text-break" aria-labelledby="legacy-field-links">
+  <h2 class="h6 mb-1" id="legacy-field-links">Feldbezüge dieses Altvorgangs prüfen</h2>
+  <p class="mb-2">Für diese Bezüge ist keine feste Feld-ID gespeichert. Wenn sich Fragetitel geändert haben, prüfe vor dem Weiterbearbeiten die ursprünglichen Antworten und die zugehörige Prozessversion mit der Prozessverantwortung. Eine neue Veröffentlichung ändert diesen Vorgang nicht.</p>
+  <ul class="mb-0">
+    {% if legacy_conditions %}<li>Bedingungen nach Fragetitel: {{ legacy_conditions | join(', ') }}</li>{% endif %}
+    {% if legacy_placeholders %}<li>Textplatzhalter nach Fragetitel: {{ legacy_placeholders | join(', ') }}. Diese können auch auf Nachforderungen verweisen.</li>{% endif %}
+  </ul>
+</section>
+{% endif %}
 {% set by_step = {} %}{% for t in resp.tasks %}{% set _ = by_step.update({t.step_id: t}) %}{% endfor %}
 <div class="card mb-4 border-primary-subtle" id="schritt">
   <div class="card-body pb-2">
