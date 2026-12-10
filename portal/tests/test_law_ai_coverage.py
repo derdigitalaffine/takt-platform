@@ -134,6 +134,29 @@ def test_repeated_quote_across_sections_is_not_unique():
     assert all(item["quote_occurrences"] == 2 for item in result["headings"])
 
 
+def test_heading_fundstelle_ignores_prose_mentions_and_points_to_complete_line():
+    quote = "§ 2 Gebühren"
+    source = f"Die Erstattung richtet sich nach {quote} dieser Satzung.\r\n  {quote}  \r\n(1) Die Regelung folgt.\r\n"
+    result = coverage.aggregate("law_structure", [(coverage.sections(source)[0],
+        {"headings": [{"quote": quote, "level": 3}], "warnings": []}, False)], source, "advanced")
+    heading, = result["headings"]
+    assert heading["source_start"] == source.index(f"  {quote}") + 2
+    assert source[heading["source_start"]:heading["source_end"]] == quote
+    assert heading["quote_occurrences"] == 1
+
+
+def test_split_line_cannot_be_promoted_to_heading_by_local_chunk_boundary():
+    quote = "§ 2 Gebühren"
+    prefix = "Hier steht ein Verweis auf "
+    source = prefix + quote + "\n(1) Diese Stelle kommt ohne eigene Überschrift."
+    parts = [
+        (coverage.Section(1, 0, len(prefix), prefix, True), {"headings": [], "warnings": []}, False),
+        (coverage.Section(2, len(prefix), len(source), source[len(prefix):], True),
+         {"headings": [{"quote": quote, "level": 3}], "warnings": []}, False),
+    ]
+    assert coverage.aggregate("law_structure", parts, source, "advanced")["headings"] == []
+
+
 def test_late_critical_finding_survives_display_limit(monkeypatch):
     monkeypatch.setattr(coverage, "MAX_COMBINED_ITEMS", 2)
     source = "Erste Stelle\nZweite Stelle\nDritte Stelle"

@@ -141,7 +141,8 @@ def test_source_sampling_is_explicit_and_never_silently_called_full():
 
 def test_three_agents_run_with_distinct_models_and_no_publishing(monkeypatch, agent_routes):
     admin = login(*ADMIN)
-    draft_id = _upload(admin)
+    source = SOURCE.replace("Diese Satzung ist anzuwenden.", "Diese Satzung verweist auf § 2 Gebühren.")
+    draft_id = _upload_long_md(admin, source)
     page = admin.get(f"/laws-assistant/{draft_id}")
     assert page.status_code == 200
     assert "KI-Redaktionsprüfung" in page.text
@@ -202,10 +203,14 @@ def test_three_agents_run_with_distinct_models_and_no_publishing(monkeypatch, ag
     assert 'data-law-return-to-finding' in review.text
     assert 'data-law-ai-locate="Hausordnung der Musterstadt"' in review.text
     assert 'data-law-ai-locate="§ 2 Gebühren"' in review.text
+    heading_button = re.search(r'<button[^>]*data-law-ai-apply-heading="§ 2 Gebühren"[^>]*>', review.text)[0]
+    assert "disabled" not in heading_button
+    expected_offset = source.index("\n§ 2 Gebühren") + 1
+    assert f'data-law-ai-offset="{expected_offset}"' in heading_button
     with SessionLocal() as db:
         row = db.get(LawAiDraft, draft_id)
         assert row.accepted_law_id is None
-        assert row.proposed_md == SOURCE
+        assert row.proposed_md == source
         job = db.get(LawAiAnalysis, job_id)
         assert job.status == "done"
         assert json.loads(job.metadata_json)["fields"][0]["field"] == "title"

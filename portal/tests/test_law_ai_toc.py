@@ -70,6 +70,24 @@ def test_metadata_rejects_date_without_correct_event():
     ]
 
 
+def test_prose_mention_cannot_validate_a_heading_found_only_in_the_contents():
+    heading = "§ 2 Geplante Gebühren"
+    source = ("Inhaltsverzeichnis\n§ 1 Allgemeines ..... 1\n" + heading +
+              "\n\n§ 1 Allgemeines\n(1) Die Ausnahme zu " + heading + " gilt nicht.\n")
+    assert law_ai_toc.toc_ranges(source)
+    result = validate("law_structure", json.dumps({"headings": [{"quote": heading, "level": 3}]}), source)
+    assert result["headings"] == []
+
+
+def test_sampled_prose_alone_does_not_prove_a_heading_that_was_not_sent():
+    heading = "§ 2 Gebühren"
+    excerpt = "Die Gebühr nach " + heading + " wird erhoben.\n"
+    source = excerpt + "\n" + heading + "\n(1) Die Regelung folgt.\n"
+    answer = json.dumps({"headings": [{"quote": heading, "level": 3}]})
+    assert validate("law_structure", answer, source, submitted_context=excerpt)["headings"] == []
+    assert len(validate("law_structure", answer, source, submitted_context=source)["headings"]) == 1
+
+
 def test_unrelated_document_without_toc_keeps_heading_untouched():
     source = "# Satzung\n\n§ 1 Aufgaben\n(1) Die Gemeinde nimmt Aufgaben wahr.\n"
     assert not law_ai_toc.toc_ranges(source)

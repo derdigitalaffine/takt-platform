@@ -79,6 +79,20 @@ def source_line_offsets(source: str, quote: str) -> list[int]:
     return positions
 
 
+def heading_line_offsets(source: str, quote: str) -> list[int]:
+    """Match a whole heading line, with exact source offsets and optional indentation."""
+    if not quote.strip() or quote.splitlines() != [quote]:
+        return []
+    positions = []
+    start = 0
+    title = quote.strip()
+    for line in source.splitlines(keepends=True):
+        if line.strip() == title and (position := line.find(quote)) >= 0:
+            positions.append(start + position)
+        start += len(line)
+    return positions
+
+
 def preferred_quote_offset(source: str, quote: str) -> int | None:
     spans = toc_ranges(source)
     non_toc = [p for p in source_line_offsets(source, quote)
