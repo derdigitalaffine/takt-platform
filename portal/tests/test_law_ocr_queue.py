@@ -132,12 +132,57 @@ def test_ocr_result_requires_matching_original_checksum(monkeypatch, tmp_path):
         "pages": [], "warnings": [],
     }))
     check = admin.get(f"/laws-assistant/{did}/ocr/status")
-    assert check.status_code == 502
+    assert check.status_code == 200 and check.headers["cache-control"] == "private, no-store"
+    assert check.json()["status"] == "ocr_failed" and check.json()["ready"] is True
+    assert "stimmt nicht mit dem Original überein" in check.json()["failure"]
+    assert "Falsche Fassung" not in check.text
     with SessionLocal() as db:
         row = db.get(LawAiDraft, did)
-        assert row.status == "ocr_queued"
+        assert row.status == "ocr_failed"
         assert row.proposed_md == ""
         assert row.accepted_law_id is None
+
+
+def test_unreadable_ocr_output_leaves_editor_and_new_attempt_available(monkeypatch, tmp_path):
+    settings(module_laws="1", module_ai="0")
+    queue, results = tmp_path / "queue", tmp_path / "results"
+    monkeypatch.setattr(routes_law_ai, "OCR_QUEUE", queue)
+    monkeypatch.setattr(routes_law_ai, "OCR_RESULTS", results)
+    admin = login(*ADMIN)
+    did = _upload(admin)
+    first, source = _enqueue(admin, did)
+    url = f"/laws-assistant/{did}"
+    results.mkdir()
+    with SessionLocal() as db:
+        row = db.get(LawAiDraft, did)
+        row.proposed_md = "Bisheriger lokaler Entwurf"
+        db.commit()
+    broken = results / (first + ".result.json")
+    broken.write_bytes(b'{"unfertig": "UNGEPRUEFTER_INHALT')
+    editor = admin.get(url + "?bereich=editor")
+    assert editor.status_code == 200 and 'id="law-ai-body"' in editor.text
+    assert "Bisheriger lokaler Entwurf" in editor.text
+    assert "UNGEPRUEFTER_INHALT" not in editor.text
+    status = admin.get(url + "/ocr/status").json()
+    assert status["ready"] and status["status"] == "ocr_failed"
+    assert "beschädigt" in status["failure"] and "UNGEPRUEFTER_INHALT" not in status["failure"]
+    importer = admin.get(url + "?bereich=import")
+    assert "Letzte OCR fehlgeschlagen" in importer.text
+    assert "Lokale Texterkennung starten" in importer.text and "Zum Texteditor" in importer.text
+    assert admin.get(url + "/original").content == SCAN
+    assert not broken.exists()
+    second, same_source = _enqueue(admin, did)
+    assert second != first and same_source == source
+    (results / (second + ".result.json")).write_text(json.dumps({
+        "schema": 1, "job_key": second, "sha256": hashlib.sha256(SCAN).hexdigest(),
+        "status": "done", "markdown": "# Geprüfter zweiter OCR-Vorschlag",
+        "pages": [], "warnings": [],
+    }))
+    result = admin.get(url + "/ocr/status")
+    assert result.json()["status"] == "ocr_review"
+    assert "Geprüfter zweiter OCR-Vorschlag" in admin.get(result.json()["review_url"]).text
+    with SessionLocal() as db:
+        assert db.get(LawAiDraft, did).accepted_law_id is None
 
 
 def test_ocr_phases_distinguish_queue_worker_and_missing_job(monkeypatch, tmp_path):

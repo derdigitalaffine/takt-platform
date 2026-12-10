@@ -243,38 +243,40 @@ def _safe_job_key(key: str) -> bool:
     return bool(re.fullmatch(r"[a-f0-9]{48}", key or ""))
 
 
-def _apply_ocr_result(db: Session, draft: LawAiDraft) -> bool:
-    """Import a completed worker result, never modify or publish LawText."""
-    if draft.status != "ocr_queued" or not _safe_job_key(draft.ocr_job_key):
-        return False
-    path = OCR_RESULTS / (draft.ocr_job_key + ".result.json")
-    if not path.is_file():
-        return False
+class _InvalidOCRResult(ValueError):
+    """Fixed diagnostic message for an unusable worker result."""
+
+
+def _ocr_result_changes(path: Path, draft: LawAiDraft) -> dict:
     if path.stat().st_size > 15 * 1024 * 1024:
-        raise HTTPException(502, "Das OCR-Ergebnis ist zu groß.")
+        raise _InvalidOCRResult("Das OCR-Ergebnis ist zu groß.")
     try:
         result = json.loads(path.read_text("utf-8"))
-    except (ValueError, UnicodeError):
-        raise HTTPException(502, "Das OCR-Ergebnis ist beschädigt.") from None
+    except (ValueError, UnicodeError, RecursionError):
+        raise _InvalidOCRResult("Das OCR-Ergebnis ist beschädigt.") from None
     if (not isinstance(result, dict) or result.get("schema") != 1
             or result.get("job_key") != draft.ocr_job_key
             or result.get("sha256") != draft.original_sha256
             or result.get("status") not in ("done", "failed")):
-        raise HTTPException(502, "OCR-Ergebnis stimmt nicht mit dem Original überein.")
+        raise _InvalidOCRResult("OCR-Ergebnis stimmt nicht mit dem Original überein.")
     changes = {"updated_at": utcnow()}
     if result["status"] == "done":
         text = result.get("markdown")
         pages = result.get("pages")
         warnings = result.get("warnings")
-        if (not isinstance(text, str) or not 0 < len(text.encode("utf-8")) <= TEXT_LIMIT
+        try:
+            text_size = len(text.encode("utf-8")) if isinstance(text, str) else 0
+        except UnicodeError:
+            text_size = 0
+        if (not 0 < text_size <= TEXT_LIMIT
                 or not isinstance(pages, list) or len(pages) > 120
                 or not isinstance(warnings, list) or len(warnings) > 150):
-            raise HTTPException(502, "Das OCR-Ergebnis enthält ungültige Daten.")
+            raise _InvalidOCRResult("Das OCR-Ergebnis enthält ungültige Daten.")
         # Only human-readable evidence, and a bounded selection of word boxes.
         summary = []
         for page in pages:
             if not isinstance(page, dict):
-                raise HTTPException(502, "OCR-Seitendaten haben ein ungültiges Format.")
+                raise _InvalidOCRResult("OCR-Seitendaten haben ein ungültiges Format.")
             boxes = page.get("words", [])
             summary.append({
                 "page": page.get("page"),
@@ -298,17 +300,42 @@ def _apply_ocr_result(db: Session, draft: LawAiDraft) -> bool:
         changes.update(status="ocr_failed",
                        ocr_failure=str(result.get("message") or
                                        "Texterkennung fehlgeschlagen.")[:180])
+    return changes
+
+
+def _apply_ocr_result(db: Session, draft: LawAiDraft) -> bool:
+    """Import a worker result, or expose an explicit retry without losing the draft."""
+    job_key = draft.ocr_job_key
+    if draft.status != "ocr_queued" or not _safe_job_key(job_key):
+        return False
+    path = OCR_RESULTS / (job_key + ".result.json")
+    if not path.is_file():
+        return False
+    try:
+        changes = _ocr_result_changes(path, draft)
+    except FileNotFoundError:
+        # Another status poll may have consumed this result after the existence check.
+        db.refresh(draft)
+        return False
+    except _InvalidOCRResult as exc:
+        # Do not import any fields of an invalid result or overwrite existing text.
+        changes = {"updated_at": utcnow(), "status": "ocr_failed", "ocr_failure": str(exc)}
     # CAS protects a pending manual action from overwriting a reviewed result.
     updated = db.execute(update(LawAiDraft).where(
         LawAiDraft.id == draft.id, LawAiDraft.status == "ocr_queued",
-        LawAiDraft.ocr_job_key == draft.ocr_job_key,
+        LawAiDraft.ocr_job_key == job_key,
     ).values(**changes))
     if updated.rowcount != 1:
         db.rollback()
         return False
     db.commit()
     db.refresh(draft)
-    path.unlink(missing_ok=True)
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        # Cleanup failure does not invalidate the already recorded terminal state.
+        # A retry obtains a new key and cannot consume this result again.
+        pass
     return True
 
 
