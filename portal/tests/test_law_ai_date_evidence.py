@@ -195,3 +195,48 @@ def test_attached_qualification_in_next_section_blocks_unqualified_local_quote()
         (second, validate(right, with_hints=True, allow_header=False), False)], left + right, "advanced")
     assert [row["value"] for row in merged["fields"]] == ["2026-03-02"]
     assert any("vollständigen Quelltext" in warning for warning in merged["warnings"])
+
+
+@pytest.mark.parametrize(("prefix", "quote", "field", "value"), [
+    ("Die Antragsfrist ", "gilt bis 31.03.2026", "valid_until", "2026-03-31"),
+    ("Die Frist zur Anmeldung\n", "gilt bis 31.03.2026", "valid_until", "2026-03-31"),
+    ("Anmeldezeitraum: ", "gültig bis 31. März 2026", "valid_until", "2026-03-31"),
+    ("Die Bewilligung ist ", "befristet bis 31.03.2026", "valid_until", "2026-03-31"),
+    ("Die Gebühr ", "gilt ab 01.03.2026", "valid_from", "2026-03-01"),
+    ("Die Genehmigung ", "gilt ab 01.03.2026", "valid_from", "2026-03-01"),
+])
+def test_local_subject_validity_is_not_the_legal_instruments_validity(prefix, quote, field, value):
+    assert validate(prefix + quote + ".", proposal(field, value, quote),
+                    with_hints=True, allow_header=False)["fields"] == []
+
+
+def test_independent_law_date_keeps_its_anchor_even_if_local_rule_repeats_same_quote():
+    quote = "gilt bis 31.03.2026"
+    source = f"Die Frist {quote}. Diese Satzung {quote}."
+    result = validate(source, proposal("valid_until", "2026-03-31", quote),
+                      with_hints=True, allow_header=False)
+    merged = coverage.aggregate("law_metadata", [(coverage.sections(source)[0], result, False)],
+                                source, "advanced")
+    assert len(merged["fields"]) == 1
+    assert merged["fields"][0]["source_start"] == source.rindex(quote)
+    assert merged["fields"][0]["quote_occurrences"] == 2  # No unique PDF-page claim.
+
+
+def test_local_subject_across_section_boundary_still_blocks_naked_gilt_bis():
+    left, right = "Die Anmeldefrist\n", "gilt bis 31.03.2026."
+    candidate = validate(right, proposal("valid_until", "2026-03-31", right[:-1]),
+                         with_hints=True, allow_header=False)
+    assert [row["value"] for row in candidate["fields"]] == ["2026-03-31"]
+    first = coverage.Section(1, 0, len(left), left)
+    second = coverage.Section(2, len(left), len(left + right), right)
+    merged = coverage.aggregate("law_metadata", [(first, {"fields": []}, False), (second, candidate, False)],
+                                left + right, "advanced")
+    assert merged["fields"] == []
+    assert any("vollständigen Quelltext" in warning for warning in merged["warnings"])
+
+
+def test_other_subject_does_not_invalidate_explicit_instrument_event_in_same_sentence():
+    quote = "tritt am 01.03.2026 in Kraft"
+    source = f"Die Satzung über die Anmeldefrist {quote}."
+    assert [row["value"] for row in validate(source, proposal("valid_from", "2026-03-01", quote),
+                                           with_hints=True, allow_header=False)["fields"]] == ["2026-03-01"]

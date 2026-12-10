@@ -58,12 +58,23 @@ _CONDITIONAL_PREFIX = re.compile(
 )
 
 
-def _has_preposed_condition(source: str, start: int) -> bool:
+_GENERIC_VALIDITY = re.compile(r"(?:gilt|gelten|gültig|befristet)\b", re.IGNORECASE)
+_OTHER_VALIDITY_SUBJECT = re.compile(
+    r"\b(?:(?:antrags|abgabe|anmelde|bewerbungs|zahlungs|übergangs)?frist(?:en)?|"
+    r"(?:antrags|anmelde|bewerbungs|zahlungs)zeitraum|"
+    r"gebühr(?:en)?|bewilligung|genehmigung|erlaubnis)\b", re.IGNORECASE,
+)
+
+
+def _sentence_prefix(source: str, start: int) -> str:
     prefix = source[max(0, start - 1000):start]
     sentence_start = 0
     for boundary in _SENTENCE_BOUNDARY.finditer(prefix):
         sentence_start = boundary.end()
-    prefix = prefix[sentence_start:]
+    return prefix[sentence_start:]
+
+
+def _has_preposed_condition(prefix: str) -> bool:
     return any("," in prefix[match.end():] for match in _CONDITIONAL_PREFIX.finditer(prefix))
 
 
@@ -91,8 +102,14 @@ def date_events(source: str, spans: list | None = None) -> list[tuple[str, str, 
         for match in pattern.finditer(source):
             start, end = match.span()
             if (in_toc(start, end, spans) or _UNSAFE_DATE_PREFIX.search(source[max(0, start - 60):start])
-                    or _UNCERTAIN_SUFFIX.match(source[end:end + 60])
-                    or _has_preposed_condition(source, start)):
+                    or _UNCERTAIN_SUFFIX.match(source[end:end + 60])):
+                continue
+            prefix = _sentence_prefix(source, start)
+            if _has_preposed_condition(prefix):
+                continue
+            # A local rule's dates are not dates of the whole instrument.
+            # Only guard generic "gilt ab/bis" phrases, not explicit events.
+            if _GENERIC_VALIDITY.match(source, start) and _OTHER_VALIDITY_SUBJECT.search(prefix):
                 continue
             value = laws_meta.parse_date(match["date"])
             if value:
