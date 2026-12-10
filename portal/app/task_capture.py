@@ -16,6 +16,14 @@ _DATE = re.compile(
 _CLOCK = re.compile(r"(?<![\w:])(?:um\s+)?(\d{1,2})(?:(?::(\d{2}))(?:\s*Uhr)?|\s*Uhr)(?!\w)", re.I)
 
 
+_MENTION = re.compile(r'(?<!\S)@(?:"([^"]+)"|([\w.\-]+))')
+
+
+def _mask_mentions(text):
+    # Keep offsets but keep dates/clocks inside quoted names out of the scan.
+    return _MENTION.sub(lambda match: "\0" * len(match[0]), text)
+
+
 def parse(text, people, user_id, *, now=None):
     original = text.strip()
     rest = original
@@ -31,8 +39,12 @@ def parse(text, people, user_id, *, now=None):
         result['priority'] = PRIORITY[priority[1].lower()]
         rest = rest[:priority.start()] + rest[priority.end():]
     # Full names can be quoted. Unquoted @Anna matches both first and complete names.
-    mention = re.search(r'(?<!\S)@(?:"([^"]+)"|([\w.\-]+))', rest)
-    if mention:
+    mentions = list(_MENTION.finditer(rest))
+    if len(mentions) > 1:
+        result['assignee_id'] = ''
+        notices.append('Im Text stehen mehrere Namensangaben. Bitte wähle aus, wer für die Aufgabe verantwortlich ist.')
+    elif mentions:
+        mention = mentions[0]
         name = (mention[1] or mention[2]).casefold()
         candidates = [u for u in people if u.name.casefold() == name or u.name.casefold().split()[0] == name or u.email.casefold() == name]
         if len(candidates) == 1:
@@ -41,7 +53,7 @@ def parse(text, people, user_id, *, now=None):
         else:
             result['assignee_id'] = ''
             notices.append('Der Name ist mehrdeutig. Bitte die verantwortliche Person auswählen.' if candidates else 'Zum Namen gibt es keinen aktiven Treffer. Bitte eine Person auswählen; der Name bleibt im Text erhalten.')
-    dates = list(_DATE.finditer(rest))
+    dates = list(_DATE.finditer(_mask_mentions(rest)))
     explicit_deadlines = [match for match in dates if match["deadline"]]
     date_match = None
     clock_start = None
@@ -76,11 +88,12 @@ def parse(text, people, user_id, *, now=None):
             notices.append('Das Datum ist ungültig. Bitte die Fälligkeit korrigieren; der ursprüngliche Text bleibt erhalten.')
     # A clock directly following the recognized date belongs to that date.
     # With an explicit "bis" deadline, other times stay part of the task title.
-    clock = _CLOCK.search(rest, clock_start) if clock_start is not None else None
+    clock_text = _mask_mentions(rest)
+    clock = _CLOCK.search(clock_text, clock_start) if clock_start is not None else None
     if clock and rest[clock_start:clock.start()].strip():
         clock = None
     if clock is None and not explicit_deadlines:
-        clock = _CLOCK.search(rest)
+        clock = _CLOCK.search(clock_text)
     if clock:
         hour, minute = int(clock[1]), int(clock[2] or 0)
         if hour < 24 and minute < 60 and result['due_date']:

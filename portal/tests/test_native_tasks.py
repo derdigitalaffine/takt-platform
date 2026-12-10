@@ -114,6 +114,45 @@ def test_parser_dates_people_and_no_silent_ambiguity(task_people, monkeypatch):
     assert ts.local_date('2026-03-29T03:30') == datetime(2026, 3, 29, 1, 30)
 
 
+@pytest.mark.parametrize(("raw", "title", "expected_date"), [
+    ('Plan @Bert @"Anna Eins"', 'Plan @Bert @"Anna Eins"', ""),
+    ('Plan @Bert @Unbekannt bis 18.12.2026 #Planung', 'Plan @Bert @Unbekannt', "2026-12-18"),
+    ('Plan @"Gruppe Montag" @Bert bis Freitag', 'Plan @"Gruppe Montag" @Bert', "2026-12-11"),
+    ('Plan @Bert @Bert', 'Plan @Bert @Bert', ""),
+    ('Plan @"Gruppe Montag 15 Uhr" @Bert', 'Plan @"Gruppe Montag 15 Uhr" @Bert', ""),
+])
+def test_capture_never_selects_the_first_of_multiple_mentions(task_people, raw, title, expected_date):
+    proposed, notices, _ = task_capture.parse(raw, task_people, task_people[0].id, now=datetime(2026, 12, 7, 12))
+    assert proposed["assignee_id"] == ""
+    assert proposed["title"] == title
+    assert proposed["due_date"] == expected_date
+    assert any("mehrere Namensangaben" in notice for notice in notices)
+
+
+def test_quick_capture_requires_explicit_person_after_multiple_mentions(db, task_people):
+    a, b, _, _ = task_people
+    client, token = client_for(a)
+    response = client.post("/aufgaben/vorschau", data={
+        "csrf": token, "capture": 'Plan @Bert @"Anna Eins"',
+    })
+    assert response.status_code == 200 and "mehrere Namensangaben" in response.text
+    assert 'name="title" value="Plan @Bert @&#34;Anna Eins&#34;"' in response.text
+    assert " selected" not in re_capture_select(response.text)
+    assert not db.scalar(select(Task.id).where(Task.creator_id == a.id))
+    form = {"csrf": token, "inline_capture": "1", "title": "Plan", "assignee_id": ""}
+    invalid = client.post("/aufgaben/neu", data=form)
+    assert invalid.status_code == 422
+    assert not db.scalar(select(Task.id).where(Task.creator_id == a.id))
+    saved = client.post("/aufgaben/neu", data={**form, "assignee_id": str(b.id)})
+    assert saved.status_code == 303
+    created = db.scalar(select(Task).where(Task.creator_id == a.id))
+    assert created is not None and created.assignee_id == b.id
+
+
+def re_capture_select(html):
+    return html.split('id="capture-person"', 1)[1].split("</select>", 1)[0]
+
+
 @pytest.mark.parametrize(("raw", "title", "expected_time"), [
     ("Termin am Montag um 14:30 zusammenfassen bis Freitag 10:00",
      "Termin am Montag um 14:30 zusammenfassen", "10:00"),
