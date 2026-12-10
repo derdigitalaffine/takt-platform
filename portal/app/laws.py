@@ -14,12 +14,13 @@ import html as htmllib
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from datetime import date
 
 from markupsafe import Markup, escape
 from markdown_it import MarkdownIt
 from sqlalchemy import func, or_, select
 
-from .db import LawLevel, LawSection, LawText
+from .db import LawLevel, LawSection, LawText, LawVersion
 
 LEVEL_KINDS = {
     "eu": ("Europäische Union", "fa-earth-europe"),
@@ -620,6 +621,52 @@ def snapshot(db, law: LawText, *, public: bool, valid_until: str = "", saved_by:
 
 def public_versions(law: LawText, include_internal=False) -> list:
     return [v for v in law.versions if v.public and (include_internal or not v.internal)]
+
+
+
+@dataclass(frozen=True)
+class DatedEdition:
+    status: str
+    version: LawVersion | None = None
+
+
+def _iso_day(value: str) -> date | None:
+    try:
+        parsed = date.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed.isoformat() == value else None
+
+
+def resolve_dated_edition(law: LawText, value: str, *, include_internal=False) -> DatedEdition:
+    """Resolve visible, released editions on [valid_from, valid_until).
+
+    Missing/invalid dates on a potentially matching edition cannot prove its
+    start; an absent end is open. Do not select one of several matching
+    editions. Only the released current record and visible history count.
+    """
+    day = _iso_day(value)
+    if day is None:
+        return DatedEdition("invalid")
+    history = public_versions(law, include_internal=include_internal)
+    candidates = ([law] if law.published else []) + history
+    matches = []
+    uncertain = False
+    for candidate in candidates:
+        start = _iso_day(candidate.valid_from)
+        end = _iso_day(candidate.valid_until)
+        if (start and day < start) or (end and day >= end):
+            continue
+        if start is None or (candidate.valid_until and end is None):
+            uncertain = True
+        else:
+            matches.append(candidate)
+    if uncertain or len(matches) > 1:
+        return DatedEdition("uncertain")
+    if not matches:
+        return DatedEdition("missing")
+    chosen = matches[0]
+    return DatedEdition("current") if chosen is law else DatedEdition("historical", chosen)
 
 
 def version_for_date(law: LawText, day: str, include_internal=False):
