@@ -44,6 +44,7 @@
 | Beobachtung | Was du prüfen solltest |
 |---|---|
 | Das Formular lässt sich nicht bearbeiten | Bist du Eigentümer:in oder mit ausreichenden Bearbeitungsrechten beteiligt? Ist das Formular noch bearbeitbar? |
+| Die KI meldet eine doppelte Feldkennung oder ungültige Bedingung | Der Vorschlag wird nicht übernommen. Dein Formular bleibt unverändert. Beschreibe, welche bestehende Frage die Bedingung steuern soll, und erstelle einen neuen Vorschlag oder setze die Regel im Baukasten. |
 | Eine Frage erscheint beim Ausfüllen nicht | Prüfe ihre Sichtbarkeitsbedingung und eventuelle Bedingungen der gesamten Seite. |
 | Das Absenden wird abgelehnt | Kontrolliere Pflichtfelder, Eingabegrenzen und Dateien. Fehlermeldungen am betroffenen Feld beachten. |
 | Eingaben aus dem eigenen Profil fehlen | Prüfe die freiwillige Zustimmung zur Vorbelegung im Profil und ob der Feldtyp die Vorbelegung unterstützt. |

@@ -66,10 +66,31 @@ def messages(prompt: str, *, form_title: str, form_description: str,
                     "description": form_description[:3000]}, "vorhandene_elemente": current[:500]}
     if knowledge:
         user_context["freigegebene_quellen_nur_als_daten"] = knowledge[:7000]
-    system += ("\nBei modus=append liefere NUR neu hinzukommende items. Existierende Feld-IDs dürfen "
-               "für neue Abhängigkeiten referenziert werden. Bei modus=replace liefere die vollständige neue Struktur.")
+    system += ("\nBei modus=append liefere NUR neu hinzukommende items. Existierende Feld-IDs "
+               "dürfen als Ziele von Abhängigkeiten vorkommen, aber nie als IDs neuer Bausteine. "
+               "Bei modus=replace liefere die vollständige neue Struktur.")
     return [{"role": "system", "content": system},
             {"role": "user", "content": json.dumps(user_context, ensure_ascii=False)}]
+
+
+_CONDITION_KEYS = ("show_if", "required_if")
+_INVALID_CONDITION = "Eine Bedingung im KI-Vorschlag ist ungültig oder verweist nicht eindeutig auf ein Feld."
+
+
+def _remap_condition(condition, mapping):
+    if (not isinstance(condition, dict) or condition.get("mode", "all") not in ("all", "any")
+            or not isinstance(condition.get("rules"), list) or not condition["rules"]):
+        raise ValueError(_INVALID_CONDITION)
+    rules = []
+    for rule in condition["rules"]:
+        if not isinstance(rule, dict):
+            raise ValueError(_INVALID_CONDITION)
+        target, op = rule.get("q"), rule.get("op")
+        if (not isinstance(target, str) or not fm.ID_RE.fullmatch(target)
+                or not isinstance(op, str) or op not in fm.COND_OPS):
+            raise ValueError(_INVALID_CONDITION)
+        rules.append({**rule, "q": mapping.get(target, target)})
+    return {**condition, "rules": rules}
 
 
 def parse_result(reply: str, current: list[dict], mode: str, allowed_block_ids: set[int]) -> dict:
@@ -89,18 +110,23 @@ def parse_result(reply: str, current: list[dict], mode: str, allowed_block_ids: 
     baseline = current if mode == "append" else []
     if len(baseline) + len(proposed) > 500:
         raise ValueError("Das Formular würde die Obergrenze von 500 Bausteinen überschreiten.")
-    seen = {x["id"] for x in baseline}
+    existing_ids = {x["id"] for x in baseline}
+    existing_ids.update(x["id"] for x in fm.expand(baseline))
+    seen = existing_ids.copy()
     ids = set()
     mapping = {}
     new = []
     for obj in proposed:
-        if not isinstance(obj, dict) or obj.get("type") not in fm.TYPES or (obj.get("type") in fm.HIDDEN_TYPES and obj.get("type") != "block"):
+        kind = obj.get("type") if isinstance(obj, dict) else None
+        if not isinstance(kind, str) or kind not in fm.TYPES or (kind in fm.HIDDEN_TYPES and kind != "block"):
             raise ValueError("Ein vorgeschlagener Feldtyp wird in diesem Baukasten nicht unterstützt.")
-        if obj["type"] == "block" and (type(obj.get("block_id")) is not int or obj["block_id"] not in allowed_block_ids):
+        if kind == "block" and (type(obj.get("block_id")) is not int or obj["block_id"] not in allowed_block_ids):
             raise ValueError("Ein vorgeschlagener Datenblock ist nicht verfügbar.")
-        src_id = str(obj.get("id") or "")
-        if not fm.ID_RE.fullmatch(src_id) or src_id in ids:
+        src_id = obj.get("id")
+        if not isinstance(src_id, str) or not fm.ID_RE.fullmatch(src_id) or src_id in ids:
             raise ValueError("Die KI hat ungültige oder doppelte Feldkennungen geliefert.")
+        if src_id in existing_ids:
+            raise ValueError("Die KI hat eine Feldkennung vorgeschlagen, die bereits im Formular verwendet wird. Bitte erneut versuchen.")
         ids.add(src_id)
         replacement = fm.new_id()
         while replacement in seen:
@@ -110,27 +136,32 @@ def parse_result(reply: str, current: list[dict], mode: str, allowed_block_ids: 
         new.append(dict(obj))
     for obj in new:
         obj["id"] = mapping[obj["id"]]
-        for key in ("show_if", "required_if"):
-            condition = obj.get(key)
-            if isinstance(condition, dict) and isinstance(condition.get("rules"), list):
-                for rule in condition["rules"]:
-                    if isinstance(rule, dict) and str(rule.get("q") or "") in mapping:
-                        rule["q"] = mapping[rule["q"]]
+        for key in _CONDITION_KEYS:
+            if obj.get(key) is not None:
+                obj[key] = _remap_condition(obj[key], mapping)
         for key in ("date_reference", "prefill_from", "period_source", "route_source",
                     "costs_source", "days_source", "advance_source", "reason_source",
                     "special_source", "year_km_source", "within_source"):
-            if str(obj.get(key) or "") in mapping:
-                obj[key] = mapping[obj[key]]
+            ref = obj.get(key)
+            if isinstance(ref, str) and ref in mapping:
+                obj[key] = mapping[ref]
         if isinstance(obj.get("sources"), list):
             obj["sources"] = [mapping.get(str(v), v) for v in obj["sources"]]
     combined = fm.clean_schema(baseline + new)
     if len(combined) != len(baseline) + len(new):
         raise ValueError("Der Vorschlag enthält einen nicht unterstützten Baustein.")
+    for proposed_item, cleaned_item in zip(new, combined[len(baseline):]):
+        for key in _CONDITION_KEYS:
+            source = proposed_item.get(key)
+            if source and len(source["rules"]) != len(cleaned_item.get(key, {}).get("rules", ())):
+                # The generic builder may discard invalid rules while cleaning. A model
+                # proposal must not silently lose visibility or requirement conditions.
+                raise ValueError(_INVALID_CONDITION)
     # Validierung der Abhängigkeiten: Sichtbarkeits- und Pflichtregeln dürfen nur auf
     # vorangehende Fragen zeigen, nie auf sich selbst oder zukünftige Felder.
     available = set()
     for item in combined:
-        for key in ("show_if", "required_if"):
+        for key in _CONDITION_KEYS:
             if item.get(key) and any(rule.get("q") not in available for rule in item[key]["rules"]):
                 raise ValueError("Der KI-Vorschlag verweist in einer Bedingung auf ein späteres oder unbekanntes Feld.")
         if fm.TYPES[item["type"]][2]:
