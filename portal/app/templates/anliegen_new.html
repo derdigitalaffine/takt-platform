@@ -3,13 +3,13 @@
 {% block title %}Internes Anliegen erfassen{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/anliegen-intake.css">{% endblock %}
 {% block content %}
-{% call m.page_head('Internes Anliegen erfassen', 'Ein Gedanke genügt. Die KI macht daraus einen Vorschlag – und Sie entscheiden, was eingereicht wird.') %}
+{% call m.page_head('Internes Anliegen erfassen', 'Erfassen Sie Ihr Anliegen. Sie entscheiden, was eingereicht wird.') %}
   <a href="/anliegen?view=reported" class="btn btn-outline-secondary"><i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i>Meine Meldungen</a>
 {% endcall %}
 <div class="anliegen-intake mx-auto">
   <form id="anliegen-create" method="post" action="/anliegen/neu">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    {% if ai_available %}
+    {% if ai_recipient %}
     <section class="card anliegen-hero mb-3" aria-labelledby="anliegen-input-heading">
       <div class="card-body p-3 p-md-4">
         <span class="anliegen-eyebrow"><i class="fa-solid fa-pen me-2" aria-hidden="true"></i>Schritt 1 · Beschreiben</span>
@@ -24,8 +24,13 @@
           <span>Keine besonderen personenbezogenen oder vertraulichen Angaben an die KI senden.</span>
           <output id="anliegen-prompt-counter" for="anliegen-description" class="text-nowrap">0 Zeichen</output>
         </div>
+        <p id="anliegen-ai-recipient" class="small text-secondary mt-3 mb-0 text-break">
+          Beim Klick geht Ihre Beschreibung an <strong>{{ ai_recipient.name }}</strong>
+          (Modell {{ ai_recipient.model }}, Server {{ ai_recipient.origin }}).
+        </p>
         <button id="anliegen-ai" type="button" class="btn btn-primary btn-lg mt-3 anliegen-ai-cta"
-                data-action="/anliegen/ki-entwurf">
+                aria-describedby="anliegen-ai-recipient" data-action="/anliegen/ki-entwurf"
+                data-provider-scope="{{ ai_recipient.scope }}">
           <i class="fa-solid fa-wand-magic-sparkles me-2" aria-hidden="true"></i>Mit KI Vorschlag erstellen
         </button>
         <div id="anliegen-ai-status" class="small mt-3 anliegen-status" role="status"
@@ -33,11 +38,11 @@
       </div>
     </section>
     {% else %}
-    <div class="alert alert-light border mb-3"><i class="fa-solid fa-pen me-2" aria-hidden="true"></i>{% if draft_values %}Geschützter Vorschlag aus dem TAKT-Agenten. Ihre Eingabe wurde nicht an einen KI-Provider gesendet. Bitte manuell prüfen.{% else %}KI-Unterstützung ist nicht freigeschaltet. Sie können Ihr Anliegen direkt manuell erfassen.{% endif %}</div>
+    <div class="alert alert-light border mb-3"><i class="fa-solid fa-pen me-2" aria-hidden="true"></i>{% if draft_values %}Geschützter Vorschlag aus dem TAKT-Agenten. Ihre Eingabe wurde nicht an einen KI-Provider gesendet. Bitte manuell prüfen.{% elif ai_allowed %}Für KI-Entwürfe ist kein einsatzbereiter Anbieter eingerichtet. Sie können Ihr Anliegen direkt manuell erfassen.{% else %}KI-Unterstützung ist nicht freigeschaltet. Sie können Ihr Anliegen direkt manuell erfassen.{% endif %}</div>
     <textarea id="anliegen-description" name="description" hidden></textarea>
     {% endif %}
 
-    <details id="anliegen-review" class="card anliegen-review" {% if not ai_available %}open{% endif %}>
+    <details id="anliegen-review" class="card anliegen-review" {% if not ai_recipient %}open{% endif %}>
       <summary class="anliegen-review-summary" id="anliegen-review-summary">
         <span class="anliegen-summary-icon"><i class="fa-solid fa-sliders" aria-hidden="true"></i></span>
         <span class="flex-grow-1">

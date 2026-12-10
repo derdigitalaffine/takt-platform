@@ -1,6 +1,9 @@
 """TAKT internal Anliegen: private complaint intake, routing and task integration."""
+import hashlib
+import hmac
 import json
 import re
+from urllib.parse import urlsplit
 from uuid import uuid4
 from datetime import datetime
 
@@ -16,6 +19,8 @@ from . import anliegen_processes as process_policies
 from . import anliegen_process_engine as process_engine
 from . import anliegen_process_hub as process_hub
 from .anliegen_process_models import AnliegenProcessRule, AnliegenProcessRun, AnliegenProcessTask
+from .config import settings
+from .security import csrf_token
 from .db import Process
 
 from .db import User, get_settings, utcnow
@@ -103,6 +108,34 @@ def list_anliegen(request: Request, view: str = "reported", category_id: int = 0
                   can_submit=user.can("anliegen_submit"))
 
 
+def _anliegen_draft_provider(db):
+    from . import ai_provider, ai_task_routing
+
+    try:
+        provider = ai_task_routing.select_provider(db, "anliegen_draft")
+        url = urlsplit(provider.base_url)
+        if (url.scheme != "https" or not url.hostname or url.username or url.password
+                or url.query or url.fragment or not provider.text_key_enc
+                or not provider.model_id.strip()):
+            return None
+        # Accessing port also rejects malformed or out-of-range ports.
+        _ = url.port
+        return provider, f"{url.scheme}://{url.netloc}"
+    except (ai_provider.AIProviderError, ValueError):
+        return None
+
+
+def _anliegen_draft_scope(request, user, provider):
+    # Consent binds the current browser session to exactly the shown model and
+    # configured endpoint, not to whichever provider might be active later.
+    payload = json.dumps([
+        "anliegen-draft-recipient-v1", user.id, csrf_token(request.session),
+        provider.id, provider.name, provider.base_url, provider.model_id,
+        provider.allow_private, provider.text_key_enc,
+    ], ensure_ascii=False, separators=(",", ":")).encode()
+    return hmac.new(settings.secret_key.encode(), payload, hashlib.sha256).hexdigest()
+
+
 @app.get("/anliegen/neu")
 def new_anliegen(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
     _module()
@@ -129,12 +162,17 @@ def new_anliegen(request: Request, user: User = Depends(current_user), db: Sessi
                 proc = db.get(Process, rule.process_id)
                 if proc:
                     process_options.append(dict(rule=rule, category=cat, process=proc))
+    ai_allowed = not draft_values and "ai" in enabled_modules() and user.can("ai_chat")
+    target = _anliegen_draft_provider(db) if ai_allowed else None
+    ai_recipient = None
+    if target:
+        provider, origin = target
+        ai_recipient = {"name": provider.name, "model": provider.model_id, "origin": origin,
+                        "scope": _anliegen_draft_scope(request, user, provider)}
     response = render(request, "anliegen_new.html", user, categories=categories,
-                      draft_values=draft_values,
-                      ai_available=(not draft_values and "ai" in enabled_modules() and user.can("ai_chat")),
+                      draft_values=draft_values, ai_allowed=ai_allowed, ai_recipient=ai_recipient,
                       process_options=process_options, process_token=uuid4().hex)
-    if nonce:
-        response.headers["Cache-Control"] = "no-store"
+    response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -348,8 +386,8 @@ _DRAFT_FAILURES = {
 
 @app.post("/anliegen/ki-entwurf", dependencies=[Depends(check_csrf)])
 async def ai_draft_anliegen(request: Request, category_id: int = Form(...),
-                          text: str = Form(...), user: User = Depends(current_user),
-                          db: Session = Depends(get_db)):
+                          text: str = Form(...), provider_scope: str = Form(""),
+                          user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Explicit, opt-in draft only; never sends a case or creates a task."""
     _module()
     _submit(user)
@@ -360,11 +398,15 @@ async def ai_draft_anliegen(request: Request, category_id: int = Form(...),
         raise HTTPException(403, "Vertrauliche Beschwerden können nur manuell formuliert werden.")
     if not 8 <= len(text.strip()) <= 4000:
         raise HTTPException(422, "Bitte 8 bis 4.000 Zeichen Beschreibung eingeben.")
-    from . import ai_provider, ai_task_routing
-    try:
-        provider = ai_task_routing.select_provider(db, "anliegen_draft")
-    except ai_provider.AIProviderError as exc:
-        raise HTTPException(503, "Für Anliegen-Entwürfe ist kein einsatzbereiter KI-Provider eingerichtet.") from exc
+    from . import ai_provider
+    target = _anliegen_draft_provider(db)
+    if not target:
+        raise HTTPException(503, "Für Anliegen-Entwürfe ist kein einsatzbereiter KI-Provider eingerichtet.")
+    provider, _ = target
+    if (not re.fullmatch(r"[a-f0-9]{64}", provider_scope)
+            or not hmac.compare_digest(provider_scope, _anliegen_draft_scope(request, user, provider))):
+        raise HTTPException(409, "Die angezeigte KI-Zuweisung ist nicht mehr aktuell. "
+                                 "Kopieren Sie Ihren Text, bevor Sie die Seite für einen neuen Versuch laden.")
     rate_limit(request, "anliegen-ai", limit=10, window=3600, key=str(user.id))
     allowed = list(db.scalars(select(AnliegenCategory).where(
         AnliegenCategory.enabled.is_(True),
