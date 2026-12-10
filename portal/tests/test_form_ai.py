@@ -310,3 +310,46 @@ def test_stale_model_choice_does_not_send_data_to_a_different_recipient(monkeypa
     result = c.post(url + "/ai-draft", data=payload, headers={"Accept": "application/json"})
     assert result.status_code == 409
     assert "nichts an die KI gesendet" in result.json()["detail"]
+
+
+@pytest.mark.parametrize(("failure", "guidance"), [
+    (ai_provider.AIProviderTimeout("interne Fehlerdetails"), "nicht rechtzeitig geantwortet"),
+    (ai_provider.AIOutputTruncated("interne Fehlerdetails"), "weniger Bausteine"),
+    (ai_provider.AIContextLimit("interne Fehlerdetails"), "zu umfangreich"),
+    (ai_provider.AIOutputBlocked("interne Fehlerdetails"), "Entwurf nicht freigegeben"),
+    (ai_provider.AIUnexpectedToolCall("interne Fehlerdetails"), "keine Aktion ausgeführt"),
+    (ai_provider.AIProviderHTTPError(429, "interne Fehlerdetails"), "Anfragelimit"),
+    (ai_provider.AIProviderHTTPError(403, "interne Fehlerdetails"), "Administration kann den KI-Zugang prüfen"),
+    (ai_provider.AIProviderError("interne Fehlerdetails"), "keinen nutzbaren Formularentwurf"),
+])
+def test_form_ai_provider_failure_has_safe_guidance_and_does_not_retry(
+        monkeypatch, create_provider, assign_form_model, failure, guidance):
+    settings(module_ai="1", module_forms="1")
+    form_id = _create_form()
+    create_provider("A alternatives Modell")
+    selected = create_provider("Z Formularprofil")
+    assign_form_model(selected, "profile-model")
+    calls = []
+
+    async def unavailable(provider, messages, **kwargs):
+        calls.append((provider.id, provider.model_id))
+        raise failure
+
+    monkeypatch.setattr(ai_provider, "complete", unavailable)
+    c = login(*ADMIN)
+    url = f"/forms/{form_id}"
+    page = c.get(url)
+    with SessionLocal() as db:
+        before = db.get(Form, form_id).schema_json
+    result = c.post(url + "/ai-draft", headers={"Accept": "application/json"}, data={
+        "csrf": csrf_of(page.text), "prompt": "Fiktiver Formularauftrag",
+        "provider_id": 0, "provider_scope": _model_option(page, 0)[1],
+        "current_json": before,
+    })
+    assert result.status_code == 502
+    assert guidance in result.json()["detail"]
+    assert "interne Fehlerdetails" not in result.text
+    assert "Fiktiver Formularauftrag" not in result.text
+    assert calls == [(selected, "profile-model")]
+    with SessionLocal() as db:
+        assert db.get(Form, form_id).schema_json == before
