@@ -427,10 +427,42 @@ def test_explicit_ai_profile_can_extract_multiple_fields_and_denies_unauthorized
             db.commit()
 
 
+def test_stale_tab_keeps_answer_outside_the_new_question_without_saving_it(sample, monkeypatch):
+    _, space_id, _, _, _, _ = sample
+    client, csrf, path = start(space_id)
+    row_id = int(path.rsplit("/", 1)[1])
+    try:
+        monkeypatch.setattr(ai_provider, "complete", lambda *a, **k: pytest.fail("stale answer sent to model"))
+        data = {"csrf": csrf, "version": 1, "command": "manual"}
+        assert client.post(path + "/antwort", data={**data, "answer": "Ein neuer Antrag geht ein."}).status_code == 303
+        stale = "Eingabe <Beispiel> aus dem zweiten Tab."
+        response = client.post(path + "/antwort", data={**data, "answer": stale})
+        assert response.status_code == 409
+        assert response.headers["cache-control"] == "no-store, private"
+        assert re.search(r'<textarea[^>]*id="interview-recovered-answer"[^>]*readonly[^>]*>'
+                         r'Eingabe &lt;Beispiel&gt; aus dem zweiten Tab\.</textarea>', response.text)
+        recovered = re.search(r'<textarea[^>]*id="interview-recovered-answer"[^>]*>', response.text)
+        assert recovered and 'name=' not in recovered[0]
+        assert re.search(r'<textarea[^>]*name="answer"[^>]*></textarea>', response.text)
+        assert "Welche Rolle trägt die Gesamtverantwortung" in response.text
+        with SessionLocal() as db:
+            row = db.get(KnowledgeInterview, row_id)
+            assert row.version == 2 and stale not in row.state_json
+            row.finished = True
+            db.commit()
+        finished = client.post(path + "/antwort", data={**data, "answer": stale})
+        assert finished.status_code == 409 and "aus dem zweiten Tab" not in finished.text
+    finally:
+        with SessionLocal() as db:
+            db.delete(db.get(KnowledgeInterview, row_id))
+            db.commit()
+
+
 @pytest.mark.parametrize("event, expected", [
     ("model_reassigned", 409),
     ("profile_removed_before_retry", 403),
     ("editing_revoked_after_timeout", 403),
+    ("interview_advanced", 409),
 ])
 def test_in_flight_interview_approval_changes_do_not_lose_authorized_input(sample, monkeypatch, event, expected):
     _, space_id, _, user_id, _, _ = sample
@@ -467,6 +499,12 @@ def test_in_flight_interview_approval_changes_do_not_lose_authorized_input(sampl
                     profile.provider_id, profile.model_id = provider_ids[1], "gemma4:e2b"
                 elif event == "profile_removed_before_retry":
                     db.delete(profile)
+                elif event == "interview_advanced":
+                    row = db.get(KnowledgeInterview, row_id)
+                    state = json.loads(row.state_json)
+                    state["facts"]["trigger"] = "Die andere Sitzung hat bereits geantwortet."
+                    row.state_json = json.dumps(state)
+                    row.version = 2
                 else:
                     db.get(User, user_id).permissions = "knowledge_read,knowledge_ai,ai_chat"
                 db.commit()
@@ -483,8 +521,17 @@ def test_in_flight_interview_approval_changes_do_not_lose_authorized_input(sampl
         assert submissions == [provider_ids[0]]
         with SessionLocal() as db:
             row = db.get(KnowledgeInterview, row_id)
-            assert row.version == 1 and row.state_json == original
-        if event == "editing_revoked_after_timeout":
+            if event == "interview_advanced":
+                assert row.version == 2 and answer not in row.state_json
+                assert json.loads(row.state_json)["facts"]["trigger"] == "Die andere Sitzung hat bereits geantwortet."
+            else:
+                assert row.version == 1 and row.state_json == original
+        if event == "interview_advanced":
+            assert response.headers["cache-control"] == "no-store, private"
+            assert 'id="interview-recovered-answer"' in response.text and answer + "</textarea>" in response.text
+            assert re.search(r'<textarea[^>]*name="answer"[^>]*></textarea>', response.text)
+            assert "Welche Rolle trägt die Gesamtverantwortung" in response.text
+        elif event == "editing_revoked_after_timeout":
             assert answer not in response.text and "Neues Testmodell" not in response.text
         else:
             assert response.headers["cache-control"] == "no-store, private"
