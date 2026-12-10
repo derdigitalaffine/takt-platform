@@ -509,7 +509,7 @@ def process_editor(request: Request, process_id: int, user: User = Depends(proce
     use = wf.usage(db, process)
     from . import application_orgs as ao
     editor = {
-        "definition": definition, "types": wf.STEP_TYPES, "assignModes": wf.ASSIGN_MODES, "ops": wf.OPS,
+        "definition": definition, "referenceErrors": wf.reference_errors(definition), "types": wf.STEP_TYPES, "assignModes": wf.ASSIGN_MODES, "ops": wf.OPS,
         "fieldTypes": wf.FIELD_TYPES, "actionTypes": wf.ACTION_TYPES, "mailTargets": wf.MAIL_TARGETS,
         "expireActions": wf.EXPIRE_ACTIONS,
         "statuses": {k: v[0] for k, v in apps.STATUSES.items()}, "closed": sorted(apps.CLOSED - {"withdrawn"}),
@@ -578,7 +578,7 @@ async def process_save(request: Request, process_id: int, user: User = Depends(p
     process.draft_changed = published != definition
     db.commit()
     return JSONResponse({"ok": True, "definition": definition, "hints": wf.check(definition, db),
-                         "changed": process.draft_changed})
+                         "reference_errors": wf.reference_errors(definition), "changed": process.draft_changed})
 
 
 @app.post("/processes/{process_id:int}/publish", dependencies=[Depends(check_csrf)])
@@ -593,6 +593,9 @@ async def process_publish(request: Request, process_id: int, user: User = Depend
         return redirect(f"/processes/{process.id}")
     try:
         version = wf.publish(db, process, user, str(data.get("note", "")))
+    except wf.ProcessReferenceError as exc:
+        flash(request, str(exc), "error")
+        return redirect(f"/processes/{process.id}#pe-reference-errors")
     except wf.FormConditionBindingError as exc:
         flash(request, str(exc), "error")
         return redirect(f"/processes/{process.id}")

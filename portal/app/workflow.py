@@ -80,7 +80,7 @@ def _clean_condition(raw) -> dict | None:
         return None
     key = _s(raw.get("key"), 200)
     source = raw["source"]
-    if not key and source != "q":
+    if not key and source == "f":
         return None
     # Keep incomplete form conditions in the draft; publishing must not turn them into unconditional steps.
     condition = {"source": source, "key": key, "op": raw["op"], "value": _s(raw.get("value"), 500)}
@@ -154,7 +154,7 @@ def clean_request_items(raw) -> list[dict]:
 
 
 def clean_definition(raw) -> dict:
-    """Bereinigt den Prozess aus dem Editor (unbekannte Felder fallen weg, Sprünge nur auf vorhandene Schritte)."""
+    """Normalize a draft without dropping dangling references or changing its intended paths."""
     if isinstance(raw, str):
         try:
             raw = json.loads(raw)
@@ -226,18 +226,37 @@ def clean_definition(raw) -> dict:
             step["remind"] = src.get("remind") is not False
             step["on_expire"] = src.get("on_expire") if src.get("on_expire") in EXPIRE_ACTIONS else "notify"
         steps.append(step)
-    ids = {s["id"] for s in steps}
-    for step in steps:   # Sprünge auf gelöschte Schritte entfernen
-        if step.get("goto") and step["goto"] not in ids:
-            step["goto"] = ""
-        if step["type"] == "approval" and step["on_reject"] not in ids and step["on_reject"] != "end":
-            step["on_reject"] = "end"
-        cond = step.get("condition")
-        if cond and cond["source"] == "step" and cond["key"] not in ids:
-            step["condition"] = None
     end_status = raw.get("end_status") if raw.get("end_status") in CLOSED - {"withdrawn"} else "done"
     return {"steps": steps[:60], "end_status": end_status, "end_inform": bool(raw.get("end_inform", True)),
             "end_message": _s(raw.get("end_message"), 5000)}
+
+
+class ProcessReferenceError(ValueError):
+    """The draft needs explicit repair before it can become a new version."""
+
+
+def reference_errors(definition: dict) -> list[dict]:
+    """Report only definite structural errors, using stable step IDs, not their labels."""
+    steps = definition.get("steps", [])
+    ids = {s["id"] for s in steps}
+    result = []
+    for number, step in enumerate(steps, start=1):
+        checked = [
+            ("goto", step.get("goto"), "Danach", "Wähle einen Schritt oder „weiter mit dem nächsten Schritt“."),
+            ("on_reject", step.get("on_reject") if step.get("on_reject") != "end" else None,
+             "Bei Ablehnung", "Wähle ein Ziel oder ausdrücklich „Vorgang beenden“."),
+        ]
+        condition = step.get("condition") or {}
+        if condition.get("source") == "step":
+            checked.append(("condition.key", condition.get("key"), "Bedingung",
+                            "Wähle den Bezugsschritt neu oder schalte die Bedingung bewusst aus."))
+        for field, target, label, repair in checked:
+            if target == step["id"] or (target and target not in ids) or (field == "condition.key" and not target):
+                reason = "verweist auf den eigenen Schritt" if target == step["id"] else (
+                    "verweist auf einen fehlenden Schritt" if target else "hat keinen Bezugsschritt")
+                result.append({"step_id": step["id"], "field": field,
+                               "message": f"Schritt {number} „{step['name']}“: {label} {reason}. {repair}"})
+    return result
 
 
 def check(definition: dict, db=None) -> list[str]:
@@ -439,6 +458,9 @@ def legacy_title_references(resp: FormResponse) -> tuple[list[str], list[str]]:
 
 def publish(db, process: Process, actor: User, note: str) -> ProcessVersion:
     definition = definition_of(process)
+    errors = reference_errors(definition)
+    if errors:
+        raise ProcessReferenceError(errors[0]["message"])
     conditions, placeholders = _form_bindings(db, process, definition)
     if conditions:
         definition["form_condition_bindings"] = conditions
