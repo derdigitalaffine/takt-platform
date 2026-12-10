@@ -1,6 +1,7 @@
 """Interview evidence, resumability, access and the existing draft workflow."""
 import asyncio
 import json
+import re
 from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 
@@ -249,12 +250,35 @@ def test_explicit_ai_profile_can_extract_multiple_fields_and_denies_unauthorized
 
         monkeypatch.setattr("app.ai_provider.complete", mock_complete)
         def submit(version, command, answer="", **options):
-            return c.post(path + "/antwort", data={"csrf": token, "version":version, "command":command, "answer":answer, **options})
+            data = {"csrf": token, "version": version, "command": command, "answer": answer}
+            if command in {"ai", "ai_question"} and "provider_scope" not in options:
+                match = re.search(r'name="provider_scope" value="([a-f0-9]{64})"', c.get(path).text)
+                if match:
+                    data["provider_scope"] = match[1]
+            return c.post(path + "/antwort", data={**data, **options})
 
+        assert submit(1, "ai_question", provider_scope="").status_code == 409
         assert submit(1, "ai_question", include_role_context="1").status_code == 303
         assert "Wie landet ein Brief bei der Poststelle?" in c.get(path).text
         with SessionLocal() as db:
             before = db.get(KnowledgeInterview, row_id).state_json
+        stale_scope = re.search(r'name="provider_scope" value="([a-f0-9]{64})"', c.get(path).text)[1]
+        with SessionLocal() as db:
+            profile = db.get(AITaskProfile, "knowledge_interview")
+            profile.model_id = "fixture-after-change"
+            db.commit()
+        preserved = "Antwort bleibt nach dem Modellwechsel ungesendet."
+        rejected = submit(2, "ai", preserved, provider_scope=stale_scope)
+        assert rejected.status_code == 409 and rejected.headers["cache-control"] == "no-store, private"
+        assert preserved + "</textarea>" in rejected.text
+        assert "Es wurde nichts an die KI gesendet." in rejected.text and "Testprofil" in rejected.text
+        assert "Diese Antwort ohne KI speichern" in rejected.text
+        assert stale_scope not in rejected.text and "fixture-mocked" not in rejected.text
+        with SessionLocal() as db:
+            row = db.get(KnowledgeInterview, row_id)
+            assert row.version == 2 and row.state_json == before
+            db.get(AITaskProfile, "knowledge_interview").model_id = "gemma4:e4b"
+            db.commit()
         for answer in denied_answers:
             unrelated = submit(2, "ai", answer)
             assert unrelated.status_code == 422 and unrelated.headers["cache-control"] == "no-store, private"
