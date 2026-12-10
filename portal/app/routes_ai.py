@@ -286,14 +286,18 @@ def admin_ai_provider_save(
     name, model_id = name.strip()[:120], model_id.strip()[:200]
     if not name or not model_id:
         raise HTTPException(400, "Name und Modell-ID sind erforderlich.")
-    url = _validate_base_url(base_url)
     if provider_id:
         provider = _provider(db, provider_id)
+        # Bind the ID to this address even before the first saved chat: a
+        # temporary chat may already hold history for it in the browser.
+        if base_url.strip().rstrip("/") != provider.base_url.rstrip("/"):
+            flash(request, "Die Basis-URL eines bestehenden Providers bleibt fest. "
+                           "Für eine andere Adresse bitte einen neuen Provider anlegen.", "error")
+            return redirect(f"/admin/ai?edit={provider.id}")
     else:
-        provider = AIProvider()
+        provider = AIProvider(base_url=_validate_base_url(base_url))
         db.add(provider)
     provider.name = name
-    provider.base_url = url
     provider.model_id = model_id
     provider.active = active == "1"
     provider.stream_enabled = stream_enabled == "1"

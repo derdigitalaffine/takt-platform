@@ -293,6 +293,8 @@ Die Umschaltung wirkt nach wenigen Sekunden, ohne Neustart.
 3. Unter **Agenten und Modellzuweisungen** öffnen Sie **Wissen · Prozessinterviews**, wählen Provider und Modell ausdrücklich aus und speichern das Profil. Das allgemeine Chatmodell alleine aktiviert das KI-Interview nicht.
 4. Öffnen Sie im berechtigten Wissensraum ein neues Interview und prüfen Sie, ob **KI-Interview starten** angeboten wird. Der Interviewentwurf bleibt vor Veröffentlichung fachlich zu prüfen. Läuft Qdrant im Standard-Stack, ersetzt das weder Provider noch Profil oder Rechte.
 
+Die Basis-URL eines bereits gespeicherten Providers ist fest. Legen Sie für eine andere API-Adresse unter **Neuer Provider** einen getrennten Eintrag an und weisen Sie ihn den gewünschten Aufgabenprofilen zu. Bestehende Chats behalten ihre Provider-Zuordnung. Modell, Timeout und Zugangsdaten lassen sich am bestehenden Eintrag weiterhin bearbeiten.
+
 ![Aufgabenprofil für Prozessinterviews mit Auswahlfeldern für Provider und Modell](handbuch/bilder/admin-einstieg/ki-aufgabenprofile.webp)
 
 *Beispielkonfiguration mit Demo-Provider. Die angezeigten Modellmerkmale stammen aus dem Modellkatalog des jeweiligen Providers und sind keine allgemeine Freigabe.*

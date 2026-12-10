@@ -414,3 +414,69 @@ def test_async_chat_frontend_shows_progress_and_supports_abort():
     assert "prompt.addEventListener('keydown'" in js
     assert "ai-message-markdown" in js
     assert "event.preventDefault()" in js
+
+
+def test_admin_cannot_repoint_provider_even_before_first_saved_chat(monkeypatch):
+    _enable()
+    owner_id = _user("endpoint-bound-user@example.org")
+    admin = login(*ADMIN)
+    csrf = csrf_of(admin.get("/admin/ai").text)
+    first_url = "https://first.example.invalid/api"
+    second_url = "https://second.example.invalid/v1"
+    form = {"csrf": csrf, "name": "First endpoint", "base_url": first_url,
+            "model_id": "initial-model", "text_key": "old-test-key", "active": "1"}
+    assert admin.post("/admin/ai/provider", data=form).status_code == 303
+    with SessionLocal() as db:
+        provider = db.scalar(select(AIProvider).where(AIProvider.name == form["name"]))
+        provider_id = provider.id
+        assert db.scalar(select(AIConversation.id).where(AIConversation.provider_id == provider_id)) is None
+
+    rejected = admin.post("/admin/ai/provider", data={
+        **form, "provider_id": provider_id, "base_url": second_url,
+        "name": "Repointed", "text_key": "unaccepted-test-key",
+    })
+    edit_url = f"/admin/ai?edit={provider_id}"
+    assert rejected.status_code == 303 and rejected.headers["location"] == edit_url
+    page = admin.get(edit_url).text
+    assert "Für eine andere Adresse bitte einen neuen Provider anlegen." in page
+    assert 'aria-describedby="ai-base-help" readonly' in page
+
+    with SessionLocal() as db:
+        first = db.get(AIProvider, provider_id)
+        assert (first.name, first.base_url, decrypt(first.text_key_enc)) == (
+            form["name"], first_url, "old-test-key",
+        )
+        convo = AIConversation(owner_id=owner_id, provider_id=provider_id, title="Bestehender Chat")
+        db.add(convo)
+        db.flush()
+        chat_id = convo.id
+        db.add(AIMessage(conversation_id=chat_id, role="user", content="Synthetische alte Nachricht"))
+        db.commit()
+
+    # Ordinary edits and adding a distinct provider continue to work.
+    assert admin.post("/admin/ai/provider", data={
+        **form, "provider_id": provider_id, "base_url": first_url + "/",
+        "model_id": "updated-model", "text_key": "rotated-test-key",
+    }).status_code == 303
+    assert admin.post("/admin/ai/provider", data={
+        **form, "name": "Second endpoint", "base_url": second_url, "text_key": "",
+    }).status_code == 303
+    with SessionLocal() as db:
+        assert db.get(AIConversation, chat_id).provider_id == provider_id
+        assert decrypt(db.get(AIProvider, provider_id).text_key_enc) == "rotated-test-key"
+
+    calls = []
+
+    async def complete(provider, messages, **kwargs):
+        calls.append((provider.base_url, provider.model_id, [m["content"] for m in messages]))
+        return "Synthetische Antwort"
+
+    monkeypatch.setattr(ai_provider, "complete", complete)
+    user = login("endpoint-bound-user@example.org", "passwort-123")
+    csrf = csrf_of(user.get(f"/agent?chat={chat_id}").text)
+    response = user.post(f"/ki/{chat_id}/message", data={"csrf": csrf, "message": "Neue Nachricht"})
+    assert response.status_code == 303
+    assert len(calls) == 1
+    endpoint, model, content = calls[0]
+    assert (endpoint, model) == (first_url, "updated-model")
+    assert content[-2:] == ["Synthetische alte Nachricht", "Neue Nachricht"]
