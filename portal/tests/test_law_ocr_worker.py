@@ -23,6 +23,25 @@ def test_tesseract_tsv_preserves_coordinates_and_confidence():
                         "confidence": 91.5}
 
 
+@pytest.mark.parametrize("output", [
+    b"Satzung aus einem wirklich lesbaren Scan\n",
+    b"page_num\ttext\n1\tSatzung\n",
+    b"",
+])
+def test_tesseract_rejects_successful_process_without_word_table(monkeypatch, output):
+    # Tesseract can exit 0 and emit plain text if its `tsv` config is missing.
+    monkeypatch.setattr(worker.subprocess, "run", lambda *args, **kwargs:
+                        SimpleNamespace(returncode=0, stdout=output))
+    with pytest.raises(worker.OcrFailure, match="auswertbaren OCR-Positionsdaten"):
+        worker._tesseract(b"png")
+
+
+def test_empty_page_with_valid_word_table_is_preserved():
+    header = ("level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\t"
+              "left\ttop\twidth\theight\tconf\ttext\n")
+    assert worker._tsv_words(header) == ("", None, [])
+
+
 def test_source_hash_and_file_path_are_strict(tmp_path):
     original = b"irrelevant binary, only the worker reads it"
     key = "a" * 48
