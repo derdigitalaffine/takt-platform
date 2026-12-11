@@ -76,7 +76,10 @@
 .lex-diff-removed { border-left-color: var(--bs-danger); }
 .lex-diff p { text-align: left; white-space: pre-line; }
 
-.lex-archive-link { display: inline-flex; align-items: center; min-height: 2.75rem; white-space: normal; }
+.lex-archive-link, .lex-source-jump { display: inline-flex; align-items: center; min-height: 2.75rem; white-space: normal; }
+.lex-source { max-width: 52rem; overflow-wrap: anywhere; }
+#anlagen { scroll-margin-block-start: 5rem; }
+#anlagen:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 
 /* Schriftgröße */
 .lex.lex-size-1 { font-size: 1.15rem; } .lex.lex-size-2 { font-size: 1.28rem; } .lex.lex-size--1 { font-size: .95rem; }
