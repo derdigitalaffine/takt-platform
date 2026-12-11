@@ -1,0 +1,166 @@
+"""Verwaltungsinterne Preisauskunft. Nicht in Buchung, Quote oder Zahlung einbinden."""
+
+import json
+import re
+import unicodedata
+from datetime import date
+from hashlib import sha256
+
+from sqlalchemy import ForeignKey, String, UniqueConstraint, select
+from sqlalchemy.orm import Mapped, mapped_column
+
+from . import resources
+from .db import Base, LawText
+
+STATES = {"fixed": "Festbetrag", "free": "Unentgeltlich", "manual": "Manuell prüfen"}
+MAX_RULES = 250
+MISSING = {"state": "missing", "amount_cents": None, "label": "Keine passende Regel erfasst"}
+STALE = {"state": "manual", "amount_cents": None, "label": "Rechtsquelle erneut prüfen"}
+AMOUNT = re.compile(r"[0-9]{1,7}(?:[,.][0-9]{1,2})?")
+ISO = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+class ResourcePriceRule(Base):
+    __tablename__ = "resource_price_rules"
+    __table_args__ = (UniqueConstraint("resource_id", "tariff_id", "room_key", "usage_key", "valid_from"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    resource_id: Mapped[int] = mapped_column(ForeignKey("resources.id", ondelete="CASCADE"), index=True)
+    tariff_id: Mapped[int] = mapped_column(ForeignKey("resource_tariffs.id", ondelete="CASCADE"))
+    # "all" steht nur für die ganze Ressource, eine Teilraum-ID nur für genau diesen Teilraum.
+    room_key: Mapped[str] = mapped_column(String(24))
+    usage: Mapped[str] = mapped_column(String(80))
+    usage_key: Mapped[str] = mapped_column(String(160))
+    state: Mapped[str] = mapped_column(String(8))
+    amount_cents: Mapped[int | None]
+    valid_from: Mapped[str] = mapped_column(String(10))
+    valid_until: Mapped[str] = mapped_column(String(10))
+    # Fehlt die Quelle später, bleibt die Regel sichtbar, aber ohne Betrag in der Auskunft.
+    law_id: Mapped[int | None] = mapped_column(ForeignKey("law_texts.id", ondelete="SET NULL"))
+    source_anchor: Mapped[str] = mapped_column(String(160))
+    source_locator: Mapped[str] = mapped_column(String(160))
+    source_digest: Mapped[str] = mapped_column(String(64))
+
+
+def list_rules(db, res):
+    return list(db.scalars(select(ResourcePriceRule).where(ResourcePriceRule.resource_id == res.id)
+                           .order_by(ResourcePriceRule.tariff_id, ResourcePriceRule.room_key,
+                                     ResourcePriceRule.usage_key, ResourcePriceRule.valid_from)))
+
+
+def room_choices(res):
+    return {"all": "Ganze Ressource", **{str(unit.id): unit.name for unit in res.parts}}
+
+
+def source_choices(db, res):
+    choices = {}
+    for ref in resources.legal_raw(res):
+        law = db.get(LawText, ref["law_id"])
+        anchor = ref.get("anchor") or ""
+        if (law and law.published and not law.internal and
+                (not anchor or any(section.anchor == anchor for section in law.sections))):
+            choices[f"{law.id}:{anchor}"] = (law, anchor)
+    return choices
+
+
+def fingerprint(law):
+    # Einschließlich Gliederungsmodus und Geltung, die Leser:innen an derselben URL sehen.
+    fields = [getattr(law, name) or "" for name in ("body_md", "outline", "title", "issued_on", "valid_from", "valid_until")]
+    attachments = sorted((item.id, item.file, item.name, item.size) for item in law.attachments if not item.internal)
+    return sha256(json.dumps((fields, attachments), ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def when(raw):
+    if not ISO.fullmatch(raw):
+        raise ValueError("Bitte ein gültiges Datum wählen.")
+    try:
+        return date.fromisoformat(raw).isoformat()
+    except ValueError:
+        raise ValueError("Bitte ein gültiges Datum wählen.") from None
+
+
+def selection(res, data):
+    tariff = next((tariff for tariff in res.tariffs if str(tariff.id) == data.get("tariff_id")), None)
+    if tariff is None:
+        raise ValueError("Bitte eine Tarifgruppe dieser Ressource wählen.")
+    room = data.get("room_key") or ""
+    if room not in room_choices(res):
+        raise ValueError("Bitte genau eine Raumoption wählen.")
+    usage = " ".join(unicodedata.normalize("NFKC", data.get("usage") or "").split())
+    if not usage or len(usage) > 80:
+        raise ValueError("Bitte die Nutzungsart kurz und eindeutig benennen (höchstens 80 Zeichen).")
+    return tariff.id, room, usage, usage.casefold()
+
+
+def validate(res, data, sources, existing, editing_id=None):
+    tariff_id, room, usage, usage_key = selection(res, data)
+    start, end = when(data.get("valid_from") or ""), (data.get("valid_until") or "")
+    if end and when(end) <= start:
+        raise ValueError("Das Ende muss nach dem ersten Geltungstag liegen.")
+    src = sources.get(data.get("source") or "")
+    if src is None:
+        raise ValueError("Bitte eine veröffentlichte, an dieser Ressource verknüpfte Rechtsgrundlage wählen.")
+    law, anchor = src
+    if law.valid_from and start < law.valid_from:
+        raise ValueError("Die Regel beginnt vor der Geltung der verknüpften Rechtsgrundlage.")
+    if law.valid_until and (not end or end > law.valid_until):
+        raise ValueError("Die Regel darf nicht über die Geltung der Rechtsgrundlage hinausreichen.")
+    locator = " ".join((data.get("source_locator") or "").split())
+    if not locator or len(locator) > 160:
+        raise ValueError("Bitte die konkrete Fundstelle angeben, z. B. „Anlage 2, Zeile 4“.")
+    state = data.get("state")
+    raw = (data.get("amount") or "").strip()
+    if state == "fixed":
+        if not AMOUNT.fullmatch(raw):
+            raise ValueError("Bitte einen Eurobetrag ohne Tausendertrennzeichen eingeben (z. B. 125,50).")
+        euros, _, decimals = raw.replace(",", ".").partition(".")
+        amount = int(euros) * 100 + int(decimals.ljust(2, "0"))
+        if amount == 0:
+            raise ValueError("Bitte für einen bestätigten Nullbetrag „Unentgeltlich“ wählen.")
+    elif state in ("free", "manual") and not raw:
+        amount = 0 if state == "free" else None
+    else:
+        raise ValueError("Bitte einen gültigen Preisstatus wählen und den Betrag nur bei Festbetrag eingeben.")
+    key = tariff_id, room, usage_key
+    for other in existing:
+        if other.id != editing_id and (other.tariff_id, other.room_key, other.usage_key) == key and (
+            (not other.valid_until or start < other.valid_until) and (not end or other.valid_from < end)
+        ):
+            raise ValueError("Für diesen Tarif, Raum und Nutzungsart überschneidet sich die Geltung mit einer anderen Regel.")
+    return dict(tariff_id=tariff_id, room_key=room, usage=usage, usage_key=usage_key, state=state,
+                amount_cents=amount, valid_from=start, valid_until=end, law_id=law.id, source_anchor=anchor,
+                source_locator=locator, source_digest=fingerprint(law))
+
+
+def current_source(rule, choices):
+    src = choices.get(f"{rule.law_id}:{rule.source_anchor}")
+    if src:
+        law, anchor = src
+        if fingerprint(law) == rule.source_digest:
+            return f"/recht/{law.slug}" + (f"/{anchor}" if anchor else "")
+    return ""
+
+
+def row_status(rule, choices, rooms):
+    if rule.room_key not in rooms:
+        return "Raumoption fehlt"
+    if not current_source(rule, choices):
+        return "Rechtsquelle erneut prüfen"
+    return STATES.get(rule.state, "Manuell prüfen")
+
+
+def preview(res, data, rules, sources):
+    tariff_id, room, _usage, usage_key = selection(res, data)
+    day = when(data.get("am") or "")
+    hits = [rule for rule in rules if (rule.tariff_id, rule.room_key, rule.usage_key) == (tariff_id, room, usage_key)
+            and rule.valid_from <= day and (not rule.valid_until or day < rule.valid_until)]
+    if not hits:
+        return MISSING
+    if len(hits) != 1:
+        return {"state": "manual", "amount_cents": None, "label": "Mehrere passende Regeln: manuell prüfen"}
+    rule = hits[0]
+    source_url = current_source(rule, sources)
+    if not source_url:
+        return STALE | {"source_locator": rule.source_locator}
+    return dict(state=rule.state, amount_cents=rule.amount_cents, label=STATES[rule.state],
+                source_url=source_url, source_locator=rule.source_locator)

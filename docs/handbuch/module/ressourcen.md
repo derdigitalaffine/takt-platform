@@ -51,6 +51,13 @@ Unter `/r` (oder über die Homepage) stehen alle buchbaren Ressourcen – mit Fo
 
 ### Für die Verwaltung
 
+**Preisregeln (Auskunft):** Wenn eine Entgeltordnung je Tarifgruppe und Raum unterschiedliche Festbeträge vorsieht, kannst du sie in den Ressourceneinstellungen über **Preisregeln (Auskunft)** pflegen und am Stichtag prüfen. Verknüpfe zunächst den veröffentlichten Rechtstext und lege die Tarifgruppen und Teilräume in der Ressource an.
+
+- Eine Regel gilt für genau eine Tarifgruppe, eine Raumoption und eine eindeutig benannte Nutzungsart, z. B. Veranstaltung oder Aufbautag. „Ganze Ressource“ und einzelne Teilräume werden hier nicht addiert.
+- Trage „Gültig ab“, bei Bedarf „Nicht mehr gültig ab“ und die konkrete Fundstelle ein. Ändert sich die verknüpfte Quelle oder entfällt sie, muss die Regel vor einer erneuten Auskunft geprüft und gespeichert werden.
+- **Unentgeltlich** bedeutet einen ausdrücklich hinterlegten Nullbetrag. **Manuell prüfen** und **Keine passende Regel erfasst** ergeben keinen Preis. Die Auskunft erstellt keine Forderung und ändert weder Preise im Buchungsformular noch Freigabe, Zahlung und Kaution. Die Regeln gelten nur für diese Ressource und werden nicht mit den bestehenden Ressourcen-Kopien oder JSON-Exporten übertragen.
+
+
 - **Räume & Vermietung**: Kacheln mit offenen Anfragen, heutigen Übergaben/Rücknahmen und Unbezahltem; je Ressource der **Kalender** (Monat, Woche, Liste – Klick öffnet die Buchung) und die **Warteliste**. Oben die Navigation: Übersicht, Planer, Buchungen, Auswertung, Vereine, Kalender-Links, Feiertage.
 - **Neue Ressource**: Ein **Assistent** fragt Art (Vorlage, z. B. Bürgerhaus, Gruppenraum, Grillplatz, Gerät, Dienstwagen), Name, Ort, Größe, Preis und Zuständigkeit ab und setzt sinnvolle Startwerte. Eine **Checkliste** auf der Bearbeitungsseite zeigt, was vor dem Freischalten noch fehlt.
 - **Bearbeiten** (Recht „Ressourcen“ oder als Zuständige:r): Reiter Allgemein, Zeiten & Regeln, Räume & Preise, Tarife & Zusatzleistungen, Angaben, Zahlung & Storno, Zuständig & Ablage, **Erinnerungen & Warteliste**, Sperrzeiten, Fotos & Nutzungsordnung (Fotos mehrere auf einmal hineinziehen, werden automatisch verkleinert; Reihenfolge, Titelbild und Bildunterschrift direkt dort). „Aktiv“ und „im öffentlichen Katalog“ schalten die Ressource frei. Ungespeicherte Änderungen werden angezeigt. Über „…“: **Kopie anlegen** (z. B. weiterer Raum mit gleichen Preisen) und **als Datei exportieren** (Import in der Übersicht – etwa für eine andere Verbandsgemeinde).

@@ -11,9 +11,11 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 from starlette.datastructures import UploadFile  # das liefert request.form() (nicht fastapi.UploadFile)
 from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import forms as fm, holidays, links, payments as pay, photos, res_admin, res_clubs, res_wait, resources as rs, shares as sh
+from . import resource_price_rules as price_rules
 from .config import settings
 from .db import (
     CustomHoliday, Group, Resource, ResourceBooking, ResourceCalendar, ResourceClosure, ResourceClub, ResourceExtra,
@@ -231,6 +233,77 @@ def resource_edit(request: Request, rid: int, user: User = Depends(current_user)
                   checklist=res_admin.checklist(res), fresh=request.query_params.get("neu") == "1",
                   groups=_groups(db), dms_areas=dms_areas, price=rs.money_input, pay_methods=pay.METHODS,
                   closures=[(c, (to_local(c.ends_at) - timedelta(seconds=1)).date()) for c in res.closures])
+
+
+# Die beratende Preisauskunft ist bewusst ein eigener Verwaltungsweg ohne Aufruf der Buchungsquote.
+@app.get("/resources/{rid:int}/preisregeln")
+def resource_price_rules(request: Request, rid: int, regel: int | None = None,
+                         user: User = Depends(current_user), db: Session = Depends(get_db)):
+    res, _ = _res(db, rid, user, 3)
+    rules = price_rules.list_rules(db, res)
+    selected = next((row for row in rules if row.id == regel), None)
+    if regel is not None and selected is None:
+        raise HTTPException(404, "Preisregel nicht gefunden.")
+    return _price_rule_page(request, db, user, res, rules, selected=selected, probe=request.query_params)
+
+
+def _price_rule_page(request, db, user, res, rules, *, selected=None, probe=None, draft=None, error=""):
+    sources = price_rules.source_choices(db, res) if "laws" in enabled_modules() else {}
+    rooms = price_rules.room_choices(res)
+    preview, probe_error = None, ""
+    if probe and "am" in probe:
+        try:
+            preview = price_rules.preview(res, probe, rules, sources)
+        except ValueError as exc:
+            probe_error = str(exc)
+    if draft is None:
+        draft = {} if selected is None else {
+            **{name: getattr(selected, name) for name in ("room_key", "usage", "state", "valid_from",
+                                                          "valid_until", "source_locator")},
+            "tariff_id": str(selected.tariff_id), "source": f"{selected.law_id}:{selected.source_anchor}",
+            "amount": rs.money_input(selected.amount_cents) if selected.state == "fixed" else "",
+        }
+    return render(request, "resource_price_rules.html", user, res=res, rules=rules, selected=selected, form=draft,
+                  rooms=rooms, sources=sources, error=error, probe=probe or {}, probe_error=probe_error, quote=preview,
+                  states=price_rules.STATES, tariffs={tariff.id: tariff.name for tariff in res.tariffs},
+                  statuses={row.id: price_rules.row_status(row, sources, rooms) for row in rules},
+                  money=pay.money)
+
+
+@app.post("/resources/{rid:int}/preisregeln", dependencies=[Depends(check_csrf)])
+async def resource_price_rule_save(request: Request, rid: int, user: User = Depends(current_user),
+                                    db: Session = Depends(get_db)):
+    res, _ = _res(db, rid, user, 3)
+    raw = await request.form()
+    # Eine Datei kann kein Preisregel-Feld sein.
+    data = {key: value for key, value in raw.items() if isinstance(value, str)}
+    rules = price_rules.list_rules(db, res)
+    rule_id = data.get("rule_id", "")
+    selected = next((row for row in rules if str(row.id) == rule_id), None)
+    if rule_id and selected is None:
+        raise HTTPException(404, "Preisregel nicht gefunden.")
+    if data.get("action") == "delete" and selected is not None:
+        db.delete(selected)
+        db.commit()
+        flash(request, "Preisregel entfernt. Buchungspreise sind unverändert.", "success")
+        return redirect(f"/resources/{rid}/preisregeln")
+    sources = price_rules.source_choices(db, res) if "laws" in enabled_modules() else {}
+    try:
+        if selected is None and len(rules) >= price_rules.MAX_RULES:
+            raise ValueError("Für diese Ressource sind bereits zu viele Preisregeln hinterlegt.")
+        values = price_rules.validate(res, data, sources, rules, editing_id=selected.id if selected else None)
+        if selected is None:
+            db.add(price_rules.ResourcePriceRule(resource_id=rid, **values))
+        else:
+            for key, value in values.items():
+                setattr(selected, key, value)
+        db.commit()
+    except (ValueError, IntegrityError) as exc:
+        db.rollback()
+        reason = "Diese Preisregel wurde zwischenzeitlich geändert. Bitte erneut prüfen." if isinstance(exc, IntegrityError) else str(exc)
+        return _price_rule_page(request, db, user, res, rules, selected=selected, draft=data, error=reason)
+    flash(request, "Preisregel gespeichert. Buchungspreise sind unverändert.", "success")
+    return redirect(f"/resources/{rid}/preisregeln")
 
 
 def _clean_list(raw: str, limit: int = 100) -> list:
