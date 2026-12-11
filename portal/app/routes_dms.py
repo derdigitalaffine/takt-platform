@@ -3,6 +3,7 @@
 import io
 import re
 from datetime import datetime
+from pathlib import Path
 from urllib.parse import urlencode
 
 from fastapi import Depends, HTTPException, Request
@@ -12,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from . import dms_lifecycle as lifecycle, trash, csvsafe, applications as apps, dms, forms as fm
 from .db import (
-    LOCAL_TZ, DmsAccess, DmsArea, DmsLog, DmsRecord, DmsSearch, Group, Person, User, utcnow,
+    LOCAL_TZ, DmsAccess, DmsArea, DmsFile, DmsLog, DmsRecord, DmsSearch, Group, Person, User, utcnow,
 )
 from .main import app, check_csrf, current_user, enabled_modules, flash, get_db, redirect, render, safe_next
 from .routes_forms import SAFE_MIME
@@ -194,15 +195,25 @@ def _send(path, name: str, mime: str, preview: bool = False):
                                  "X-Frame-Options": "SAMEORIGIN" if inline else "DENY", "X-Content-Type-Options": "nosniff"})
 
 
+def read_stored_dms_file(db: Session, user: User, record_id: int, file_id: int) -> tuple[DmsFile, Path]:
+    """Resolve an ordinary stored file with the same current rights as its download.
+
+    This does not grant access in the calling module or authorize a different
+    kind of DMS attachment, e.g. a file from a linked application form.
+    """
+    record, _ = _record(db, user, record_id)
+    row = db.scalar(select(DmsFile).where(DmsFile.id == file_id, DmsFile.record_id == record.id))
+    if row is not None:
+        path = dms.files_dir(record.id) / row.file
+        if path.is_file():
+            return row, path
+    raise HTTPException(404, "Datei nicht gefunden.")
+
+
 @app.get("/dms/r/{record_id:int}/files/{file_id:int}")
 def dms_file(record_id: int, file_id: int, preview: bool = False, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    record, _ = _record(db, user, record_id)
-    f = next((x for x in record.files if x.id == file_id), None)
-    path = dms.files_dir(record.id) / f.file if f else None
-    if f is None or not path.is_file():
-        raise HTTPException(404, "Datei nicht gefunden.")
-    return _send(path, f.name, f.mime, preview)
-
+    row, path = read_stored_dms_file(db, user, record_id, file_id)
+    return _send(path, row.name, row.mime, preview)
 
 @app.get("/dms/r/{record_id:int}/case/{src}/{name}")
 def dms_case_file(record_id: int, src: str, name: str, preview: bool = False, user: User = Depends(current_user), db: Session = Depends(get_db)):

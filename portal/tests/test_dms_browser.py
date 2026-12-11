@@ -88,3 +88,46 @@ def test_design_system_filter_reset_preserves_folder_archive(db,folders):
     assert 'name="state" value="archive"' in page.text
     assert 'ds-filter-chip' in page.text and 'ds-empty' in page.text
     assert 'ds-page-header' in page.text
+
+
+def test_stored_file_resolution_follows_current_dms_read_rights(db, folders):
+    from fastapi import HTTPException
+    from app.routes_dms import read_stored_dms_file
+
+    reader, root, child, hidden, records, pdf, _ = folders
+    record = records[1]
+    c = login(reader.email, 'dms-browser-test')
+    url = f'/dms/r/{record.id}/files/{pdf.id}'
+
+    def both_denied(status):
+        with pytest.raises(HTTPException) as exc:
+            read_stored_dms_file(db, reader, record.id, pdf.id)
+        assert exc.value.status_code == status
+        assert c.get(url).status_code == status
+
+    item, path = read_stored_dms_file(db, reader, record.id, pdf.id)
+    assert item.id == pdf.id and item.record_id == record.id
+    assert path.is_file()
+    contents = path.read_bytes()
+    assert c.get(url).content == contents
+    with pytest.raises(HTTPException) as exc:
+        read_stored_dms_file(db, reader, records[0].id, pdf.id)
+    assert exc.value.status_code == 404
+
+    record.area_id = hidden.id
+    db.commit()
+    both_denied(404)  # The user has other DMS rights, not this moved record.
+    record.area_id = child.id
+    db.commit()
+    assert c.get(url).status_code == 200
+    path.unlink()
+    both_denied(404)
+
+    path.write_bytes(contents)
+    assert c.get(url).status_code == 200
+    settings(module_dms='0')
+    try:
+        both_denied(404)
+    finally:
+        settings(module_dms='1')
+    assert c.get(url).status_code == 200
