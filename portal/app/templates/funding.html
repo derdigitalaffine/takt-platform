@@ -46,6 +46,21 @@
     <dt>Federführung</dt><dd>{{ assignees.get(project.lead_id, "Zuordnung prüfen" if project.lead_id else "Nicht hinterlegt") }}</dd>
     <dt>Vertretung</dt><dd class="mb-0">{{ assignees.get(project.deputy_id, "Zuordnung prüfen" if project.deputy_id else "Nicht hinterlegt") }}</dd>
   </dl>
+  {% if not (edit_unit or edit_assignment or edit_source or edit_status) %}
+  {% if review_current %}
+    <p class="card card-body">Die Prüfung des aktuellen Vorhabenstands ist intern vermerkt. Das ist keine Bewilligung oder Fristbestätigung.</p>
+  {% elif project.applicant_id in scope.review %}
+    <section class="card card-body mb-3" aria-labelledby="funding-review-heading">
+      <h2 class="h5" id="funding-review-heading">Vorhabenstand prüfen</h2>
+      <p>Der Vermerk gilt nur für diesen Stand. Er löst weder eine Bewilligung noch eine Einreichung oder Nachricht aus.</p>
+      <form method="post" action="{{ root }}/{{ project.id }}/pruefung">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="version" value="{{ project.version }}">
+        <button class="btn btn-outline-primary" type="submit">Prüfung intern vermerken</button>
+      </form>
+    </section>
+  {% endif %}
+  {% endif %}
   {% if edit_unit %}
   <section class="card card-body mb-3" aria-labelledby="funding-unit-heading">
     <h2 class="h5" id="funding-unit-heading">Zuständige Einheit ändern</h2>
@@ -196,6 +211,8 @@
         {% elif event.action == "created" %}Vorhaben angelegt
         {% elif event.action == "procedure_added" %}Förderverfahren erfasst
         {% elif event.action == "program_source_changed" %}Programmquelle geändert
+        {% elif event.action == "project_reviewed" %}
+          Interne Prüfung vermerkt (Stand {{ event.reviewed_version }})
         {% elif event.action == "procedure_status_changed" %}
           Interner Verfahrensstatus geändert{% if event.procedure_id in procedure_names %}: {{ procedure_names[event.procedure_id] }}{% endif %}
           (von {{ status_labels.get(event.previous_status, "Nicht eingestuft") }} zu {{ status_labels.get(event.next_status, "Nicht eingestuft") }})

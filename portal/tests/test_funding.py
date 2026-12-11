@@ -185,7 +185,8 @@ def test_procedure_uses_optimistic_version_and_atomic_audit(db, funding_fixture)
                            .order_by(FundingEvent.id))) == ["created", "procedure_added"]
 
 
-def test_existing_org_role_admin_issues_and_revokes_exact_mandates(db, funding_fixture):
+@pytest.mark.parametrize("role", ("funding_read", "funding_review"))
+def test_existing_org_role_admin_issues_and_revokes_exact_mandates(db, funding_fixture, role):
     vg, _, _, unit, _, users = funding_fixture
     settings(module_funding="1")
     recipient = users[3]
@@ -196,7 +197,7 @@ def test_existing_org_role_admin_issues_and_revokes_exact_mandates(db, funding_f
         state = db.get(OrgState, 1)
         db.refresh(state)
         return c.post("/admin/organization", data=dict(csrf=csrf_of(c.get("/").text), version=state.version,
-                      action=action, org_id=node.id, role="funding_read", target=target,
+                      action=action, org_id=node.id, role=role, target=target,
                       include_children="1", **extra))
 
     assert grant(manager, vg, "user:" + str(recipient.id)).status_code == 403
@@ -526,7 +527,41 @@ def test_assignment_columns_migrate_legacy_projects_and_events(tmp_path, monkeyp
                 "SELECT version, lead_id, deputy_id FROM funding_projects"
             ).one() == (3, None, None)
             assert conn.exec_driver_sql(
-                "SELECT action, previous_assignee_id, next_assignee_id FROM funding_events"
-            ).one() == ("created", None, None)
+                "SELECT action, previous_assignee_id, next_assignee_id, reviewed_version FROM funding_events"
+            ).one() == ("created", None, None, None)
     finally:
         scratch.dispose()
+
+
+def test_review_mandate_is_independent_and_confirms_only_current_project(db, funding_fixture):
+    vg, og, _, unit, subunit, (owner, reviewer, foreign, _) = funding_fixture
+    settings(module_funding="1")
+    capture, review, other = map(connect, [owner, reviewer, foreign])
+    path = post_project(capture, vg.id, unit.id, "Prüfvorhaben").headers["location"]
+    outside = post_project(other, og.id, subunit.id, "Fremdvorhaben").headers["location"]
+    assert capture.post(path + "/pruefung", data={"csrf":csrf_of(capture.get(path).text),"version":"1"}).status_code == 403
+    db.add_all([
+        OrgRoleGrant(org_id=vg.id,user_id=reviewer.id,role="funding_review",include_children=False),
+        OrgRoleGrant(org_id=og.id,user_id=foreign.id,role="funding_review",include_children=False),
+    ])
+    db.commit()
+    assert "Prüfung intern vermerken" in review.get(path).text
+    assert review.get(ROOT + "/neu").status_code == 403
+    assert review.get(outside).status_code == 404
+    assert review.post(outside + "/pruefung", data={"csrf":csrf_of(review.get(path).text),"version":"1"}).status_code == 404
+    assert review.post(path + "/pruefung", data={"version":"1"}).status_code == 400
+    token = csrf_of(review.get(path).text)
+    assert review.post(path + "/pruefung", data={"csrf":token,"version":"1"}).status_code == 303
+    assert review.post(path + "/pruefung", data={"csrf":token,"version":"1"}).status_code == 409
+    assert "aktuellen Vorhabenstands" in capture.get(path).text
+    event = db.scalar(select(FundingEvent).where(FundingEvent.action == "project_reviewed"))
+    assert event.reviewed_version == 2 and event.actor_id == reviewer.id
+    assert capture.post(path + "/verfahren", data={
+        "csrf":csrf_of(capture.get(path).text), "version":"2", "program":"Musterförderung", "authority":"Beispielstelle"
+    }).status_code == 303
+    viewed = review.get(path).text
+    assert "Prüfung intern vermerken" in viewed and "Interne Prüfung vermerkt" in viewed
+    assert "aktuellen Vorhabenstands" not in viewed
+    db.add(OrgRoleGrant(org_id=vg.id,user_id=reviewer.id,role="funding_capture",include_children=False))
+    db.commit()
+    assert review.post(path + "/pruefung", data={"csrf":token,"version":"3"}).status_code == 403
