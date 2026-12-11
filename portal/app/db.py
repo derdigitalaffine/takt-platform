@@ -3083,6 +3083,7 @@ DEFAULT_SETTINGS = {
 _NEW_COLUMNS = {
     # NULL means old data: "public = false" may be an explicit revocation.
     "signage_offices": {"display_visible": "BOOLEAN"},
+    "funding_procedures": {"program_source_url": "VARCHAR(1000)", "program_source_checked": "DATE"},
     "funding_events": {
         "previous_unit_id": "INTEGER REFERENCES organizations(id) ON DELETE SET NULL",
         "next_unit_id": "INTEGER REFERENCES organizations(id) ON DELETE SET NULL",

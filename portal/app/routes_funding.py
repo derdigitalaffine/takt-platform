@@ -1,4 +1,5 @@
 """Authenticated, opt-in and municipality-scoped funding workspace."""
+from datetime import datetime
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request
@@ -7,7 +8,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
 from . import funding
-from .db import User
+from .db import LOCAL_TZ, User
 from .funding_models import FundingEvent, FundingProcedure, FundingProject
 from .main import app, check_csrf, current_user, enabled_modules, flash, get_db, redirect, render
 
@@ -195,3 +196,58 @@ async def funding_procedure_create(project_id: UUID, request: Request,
                       error="Das Vorhaben wurde inzwischen geändert. Prüfen Sie den aktuellen Stand, bevor Sie erneut speichern.")
     flash(request, "Förderverfahren intern erfasst. Es wurde nichts eingereicht.")
     return redirect(f"{ROOT}/{project.id}")
+
+def procedure_in_project(db, project, procedure_id):
+    row = db.get(FundingProcedure, procedure_id.hex)
+    if row is None or row.project_id != project.id:
+        raise HTTPException(404)
+    return row
+
+
+def source_page(request, user, db, scope, project, procedure, *, fields=None, error=None, status=200):
+    if fields is None:
+        fields = {"url": procedure.program_source_url or "",
+                  "checked": procedure.program_source_checked.isoformat() if procedure.program_source_checked else ""}
+    return detail(request, user, db, scope, project, status=status, fields={}, edit_source=procedure,
+                  source_fields=fields, source_stale=status == 409, error=error)
+
+
+@app.get(ROOT + "/{project_id}/verfahren/{procedure_id}/quelle")
+def funding_source_edit(project_id: UUID, procedure_id: UUID, request: Request,
+                        user: User = Depends(current_user), db: Session = Depends(get_db)):
+    scope, project = editable_project(db, user, project_id)
+    return source_page(request, user, db, scope, project, procedure_in_project(db, project, procedure_id))
+
+
+@app.post(ROOT + "/{project_id}/verfahren/{procedure_id}/quelle", dependencies=[Depends(check_csrf)])
+async def funding_source_update(project_id: UUID, procedure_id: UUID, request: Request,
+                                 user: User = Depends(current_user), db: Session = Depends(get_db)):
+    scope, project = editable_project(db, user, project_id)
+    procedure = procedure_in_project(db, project, procedure_id)
+    form = await request.form()
+    fields = {"url": bounded(form, "url", 1000), "checked": bounded(form, "checked", 10)}
+    if any(len(form.getlist(key)) != 1 for key in fields):
+        return source_page(request, user, db, scope, project, procedure, fields=fields,
+                           error="Programmquelle und Prüfdatum eindeutig übermitteln.", status=422)
+    conflict = "Das Vorhaben wurde inzwischen geändert. Prüfen Sie die aktuelle Programmquelle vor dem Speichern."
+    if allowed_int(form.get("version")) != project.version:
+        return source_page(request, user, db, scope, project, procedure, fields=fields, error=conflict, status=409)
+    try:
+        url, checked = funding.program_source(**fields, today=datetime.now(LOCAL_TZ).date())
+    except ValueError as exc:
+        return source_page(request, user, db, scope, project, procedure, fields=fields, error=str(exc), status=422)
+    link = f"{ROOT}/{project.id}#procedure-{procedure.id}"
+    if (url, checked) != (procedure.program_source_url, procedure.program_source_checked):
+        project.version += 1
+        procedure.program_source_url = url
+        procedure.program_source_checked = checked
+        audit(db, project, user, "program_source_changed")
+        try:
+            db.commit()
+        except StaleDataError:
+            db.rollback()
+            scope, project = editable_project(db, user, project_id)
+            procedure = procedure_in_project(db, project, procedure_id)
+            return source_page(request, user, db, scope, project, procedure, fields=fields, error=conflict, status=409)
+        flash(request, "Programmquelle intern gespeichert. TAKT hat den Link nicht aufgerufen.")
+    return redirect(link)
