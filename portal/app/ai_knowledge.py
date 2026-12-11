@@ -6,7 +6,6 @@ every request, including citations shown to the user.
 """
 import re
 import hashlib
-from datetime import date
 from sqlalchemy import select, or_
 
 from .ai_models import AIKnowledge, AILawSource
@@ -43,18 +42,11 @@ def terms(question: str) -> list[str]:
 
 
 def requested_day(question: str) -> str | None:
-    m = _DAY_RE.search(question)
-    if m:
-        try:
-            return date.fromisoformat(m.group(1)).isoformat()
-        except ValueError:
-            return None
-    m = _DE_DAY_RE.search(question)
-    if m:
-        try:
-            return date(int(m[3]), int(m[2]), int(m[1])).isoformat()
-        except ValueError:
-            return None
+    """Distinguish no date from a date that the edition resolver must reject."""
+    if match := _DAY_RE.search(question):
+        return match.group(1)
+    if match := _DE_DAY_RE.search(question):
+        return f"{match[3]}-{match[2]}-{match[1]}"
     return None
 
 
@@ -103,14 +95,11 @@ def retrieve(db, user, question: str, limit: int = 5) -> list[dict]:
             if not ai_source_policy.law_included(db, law, cfg=cfg):
                 continue
             if day:
-                version = laws.version_for_date(law, day, include_internal=True)
-                if version is None and law.valid_from and day < law.valid_from:
+                edition = laws.resolve_dated_edition(law, day, include_internal=user.can("laws"))
+                if edition.status not in {"current", "historical"}:
                     continue
+                version = edition.version
                 if version is not None:
-                    if version.internal and not user.can("laws"):
-                        continue
-                    if not version.public:
-                        continue
                     segments = [
                         (v.section.number, v.section.title, v.section.plain, v.section.anchor)
                         for v in laws.tree_of(version.body_md, law.outline)[1] if v.section.kind != "group"
