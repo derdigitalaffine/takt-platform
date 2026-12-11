@@ -604,3 +604,49 @@ def test_native_quote_does_not_replace_a_stale_room_selection():
     with SessionLocal() as db:
         assert db.scalar(select(ResourceBooking).where(ResourceBooking.resource_id == rid)) is None
     assert not mails(email)
+
+
+def test_public_quote_without_applicable_tariff_shows_no_fallback_price():
+    rid = make_resource("Saal Tarifauswahl Regression", units="day", mode="instant",
+                        price_day=14000, deposit_cents=5000)
+    other_rid = make_resource("Fremde Tarifauswahl Regression", units="day", mode="instant")
+    with SessionLocal() as db:
+        res = db.get(Resource, rid)
+        other = db.get(Resource, other_rid)
+        res.tariffs.extend([ResourceTariff(name="Ermäßigt", percent=50),
+                            ResourceTariff(name="Ehemalig", percent=25)])
+        db.flush()
+        standard, reduced, removed = (tariff.id for tariff in res.tariffs)
+        foreign = other.tariffs[0].id
+        res.tariffs.remove(res.tariffs[2])
+        db.commit()
+
+    slug = slug_of(rid)
+    path = "/r/" + slug
+    c = client()
+    date = day(10).isoformat()
+    body = {"mode": "day", "date_from": date, "date_to": date}
+    data = {"csrf": csrf_of(c.get(path).text), **body}
+    for tid, cents in ((standard, 19000), (reduced, 12000)):
+        q = c.post(path + "/quote", data={**data, "tariff": tid}).json()
+        assert q["ok"] and q["total_cents"] == cents
+        assert [line["kind"] for line in q["lines"]] == ["rent", "deposit"]
+    for tid in ("", removed, foreign):
+        q = c.post(path + "/quote", data={**data, "tariff": tid}).json()
+        assert not q["ok"] and not q["lines"]
+        assert q["total_cents"] is None and q["total"] is None and q["deposit"] is None
+        assert not q["cancel_only"] and not q["waitlist"]
+        assert "Bitte einen Tarif wählen." in q["errors"]
+
+    email = "stale-tariff@example.org"
+    failed = public_book(c, slug, body, tariff=removed, email=email, action="add")
+    assert failed.status_code == 200 and "Bitte einen Tarif wählen." in failed.text
+    assert date in failed.text
+    assert not mails(email)
+    with SessionLocal() as db:
+        assert db.scalar(select(ResourceBooking).where(ResourceBooking.resource_id == rid)) is None
+
+    admin = login(*ADMIN)
+    admin_page = admin.get(f"/resources/{rid}/book")
+    q = admin.post(path + "/quote?staff=1", data={**body, "csrf": csrf_of(admin_page.text)}).json()
+    assert q["ok"] and q["total_cents"] == 19000
