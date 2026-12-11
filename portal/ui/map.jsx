@@ -13,7 +13,7 @@ const tools=[['line','Strecke','route'],['polygon','Fläche','draw-polygon'],['r
 const icon=name=><i className={`fa-solid fa-${name}`} aria-hidden="true"/>;
 function App(){
   const [api,setApi]=useState(window.MapWorkspace),[state,setState]=useState(null);
-  const [view,setView]=useState(JSON.parse(document.getElementById('map-bundle').textContent).plan?'plan':'layers'),[scheme,setScheme]=useState(document.documentElement.dataset.bsTheme||'light');
+  const [view,setView]=useState(JSON.parse(document.getElementById('map-bundle').textContent).plan?.pdf?'plan':'layers'),[scheme,setScheme]=useState(document.documentElement.dataset.bsTheme||'light');
   const [snap,setSnap]=useState(false),[scale,setScale]=useState('auto'),[radius,setRadius]=useState(100),[error,setError]=useState('');
   const [confirmClear,setConfirmClear]=useState(false);
   useEffect(()=>{
@@ -42,10 +42,9 @@ function App(){
     <Stack gap="sm" className="map-workspace">
       {state.dirty&&<Badge variant="light" color="orange">Ungespeichert</Badge>}
       <nav className="map-workspace-nav" aria-label="Kartenbereiche">
-        {[['layers','Ebenen','layer-group'],['tools','Messen & Zeichnen','ruler-combined'],['parcels','Flurstücke','vector-square'],...(plan?[['plan','Plan & Recht','scale-balanced']]:[])].map(([key,label,i])=><Button key={key} variant={view===key?'light':'subtle'} leftSection={icon(i)} aria-pressed={view===key} onClick={()=>setView(key)}>{label}</Button>)}
+        {[['layers','Ebenen','layer-group'],['tools','Messen & Zeichnen','ruler-combined'],['parcels','Flurstücke','vector-square'],...(plan?.pdf?[['plan','Planzeichnung','file-pdf']]:[])].map(([key,label,i])=><Button key={key} variant={view===key?'light':'subtle'} leftSection={icon(i)} aria-pressed={view===key} onClick={()=>setView(key)}>{label}</Button>)}
       </nav>
       {error&&<Alert color="red" role="alert">{error}</Alert>}
-      {plan&&view!=='plan'&&<Paper withBorder p="xs"><Text size="xs" c="dimmed">Planbezug</Text><Button variant="subtle" className="map-plan-shortcut" onClick={()=>setView('plan')}>{plan.title}</Button></Paper>}
       {view==='tools'&&<>
         <Text size="sm" c="dimmed">Werkzeug wählen und Punkte in der Karte setzen. Die Messwerte erscheinen direkt beim Zeichnen.</Text>
         <SimpleGrid cols={2} spacing="xs">{tools.map(([key,label,i])=><Button key={key} variant={state.sketch?.mode===key?'filled':'light'} leftSection={icon(i)} disabled={state.features.length>=500} aria-pressed={state.sketch?.mode===key} onClick={()=>act(()=>state.sketch?.mode===key?api.draw.cancel():api.start(key))}>{label}</Button>)}</SimpleGrid>
@@ -74,10 +73,9 @@ function App(){
         <Group gap="xs"><Button variant="default" disabled={!state.features.length} onClick={()=>act(()=>api.download())}>GeoJSON exportieren</Button><Button variant="subtle" onClick={()=>api.click('draw-import')}>GeoJSON importieren</Button></Group>
         {!state.canSave&&<Text size="xs" c="dimmed">Sie arbeiten lokal in diesem Browser. Zum dauerhaften Speichern bitte anmelden oder die Zeichnungen herunterladen.</Text>}
       </>}
-      {view==='plan'&&plan&&<Stack gap="sm"><Text fw={700}>{plan.title}</Text>{plan.version&&<Text size="sm">{plan.version}</Text>}<Text size="sm" c="dimmed">{plan.valid_from?`Gültig ab ${plan.valid_from}`:''}{plan.valid_until?` · bis ${plan.valid_until}`:''}</Text>
-        <Button component="a" href={plan.url} leftSection={icon('scale-balanced')}>Rechtstext öffnen</Button>
-        {plan.pdf&&<><Button component="a" href={plan.pdf} target="_blank" rel="noopener" variant="light">PDF-Plan öffnen</Button><iframe className="map-plan-pdf" src={plan.pdf} title={plan.pdf_label||'PDF-Plan'}/></>}
-        {plan.geometry&&<Text size="xs" c="dimmed">Der violette Umriss zeigt den hinterlegten Geltungsbereich. Die PDF wird als Dokument angezeigt.</Text>}
+      {view==='plan'&&plan?.pdf&&<Stack gap="sm">
+        <Button component="a" href={plan.pdf} target="_blank" rel="noopener" variant="light">PDF-Plan öffnen</Button>
+        <iframe className="map-plan-pdf" src={plan.pdf} title={plan.pdf_label||'PDF-Plan'}/>
       </Stack>}
     </Stack>
     {createPortal(<Stack gap="xs" className="map-workspace map-output-actions">

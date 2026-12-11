@@ -69,6 +69,54 @@ def test_versions_keep_boundary_and_access(db,plan):
     assert c.get(f'/karte/recht/{law.id}?version={version.id}').status_code==200
 
 
+
+@pytest.mark.parametrize(('place', 'area'), [
+    ('Fiktivstadt West', AREA),
+    ('Fiktivstadt Ost', {'type': 'Polygon', 'coordinates': [
+        [[13.38, 52.51], [13.4, 52.51], [13.4, 52.53], [13.38, 52.51]],
+    ]}),
+])
+def test_plan_panel_keeps_exact_edition_and_legal_dates(db, plan, place, area):
+    law, _, _, _, _ = plan
+    law.title = f'Originalplan · {place}'
+    law.valid_from = '2024-01-15'
+    law.version_note = 'Ursprungsfassung'
+    law.body_md = '# Originalplan\n\n### § 1 Textliche Festsetzungen\nNur im historischen Text.'
+    law.map_json = json.dumps({'geometry': area})
+    laws.snapshot(db, law, public=True, valid_until='2026-10-01')
+    db.flush()
+    version = db.scalar(select(LawVersion).where(LawVersion.law_id == law.id))
+    law.valid_from = '2026-10-01'
+    law.title = 'Neuer Titel'
+    law.version_note = 'Geänderte Fassung'
+    law.body_md = '# Neuer Plan\n\n### § 1 Textliche Festsetzungen\nNur im aktuellen Text.'
+    db.commit()
+
+    browser = client()
+    edition_url = f'/recht/{law.slug}/fassung/{version.id}'
+    map_url = f'/karte/recht/{law.id}?version={version.id}'
+    at_date = browser.get(f'/recht/{law.slug}?am=2025-11-11', follow_redirects=False)
+    assert at_date.headers['Location'] == edition_url
+    assert map_url in browser.get(edition_url).text
+    response = browser.get(map_url)
+    assert response.status_code == 200 and response.headers['Cache-Control'] == 'private, no-store'
+    assert f'href="{edition_url}">Rechtstext dieser Fassung lesen</a>' in response.text
+    assert f'Originalplan · {place}' in response.text
+    assert json.dumps(area['coordinates']) in response.text
+    assert 'Frühere Fassung' in response.text and 'Ursprungsfassung' in response.text
+    assert 'Geltungsbeginn: 15.01.2024' in response.text and 'Geltungsende ab 01.10.2026' in response.text
+    assert 'Neuer Titel' not in response.text and 'Geänderte Fassung' not in response.text
+    assert 'Nur im historischen Text.' in browser.get(edition_url).text
+    assert 'Nur im aktuellen Text.' not in browser.get(edition_url).text
+
+    version.title = ''
+    db.commit()
+    assert 'Archivfassung ohne überlieferten Titel' in browser.get(map_url).text
+    assert 'Neuer Titel' not in browser.get(map_url).text
+    assert f'href="/recht/{law.slug}">Rechtstext dieser Fassung lesen</a>' in browser.get(f'/karte/recht/{law.id}').text
+    assert 'map-plan-law' not in browser.get('/karte').text
+
+
 def test_no_bypass_through_foreign_map_or_attachment(db,plan):
     law,card,attachment,c,people=plan
     token=csrf_of(c.get(f'/laws/{law.id}/map').text)

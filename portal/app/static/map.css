@@ -141,3 +141,5 @@
 .map-lod2-panel .btn{min-height:40px}
 .map-lod2-panel .small{line-height:1.4;overflow-wrap:anywhere}
 @media(max-width:767.98px){.map-lod2-panel{padding:.7rem}.map-lod2-panel .btn{min-height:44px}}
+
+#map-plan-law { min-height: 44px; }

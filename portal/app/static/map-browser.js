@@ -9,6 +9,7 @@
   var csrf = (document.querySelector('meta[name="csrf"]') || {}).content || '';
   var esc = MapKit.esc;
   var params = new URLSearchParams(location.search);
+  var incomingMapView = /^#\d+(?:\.\d+)?\/-?\d+(?:\.\d+)?\/-?\d/.test(location.hash);
 
   // Ebenen und Grundkarte aus dem Link (?base=s1&layers=s3,s4)
   if (params.has('base')) {
@@ -214,6 +215,18 @@
     if (draw.mode()) { return; }
     var mine = draw.layerIds().filter(function (id) { return map.getLayer(id); });
     if (mine.length && map.queryRenderedFeatures(ev.point, { layers: mine }).length) { return; }   // Klick wählt eine Zeichnung
+    // A verified, editorial link on this plan takes priority over generic layer info.
+    // The explicit parcel mode and drawing tools retain their own click actions.
+    var planLink = document.getElementById('map-plan-law');
+    if (planLink && !parcelKit.activeMode() && map.getLayer('law-boundary-fill') &&
+        map.queryRenderedFeatures(ev.point, {layers: ['law-boundary-fill']}).length) {
+      shell.classList.remove('panel-hidden');
+      if (innerWidth < 768 && !shell.classList.contains('panel-expanded')) shell.classList.add('panel-half');
+      map.resize();
+      planLink.focus({preventScroll: true});
+      planLink.scrollIntoView({block: 'nearest'});
+      return;
+    }
     var revision=++infoRevision;otherInfo.replaceChildren();parcelKit.clearActive();showInfo();
     var feats = map.queryRenderedFeatures(ev.point, { layers: kit.vectorLayerIds() });
     var seen={};
@@ -337,7 +350,7 @@
       if(!plan.geometry)return;
       if(!map.getSource('law-boundary')){map.addSource('law-boundary',{type:'geojson',data:{type:'Feature',geometry:plan.geometry,properties:{}}});map.addLayer({id:'law-boundary-fill',type:'fill',source:'law-boundary',paint:{'fill-color':'#7950f2','fill-opacity':0.13}});map.addLayer({id:'law-boundary-line',type:'line',source:'law-boundary',paint:{'line-color':'#7950f2','line-width':3,'line-dasharray':[3,2]}});}
     }
-    map.on('load',function(){showPlan();if(plan.geometry&&!/^#\d+(?:\.\d+)?\/-?\d+(?:\.\d+)?\/-?\d/.test(location.hash)){var bounds=new maplibregl.LngLatBounds();plan.geometry.coordinates[0].forEach(function(p){bounds.extend(p);});map.fitBounds(bounds,{padding:50,maxZoom:17});}});
+    map.on('load',function(){showPlan();if(plan.geometry&&!incomingMapView){var bounds=new maplibregl.LngLatBounds();plan.geometry.coordinates[0].forEach(function(p){bounds.extend(p);});map.fitBounds(bounds,{padding:50,maxZoom:17});}});
     map.on('style.load',showPlan);
   }
 
