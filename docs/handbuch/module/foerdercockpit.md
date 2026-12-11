@@ -41,3 +41,8 @@ Bei gleichem Programm und Fördergeber innerhalb eines Vorhabens warnt TAKT vor 
 ### Internen Verfahrensstatus dokumentieren
 
 Mit **Status ändern** dokumentieren Erfassungsberechtigte den Stand eines Verfahrens. Neue und bestehende Verfahren starten ohne abgeleiteten Status. Änderungen erscheinen im Verlauf. Das Speichern sendet weder eine Nachricht noch einen Antrag und ändert keine Frist. Bei einer gleichzeitigen Änderung zeigt TAKT den gespeicherten Stand zur erneuten Prüfung.
+
+
+### Federführung und Vertretung
+
+Mit Erfassungsmandat können Sie im Vorhaben eine Federführung und optional eine andere Person als Vertretung hinterlegen. Zur Auswahl stehen aktive Konten der zuständigen Einheit mit Erfassungsmandat für die antragstellende Körperschaft. Die Eintragung vergibt keine Rechte, erzeugt keine Aufgabe und verschickt keine Nachricht. Wird die zuständige Einheit geändert, hebt TAKT die alten Personenzuordnungen auf. Ist eine hinterlegte Person nicht mehr berechtigt, zeigt TAKT auf der Detailseite „Zuordnung prüfen“. Änderungen erscheinen im Verlauf.

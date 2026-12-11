@@ -3083,6 +3083,10 @@ DEFAULT_SETTINGS = {
 _NEW_COLUMNS = {
     # NULL means old data: "public = false" may be an explicit revocation.
     "signage_offices": {"display_visible": "BOOLEAN"},
+    "funding_projects": {
+        "lead_id": "INTEGER REFERENCES users(id) ON DELETE SET NULL",
+        "deputy_id": "INTEGER REFERENCES users(id) ON DELETE SET NULL",
+    },
     "funding_procedures": {
         "program_source_url": "VARCHAR(1000)", "program_source_checked": "DATE",
         "status": "VARCHAR(24) NOT NULL DEFAULT 'unclassified'",
@@ -3092,6 +3096,8 @@ _NEW_COLUMNS = {
         "next_unit_id": "INTEGER REFERENCES organizations(id) ON DELETE SET NULL",
         "procedure_id": "VARCHAR(32) REFERENCES funding_procedures(id) ON DELETE SET NULL",
         "previous_status": "VARCHAR(24)",
+        "previous_assignee_id": "INTEGER REFERENCES users(id) ON DELETE SET NULL",
+        "next_assignee_id": "INTEGER REFERENCES users(id) ON DELETE SET NULL",
         "next_status": "VARCHAR(24)",
     },
     "form_fill_drafts": {"saved_at": "DATETIME"},

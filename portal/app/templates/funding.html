@@ -42,12 +42,14 @@
 {% elif project %}
   <dl class="card card-body text-break">
     <dt>Antragstellende Körperschaft</dt><dd>{{ scope.bodies[project.applicant_id].name }}</dd>
-    <dt>Zuständige Einheit</dt><dd class="mb-0">{{ scope.units[project.unit_id].name }}</dd>
+    <dt>Zuständige Einheit</dt><dd>{{ scope.units[project.unit_id].name }}</dd>
+    <dt>Federführung</dt><dd>{{ assignees.get(project.lead_id, "Zuordnung prüfen" if project.lead_id else "Nicht hinterlegt") }}</dd>
+    <dt>Vertretung</dt><dd class="mb-0">{{ assignees.get(project.deputy_id, "Zuordnung prüfen" if project.deputy_id else "Nicht hinterlegt") }}</dd>
   </dl>
   {% if edit_unit %}
   <section class="card card-body mb-3" aria-labelledby="funding-unit-heading">
     <h2 class="h5" id="funding-unit-heading">Zuständige Einheit ändern</h2>
-    <p id="funding-unit-help" class="text-body-secondary">Die antragstellende Körperschaft bleibt gleich. Der Wechsel wird im Änderungsverlauf festgehalten.</p>
+    <p id="funding-unit-help" class="text-body-secondary">Die antragstellende Körperschaft bleibt gleich. Ein Einheitenwechsel hebt die bisherige Federführung und Vertretung auf und erscheint im Änderungsverlauf.</p>
     <form method="post" class="d-grid gap-3">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="version" value="{{ project.version }}">
@@ -63,8 +65,35 @@
       </div>
     </form>
   </section>
-  {% elif project.applicant_id in scope.capture and not edit_source and not edit_status %}
-  <p><a class="btn btn-outline-secondary" href="{{ root }}/{{ project.id }}/zustaendigkeit">Zuständige Einheit ändern</a></p>
+  {% elif project.applicant_id in scope.capture and not edit_source and not edit_status and not edit_assignment %}
+  <p class="d-flex flex-wrap gap-2"><a class="btn btn-outline-secondary" href="{{ root }}/{{ project.id }}/zustaendigkeit">Zuständige Einheit ändern</a>
+    <a class="btn btn-outline-secondary" href="{{ root }}/{{ project.id }}/personen">Federführung und Vertretung bearbeiten</a></p>
+  {% endif %}
+  {% if edit_assignment %}
+  <section class="card card-body mb-3" aria-labelledby="funding-assignment-heading">
+    <h2 class="h5" id="funding-assignment-heading">Federführung und Vertretung</h2>
+    <p id="funding-assignment-help">Nur aktive Konten mit Fördermandat zur Erfassung und Mitgliedschaft in der zuständigen Einheit stehen zur Wahl. Die Zuordnung vergibt keine Rechte und versendet keine Nachricht.</p>
+    {% if not assignment_options %}<p>Für diese Einheit stehen derzeit keine berechtigten Personen zur Wahl.</p>{% endif %}
+    <form method="post" class="d-grid gap-3">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="version" value="{{ project.version }}">
+      {% for key, label in (("lead", "Federführung"), ("deputy", "Vertretung")) %}
+      <div>
+        <label class="form-label" for="funding-person-{{ key }}">{{ label }}</label>
+        <select class="form-select" id="funding-person-{{ key }}" name="{{ key }}" aria-describedby="funding-assignment-help">
+          <option value="">Nicht hinterlegt</option>
+          {% for id, name in assignment_options.items() %}
+          <option value="{{ id }}" {% if id == assignment_choices[key] %}selected{% endif %}>{{ name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endfor %}
+      <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-primary" type="submit">Personelle Zuständigkeit speichern</button>
+        <a class="btn btn-outline-secondary" href="{{ root }}/{{ project.id }}">Abbrechen</a>
+      </div>
+    </form>
+  </section>
   {% endif %}
   {% if edit_source %}
   <section class="card card-body mb-3" aria-labelledby="program-source-heading">
@@ -120,7 +149,7 @@
         {% if procedure.program_source_url %}<div><a href="{{ procedure.program_source_url }}" rel="noreferrer">Offizielle Programmquelle</a>
           {% if procedure.program_source_checked %} · geprüft am <time datetime="{{ procedure.program_source_checked.isoformat() }}">{{ procedure.program_source_checked.strftime("%d.%m.%Y") }}</time>{% else %} · kein Prüfdatum hinterlegt{% endif %}</div>
         {% endif %}
-        {% if project.applicant_id in scope.capture and not edit_unit and not edit_source and not edit_status %}
+        {% if project.applicant_id in scope.capture and not edit_unit and not edit_source and not edit_status and not edit_assignment %}
         <a class="btn btn-outline-secondary mt-2" href="{{ root }}/{{ project.id }}/verfahren/{{ procedure.id }}/status" aria-label="Status ändern: {{ procedure.program }}">Status ändern</a>
         <a class="btn btn-outline-secondary mt-2" href="{{ root }}/{{ project.id }}/verfahren/{{ procedure.id }}/quelle" aria-label="Programmquelle bearbeiten: {{ procedure.program }}">Programmquelle bearbeiten</a>
         {% endif %}
@@ -128,7 +157,7 @@
       {% endfor %}
     </ul>
     {% else %}<p class="text-body-secondary mb-0">Noch kein Förderverfahren erfasst.</p>{% endif %}
-    {% if project.applicant_id in scope.capture and not edit_unit and not edit_source and not edit_status %}
+    {% if project.applicant_id in scope.capture and not edit_unit and not edit_source and not edit_status and not edit_assignment %}
     <details class="mt-3" {% if error or duplicate_confirmation %}open{% endif %}>
       <summary class="py-2 fw-semibold">Förderverfahren hinzufügen</summary>
       <form method="post" action="{{ root }}/{{ project.id }}/verfahren" class="d-grid gap-3 mt-2">
@@ -162,6 +191,8 @@
           {% if scope.unit_body.get(event.previous_unit_id) == project.applicant_id and scope.unit_body.get(event.next_unit_id) == project.applicant_id %}
           (von {{ scope.units[event.previous_unit_id].name }} zu {{ scope.units[event.next_unit_id].name }})
           {% endif %}
+        {% elif event.action in ("lead_changed", "deputy_changed") %}
+          {{ "Federführung" if event.action == "lead_changed" else "Vertretung" }} {{ "geändert" if event.next_assignee_id else "aufgehoben" }}
         {% elif event.action == "created" %}Vorhaben angelegt
         {% elif event.action == "procedure_added" %}Förderverfahren erfasst
         {% elif event.action == "program_source_changed" %}Programmquelle geändert

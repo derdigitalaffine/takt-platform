@@ -19,6 +19,8 @@ class FundingProject(Base):
     title: Mapped[str] = mapped_column(String(200))
     applicant_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="RESTRICT"), index=True)
     unit_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="RESTRICT"), index=True)
+    lead_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    deputy_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     version: Mapped[int] = mapped_column(Integer, default=1)
     __mapper_args__ = {"version_id_col": version}
 
@@ -46,6 +48,8 @@ class FundingEvent(Base):
     previous_unit_id: Mapped[int | None] = mapped_column(ForeignKey("organizations.id", ondelete="SET NULL"))
     next_unit_id: Mapped[int | None] = mapped_column(ForeignKey("organizations.id", ondelete="SET NULL"))
     procedure_id: Mapped[str | None] = mapped_column(ForeignKey("funding_procedures.id", ondelete="SET NULL"))
+    previous_assignee_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    next_assignee_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     previous_status: Mapped[str | None] = mapped_column(String(24))
     next_status: Mapped[str | None] = mapped_column(String(24))
     at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
