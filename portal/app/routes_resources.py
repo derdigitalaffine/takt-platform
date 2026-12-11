@@ -256,9 +256,11 @@ def _price_rule_page(request, db, user, res, rules, *, selected=None, probe=None
     sources = price_rules.source_choices(db, res) if "laws" in enabled_modules() else {}
     rooms = price_rules.room_choices(res)
     preview, probe_error = None, ""
+    # The current source still has to be checked on every request.
+    fingerprints: dict[int, str] = {}
     if probe and "am" in probe:
         try:
-            preview = price_rules.preview_days(res, probe, rules, sources)
+            preview = price_rules.preview_days(res, probe, rules, sources, fingerprints=fingerprints)
         except ValueError as exc:
             probe_error = str(exc)
     if draft is None:
@@ -271,7 +273,8 @@ def _price_rule_page(request, db, user, res, rules, *, selected=None, probe=None
     return render(request, "resource_price_rules.html", user, res=res, rules=rules, selected=selected, form=draft,
                   rooms=rooms, sources=sources, error=error, probe=probe or {}, probe_error=probe_error, quote=preview,
                   states=price_rules.STATES, tariffs={tariff.id: tariff.name for tariff in res.tariffs},
-                  statuses={row.id: price_rules.row_status(row, sources, rooms) for row in rules},
+                  statuses={row.id: price_rules.row_status(row, sources, rooms, fingerprints=fingerprints)
+                            for row in rules},
                   money=pay.money)
 
 
