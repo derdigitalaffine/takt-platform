@@ -105,19 +105,26 @@
     </ul>
     {% else %}<p class="text-body-secondary mb-0">Noch kein Förderverfahren erfasst.</p>{% endif %}
     {% if project.applicant_id in scope.capture and not edit_unit and not edit_source %}
-    <details class="mt-3" {% if error %}open{% endif %}>
+    <details class="mt-3" {% if error or duplicate_confirmation %}open{% endif %}>
       <summary class="py-2 fw-semibold">Förderverfahren hinzufügen</summary>
       <form method="post" action="{{ root }}/{{ project.id }}/verfahren" class="d-grid gap-3 mt-2">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="version" value="{{ project.version }}">
         <p class="mb-0 text-body-secondary">Prüfen Sie vor dem Speichern die bestehende Liste. Ähnliche Einträge werden nicht automatisch zusammengeführt.</p>
+        {% if duplicate_confirmation %}
+        <div class="alert alert-warning mb-0" role="alert">
+          <strong>Möglicher Doppeleintrag</strong>
+          <p class="mb-0">In diesem Vorhaben gibt es bereits ein ähnliches Förderverfahren. Es wurde noch nichts gespeichert. Prüfen Sie die Liste oben oder erfassen Sie es bewusst als eigenes Verfahren.</p>
+        </div>
+        <input type="hidden" name="duplicate_confirmation" value="{{ duplicate_confirmation }}">
+        {% endif %}
         <div><label class="form-label" for="funding-program">Förderprogramm</label>
           <input class="form-control" id="funding-program" name="program" value="{{ fields.program or '' }}" required maxlength="200"></div>
         <div><label class="form-label" for="funding-authority">Fördergeber</label>
           <input class="form-control" id="funding-authority" name="authority" value="{{ fields.authority or '' }}" required maxlength="200"></div>
         <div><label class="form-label" for="funding-file">Aktenzeichen (optional)</label>
           <input class="form-control" id="funding-file" name="file_number" value="{{ fields.file_number or '' }}" maxlength="80"></div>
-        <div><button class="btn btn-primary" type="submit">{{ "Nach Prüfung speichern" if stale else "Verfahren intern speichern" }}</button></div>
+        <div><button class="btn btn-primary" type="submit">{{ "Separates Verfahren speichern" if duplicate_confirmation else ("Nach Prüfung speichern" if stale else "Verfahren intern speichern") }}</button></div>
       </form>
     </details>
     {% endif %}

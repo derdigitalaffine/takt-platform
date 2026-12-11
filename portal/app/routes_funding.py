@@ -1,5 +1,7 @@
 """Authenticated, opt-in and municipality-scoped funding workspace."""
+import json
 from datetime import datetime
+from hashlib import sha256
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request
@@ -169,6 +171,26 @@ def funding_detail(project_id: UUID, request: Request,
     return detail(request, user, db, scope, project_for(db, scope, project_id), fields={})
 
 
+def _procedure_duplicate_confirmation(db, project, fields):
+    """Warn only about similar records a user may already read in this project."""
+    def normalized(value):
+        return " ".join((value or "").split()).casefold()
+
+    program, authority, reference = (normalized(fields[key]) for key in ("program", "authority", "file_number"))
+    existing = db.execute(select(FundingProcedure.program, FundingProcedure.authority,
+                                 FundingProcedure.file_number).where(FundingProcedure.project_id == project.id))
+    for other_program, other_authority, other_reference in existing:
+        if (program, authority) != (normalized(other_program), normalized(other_authority)):
+            continue
+        other_reference = normalized(other_reference)
+        if reference and other_reference and reference != other_reference:
+            continue
+        # The confirmation applies to the submitted fields and current project version only.
+        payload = json.dumps([project.id, project.version, fields], sort_keys=True, ensure_ascii=False)
+        return sha256(payload.encode()).hexdigest()
+    return None
+
+
 @app.post(ROOT + "/{project_id}/verfahren", dependencies=[Depends(check_csrf)])
 async def funding_procedure_create(project_id: UUID, request: Request,
                                    user: User = Depends(current_user), db: Session = Depends(get_db)):
@@ -182,6 +204,10 @@ async def funding_procedure_create(project_id: UUID, request: Request,
             and len(fields["file_number"]) <= 80):
         return detail(request, user, db, scope, project, status=422, fields=fields,
                       error="Förderprogramm und Fördergeber sind erforderlich. Bitte die angegebenen Feldlängen einhalten.")
+    confirmation = _procedure_duplicate_confirmation(db, project, fields)
+    if confirmation and form.getlist("duplicate_confirmation") != [confirmation]:
+        return detail(request, user, db, scope, project, status=409, fields=fields,
+                      duplicate_confirmation=confirmation)
     project.version += 1
     db.add(FundingProcedure(project_id=project.id, **fields))
     audit(db, project, user, "procedure_added")

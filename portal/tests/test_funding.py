@@ -1,4 +1,5 @@
 """Actual portal requests exercise default-off and exact funding boundaries."""
+import re
 from uuid import uuid4
 
 import pytest
@@ -128,6 +129,39 @@ def test_scope_applies_to_choices_list_counts_direct_access_and_mutations(db, fu
     users[2].active = False
     db.commit()
     assert neighbor.get(ROOT).status_code in (303, 403)
+
+
+def test_duplicate_procedure_warns_only_within_project_and_can_be_kept_separate(db, funding_fixture):
+    vg, _, _, unit, _, users = funding_fixture
+    settings(module_funding="1")
+    c = connect(users[0])
+    link = post_project(c, vg.id, unit.id, "Vorhaben mit ähnlichen Verfahren").headers["location"]
+    sibling = post_project(c, vg.id, unit.id, "Anderes Vorhaben").headers["location"]
+    csrf = csrf_of(c.get(link).text)
+    entry = dict(csrf=csrf, version=1, program="Förderprogramm Radweg", authority="Förderstelle Beispiel",
+                 file_number="RAD-01")
+    assert c.post(link + "/verfahren", data=entry).status_code == 303
+    assert c.post(sibling + "/verfahren", data=entry).status_code == 303
+    assert c.post(link + "/verfahren", data=dict(entry, version=2, file_number="RAD-02")).status_code == 303
+    project_id = link.rsplit("/", 1)[-1]
+    procedures = select(FundingProcedure).where(FundingProcedure.project_id == project_id)
+    events = select(FundingEvent).where(FundingEvent.project_id == project_id,
+                                        FundingEvent.action == "procedure_added")
+    similar = dict(entry, version=3, program="förderprogramm  radweg", file_number="")
+    warn = c.post(link + "/verfahren", data=similar)
+    assert warn.status_code == 409
+    assert "Möglicher Doppeleintrag" in warn.text and "Separates Verfahren speichern" in warn.text
+    assert 'value="förderprogramm  radweg"' in warn.text
+    assert len(db.scalars(procedures).all()) == len(db.scalars(events).all()) == 2
+    token = re.search(r'name="duplicate_confirmation" value="([a-f0-9]{64})"', warn.text).group(1)
+    changed = c.post(link + "/verfahren", data=dict(similar, duplicate_confirmation=token, file_number="RAD-02"))
+    assert changed.status_code == 409 and "Möglicher Doppeleintrag" in changed.text
+    assert len(db.scalars(procedures).all()) == len(db.scalars(events).all()) == 2
+    assert c.post(link + "/verfahren", data=dict(similar, duplicate_confirmation=token)).status_code == 303
+    assert len(db.scalars(procedures).all()) == len(db.scalars(events).all()) == 3
+    replay = c.post(link + "/verfahren", data=dict(similar, duplicate_confirmation=token))
+    assert replay.status_code == 409 and "inzwischen geändert" in replay.text
+    assert len(db.scalars(procedures).all()) == len(db.scalars(events).all()) == 3
 
 
 def test_procedure_uses_optimistic_version_and_atomic_audit(db, funding_fixture):

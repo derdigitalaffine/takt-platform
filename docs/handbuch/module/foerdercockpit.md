@@ -35,3 +35,5 @@ allein berechtigt nicht zur Einsicht in die Vorhaben.
 ### Programmquelle nachhalten
 
 Im Förderverfahren können Personen mit Erfassungsmandat über **Programmquelle bearbeiten** die offizielle HTTPS-Adresse und optional das Datum ihrer letzten Prüfung hinterlegen. Leseberechtigte derselben Körperschaft sehen den Link und den Prüfstand. Das Datum dokumentiert die manuelle Prüfung; TAKT ruft die Adresse weder beim Speichern noch beim Anzeigen auf und bewertet die Förderfähigkeit nicht.
+
+Bei gleichem Programm und Fördergeber innerhalb eines Vorhabens warnt TAKT vor einem möglichen Doppeleintrag, sofern ein Aktenzeichen fehlt oder übereinstimmt. Sie können das Verfahren bewusst separat speichern. TAKT führt keine Einträge automatisch zusammen und vergleicht keine anderen Vorhaben.
