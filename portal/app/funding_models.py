@@ -59,6 +59,22 @@ class FundingEvidenceDraft(Base):
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
 
 
+class FundingDeadlineDraft(Base):
+    """Manually transcribed date and citation; not a confirmed deadline."""
+    __tablename__ = "funding_deadline_drafts"
+    __table_args__ = (
+        UniqueConstraint("evidence_id", "due_on", "citation", name="uq_funding_deadline_draft"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    evidence_id: Mapped[str] = mapped_column(
+        ForeignKey("funding_evidence_drafts.id", ondelete="CASCADE"), index=True
+    )
+    due_on: Mapped[date] = mapped_column(Date)
+    citation: Mapped[str] = mapped_column(String(160))
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+
 class FundingEvent(Base):
     __tablename__ = "funding_events"
 

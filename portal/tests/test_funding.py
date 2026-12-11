@@ -8,7 +8,9 @@ from sqlalchemy import delete, select
 
 from app import dms
 from app.db import DmsAccess, DmsArea, DmsFile, DmsRecord, Organization, Setting, User
-from app.funding_models import FundingEvidenceDraft, FundingEvent, FundingProcedure, FundingProject
+from app.funding_models import (
+    FundingDeadlineDraft, FundingEvidenceDraft, FundingEvent, FundingProcedure, FundingProject,
+)
 from app.org_models import OrgAudit, OrgMembership, OrgRoleGrant, OrgState
 from app.security import hash_password
 from conftest import csrf_of, login, settings
@@ -50,6 +52,8 @@ def funding_fixture(db):
         projects = select(FundingProject.id).where(FundingProject.applicant_id.in_(ids))
         db.execute(delete(FundingEvent).where(FundingEvent.project_id.in_(projects)))
         procedures = select(FundingProcedure.id).where(FundingProcedure.project_id.in_(projects))
+        drafts = select(FundingEvidenceDraft.id).where(FundingEvidenceDraft.procedure_id.in_(procedures))
+        db.execute(delete(FundingDeadlineDraft).where(FundingDeadlineDraft.evidence_id.in_(drafts)))
         db.execute(delete(FundingEvidenceDraft).where(FundingEvidenceDraft.procedure_id.in_(procedures)))
         db.execute(delete(FundingProcedure).where(FundingProcedure.project_id.in_(projects)))
         db.execute(delete(FundingProject).where(FundingProject.applicant_id.in_(ids)))
@@ -729,7 +733,43 @@ def test_dms_draft_is_an_exact_private_reference_not_a_deadline(db, funding_fixt
         assert db.get(FundingProcedure, procedure_id).status == "unclassified"
         assert list(db.scalars(history)) == previous_events
         download = f"{path}/{draft.id}/datei"
+        deadline = f"{path}/{draft.id}/frist-entwuerfe"
+        date_form = {"csrf": data["csrf"], "version": "2", "due_on": "2028-02-29", "citation": "Friststelle 9"}
+        assert "2028-02-29" not in capture.get(root).text
+        assert capture.post(deadline, data=dict(date_form, version="1")).status_code == 409
+        for changes in ({"due_on": ""}, {"due_on": "2026-02-29"}, {"due_on": "14 Tage"},
+                        {"citation": ""}, {"citation": "x" * 161}, {"citation": ["Teil A", "Teil B"]}):
+            response = capture.post(deadline, data=dict(date_form, **changes))
+            assert response.status_code == 422 and 'role="alert"' in response.text
+        assert db.scalar(select(FundingDeadlineDraft.id).where(FundingDeadlineDraft.evidence_id == draft.id)) is None
+        assert capture.post(deadline, data={k: v for k, v in date_form.items() if k != "csrf"}).status_code == 400
+        assert capture.post(f"{root}/verfahren/{other_procedure}/belege/{draft.id}/frist-entwuerfe",
+                            data=date_form).status_code == 404
+        assert neighbor.post(f"{other}/verfahren/{other_procedure}/belege/{draft.id}/frist-entwuerfe",
+                             data=dict(date_form, csrf=csrf_of(neighbor.get(other).text))).status_code == 404
+        assert capture.post(path, data=dict(data, kind="application")).status_code == 303
+        separate = db.scalar(select(FundingEvidenceDraft).where(
+            FundingEvidenceDraft.procedure_id == procedure_id, FundingEvidenceDraft.kind == "application"
+        ))
+        assert capture.post(f"{path}/{separate.id}/frist-entwuerfe", data=date_form).status_code == 404
+        assert capture.post(deadline, data=date_form).status_code == 303
+        assert capture.post(deadline, data=date_form).status_code == 303
+        assert capture.post(deadline, data=dict(date_form, due_on="2028-03-01", citation="Friststelle 11")).status_code == 303
+        db.expire_all()
+        saved_dates = db.scalars(select(FundingDeadlineDraft).where(
+            FundingDeadlineDraft.evidence_id == draft.id
+        ).order_by(FundingDeadlineDraft.due_on)).all()
+        assert [(d.due_on.isoformat(), d.citation) for d in saved_dates] == [
+            ("2028-02-29", "Friststelle 9"), ("2028-03-01", "Friststelle 11")
+        ]
+        assert project.version == 2 and list(db.scalars(history)) == previous_events
+        assert db.get(FundingProcedure, procedure_id).status == "unclassified"
         own = capture.get(root)
+        assert all(t in own.text for t in ("Nicht bestätigt", "29.02.2028", "Friststelle 9", "Friststelle 11"))
+        assert own.headers["cache-control"] == "no-store"
+        assert "Friststelle 9" not in reader.get(root).text
+        assert reader.post(deadline, data=dict(date_form, csrf=csrf_of(reader.get(root).text))).status_code == 403
+
         assert all(t in own.text for t in (download, file.name, "Seite 7", "17.03.2025", "19.03.2025"))
         response = capture.get(download)
         assert response.content == payload and response.headers["cache-control"] == "private, no-store"
@@ -743,11 +783,21 @@ def test_dms_draft_is_an_exact_private_reference_not_a_deadline(db, funding_fixt
         db.add(grant)
         db.commit()
         assert reader.get(download).content == payload and file.name in reader.get(root).text
+        scoped_reader = reader.get(root).text
+        assert "Friststelle 9" in scoped_reader and "Als Fristentwurf vormerken" not in scoped_reader
         db.delete(grant)
         db.commit()
         assert reader.get(download).status_code == 404 and file.name not in reader.get(root).text
+        assert "Friststelle 9" not in reader.get(root).text
+        db.execute(delete(DmsAccess).where(DmsAccess.area_id == area.id, DmsAccess.user_id == users[0].id))
+        db.commit()
+        assert capture.post(deadline, data=date_form).status_code == 404
+        assert "Friststelle 9" not in capture.get(root).text
+        db.add(DmsAccess(area_id=area.id, user_id=users[0].id, level=dms.READ))
+        db.commit()
 
         settings(module_dms="0")
+        assert capture.post(deadline, data=date_form).status_code == 404
         assert capture.get(download).status_code == 404 and file.name not in capture.get(root).text
         settings(module_dms="1")
         saved_key = file.file
@@ -756,6 +806,7 @@ def test_dms_draft_is_an_exact_private_reference_not_a_deadline(db, funding_fixt
         replacement.write_bytes(payload)
         db.commit()
         assert capture.get(rel).status_code == 200
+        assert capture.post(deadline, data=date_form).status_code == 404
         assert capture.get(download).status_code == 404 and file.name not in capture.get(root).text
         replacement.unlink()
         file.file = saved_key

@@ -14,7 +14,9 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from . import funding
 from .db import LOCAL_TZ, User
-from .funding_models import FundingEvidenceDraft, FundingEvent, FundingProcedure, FundingProject
+from .funding_models import (
+    FundingDeadlineDraft, FundingEvidenceDraft, FundingEvent, FundingProcedure, FundingProject,
+)
 from .main import app, check_csrf, current_user, enabled_modules, flash, get_db, redirect, render
 
 from .routes_dms import _send, read_stored_dms_file
@@ -23,6 +25,7 @@ ROOT = "/foerdercockpit"
 LIST_PAGE_SIZE = 50
 DRAFT_TYPES = {"application": "Antrag", "notice": "Bescheid",
                "amendment": "Änderungsbescheid", "receipt": "Eingangsnachweis"}
+DEADLINE_SOURCE_TYPES = frozenset({"notice", "amendment"})
 DMS_FILE_PATH = re.compile(r"/dms/r/([1-9][0-9]{0,17})/files/([1-9][0-9]{0,17})")
 DMS_DIGEST = re.compile(r"[0-9a-f]{64}")
 EVIDENCE_PATH = ROOT + "/{project_id}/verfahren/{procedure_id}/belege"
@@ -63,10 +66,12 @@ def detail(request, user, db, scope, project, **values):
     assignment_ids = {x for x in (project.lead_id, project.deputy_id) if x is not None}
     assignees = funding.assignment_people(db, project, assignment_ids)
     review_current = any(e.action == "project_reviewed" and e.reviewed_version == project.version for e, _ in events)
+    evidence = visible_evidence(db, user, procedures)
     return page(request, user, scope, project=project, procedures=procedures, events=events, assignees=assignees,
                 review_current=review_current,
                 procedure_names={p.id: p.program for p in procedures}, status_labels=funding.PROCEDURE_STATUSES,
-                evidence=visible_evidence(db, user, procedures), evidence_kinds=DRAFT_TYPES,
+                evidence=evidence, evidence_kinds=DRAFT_TYPES,
+                deadline_sources=DEADLINE_SOURCE_TYPES, deadlines=visible_deadline_drafts(db, evidence),
                 evidence_enabled="dms" in enabled_modules(),
                 **values)
 
@@ -560,3 +565,91 @@ def funding_evidence_download(project_id: UUID, procedure_id: UUID, draft_id: UU
             raise
         raise HTTPException(404) from None
     return _send(path, file.name, file.mime)
+
+
+def visible_deadline_drafts(db, evidence):
+    visible_sources = {draft.id for pairs in evidence.values() for draft, _ in pairs
+                       if draft.kind in DEADLINE_SOURCE_TYPES}
+    deadlines = {}
+    if visible_sources:
+        rows = db.scalars(select(FundingDeadlineDraft).where(
+            FundingDeadlineDraft.evidence_id.in_(visible_sources)
+        ).order_by(FundingDeadlineDraft.due_on, FundingDeadlineDraft.id))
+        for row in rows:
+            deadlines.setdefault(row.evidence_id, []).append(row)
+    return deadlines
+
+
+def deadline_source(db, user, procedure, draft_id):
+    # A missing, foreign, inaccessible or no-longer-identical file is indistinguishable.
+    if "dms" not in enabled_modules():
+        raise HTTPException(404)
+    source = db.get(FundingEvidenceDraft, draft_id.hex, populate_existing=True)
+    if source is None or source.procedure_id != procedure.id or source.kind not in DEADLINE_SOURCE_TYPES:
+        raise HTTPException(404)
+    try:
+        evidence_file(db, user, source)
+    except HTTPException as exc:
+        if exc.status_code not in (403, 404):
+            raise
+        raise HTTPException(404) from None
+    return source
+
+
+@app.post(EVIDENCE_PATH + "/{draft_id}/frist-entwuerfe", dependencies=[Depends(check_csrf)])
+async def funding_deadline_draft_create(project_id: UUID, procedure_id: UUID, draft_id: UUID, request: Request,
+                                        user: User = Depends(current_user), db: Session = Depends(get_db)):
+    scope, project = editable_project(db, user, project_id)
+    procedure = procedure_in_project(db, project, procedure_id)
+    source = deadline_source(db, user, procedure, draft_id)
+    form = await request.form()
+    keys = ("version", "due_on", "citation")
+
+    def invalid(status, message):
+        return detail(request, user, db, scope, project, status=status, fields={},
+                      deadline_retry=source.id, deadline_error=message,
+                      deadline_fields={"due_on": bounded(form, "due_on", 10)[:10],
+                                       "citation": bounded(form, "citation", 160)[:160]})
+
+    if any(len(form.getlist(key)) != 1 or not isinstance(form[key], str) for key in keys):
+        return invalid(422, "Datum und Fundstelle jeweils genau einmal angeben.")
+    version = allowed_int(form["version"])
+    if version != project.version:
+        return invalid(409, "Der Vorhabenstand wurde geändert. Angaben prüfen und erneut speichern.")
+    citation = bounded(form, "citation", 160)
+    try:
+        due_on = _draft_date(bounded(form, "due_on", 10))
+        if due_on is None or not 1 <= len(citation) <= 160 or any(ord(c) < 32 for c in citation):
+            raise ValueError
+    except ValueError:
+        return invalid(422, "Ein konkretes Kalenderdatum und seine Fundstelle im Bescheid angeben.")
+
+    # Serialize same-project writes without updating the project's review/version
+    # or visible timeline. Nothing outside the DMS-scoped view signals this draft.
+    guard = db.execute(update(FundingProject).where(
+        FundingProject.id == project.id, FundingProject.version == version
+    ).values(version=version).execution_options(synchronize_session=False))
+    if guard.rowcount != 1:
+        db.rollback()
+        raise HTTPException(409, "Vorhabenstand geändert. Bitte neu laden und erneut prüfen.")
+    scope = access(db, user)
+    if project.applicant_id not in scope.capture or scope.unit_body.get(project.unit_id) != project.applicant_id:
+        db.rollback()
+        raise HTTPException(404)
+    source = deadline_source(db, user, procedure, draft_id)
+    same_draft = db.scalar(select(FundingDeadlineDraft.id).where(
+        FundingDeadlineDraft.evidence_id == source.id,
+        FundingDeadlineDraft.due_on == due_on,
+        FundingDeadlineDraft.citation == citation,
+    ))
+    if same_draft is None:
+        db.add(FundingDeadlineDraft(evidence_id=source.id, due_on=due_on,
+                                    citation=citation, created_by_id=user.id))
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, "Fristentwurf nicht gespeichert. Bitte den aktuellen Stand prüfen.") from None
+    else:
+        db.rollback()
+    return redirect(f"{ROOT}/{project.id}#procedure-{procedure.id}")

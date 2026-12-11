@@ -172,6 +172,30 @@
             {% if draft.citation %} · Fundstelle: {{ draft.citation }}{% endif %}
             {% if draft.issued_on %} · Ausgestellt: <time datetime="{{ draft.issued_on.isoformat() }}">{{ draft.issued_on.strftime("%d.%m.%Y") }}</time>{% endif %}
             {% if draft.received_on %} · Eingegangen: <time datetime="{{ draft.received_on.isoformat() }}">{{ draft.received_on.strftime("%d.%m.%Y") }}</time>{% endif %}
+            {% if deadlines.get(draft.id) %}
+            <ul class="mt-1 mb-2" aria-label="Unbestätigte Fristentwürfe">
+              {% for item in deadlines[draft.id] %}
+              <li><time datetime="{{ item.due_on.isoformat() }}">{{ item.due_on.strftime("%d.%m.%Y") }}</time>
+                · Fundstelle: {{ item.citation }} · Nicht bestätigt</li>
+              {% endfor %}
+            </ul>
+            {% endif %}
+            {% if draft.kind in deadline_sources and project.applicant_id in scope.capture %}
+            {% set deadline_reopen = deadline_retry == draft.id %}
+            {% set dfields = deadline_fields if deadline_reopen else {} %}
+            <details class="mt-2 mb-2" {% if deadline_reopen %}open{% endif %}>
+              <summary class="py-2 fw-semibold">Datum aus diesem Bescheid vormerken</summary>
+              {% if deadline_reopen %}<p role="alert" class="alert alert-warning">{{ deadline_error }}</p>{% endif %}
+              <p>Nur ein im Bescheid genanntes Kalenderdatum übernehmen. TAKT berechnet oder bestätigt keine Frist.</p>
+              <form method="post" class="d-grid gap-2" action="{{ root }}/{{ project.id }}/verfahren/{{ procedure.id }}/belege/{{ draft.id }}/frist-entwuerfe">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="version" value="{{ project.version }}">
+                <label>Kalenderdatum <input type="date" name="due_on" value="{{ dfields.get('due_on', '') }}" class="form-control" required></label>
+                <label>Fundstelle des Datums <input type="text" name="citation" value="{{ dfields.get('citation', '') }}" class="form-control" required maxlength="160" placeholder="z. B. Seite 4, Abschnitt 2"></label>
+                <div><button class="btn btn-outline-primary" type="submit">Als Fristentwurf vormerken</button></div>
+              </form>
+            </details>
+            {% endif %}
           </li>
           {% endfor %}
         </ul>
