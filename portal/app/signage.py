@@ -12,7 +12,7 @@ from .signage_models import (SignageBuilding, SignageFloor, SignageOffice, Signa
                              SignageWayNode, SignageWayEdge, SignageDisplayAnchor)
 from .calendar_models import Calendar, CalendarEvent
 from . import signage_passive, signage_designs
-from .signage_offices import public_assignments
+from .signage_offices import display_assignments, display_scope
 
 KINDS = {"agenda": "Terminübersicht", "room": "Digitales Türschild",
          "directory": "Personen und Büros", "wayfinder": "Wegweiser",
@@ -175,11 +175,11 @@ def events(db, screen: SignageScreen, *, public=True, now=None, viewer=None, dia
     return [{**ev, "ongoing": ev["start"] <= now < ev["end"]} for ev in result]
 
 
-def staff_directory(db, screen: SignageScreen) -> list[dict]:
-    """Only explicit public staff opt-ins, independent from private profile_data_enc."""
-    query = public_assignments(User.name, SignageBuilding.name, SignageFloor.name,
-                               SignageRoom.number, SignageRoom.name)
-    if screen.org_id is not None:
+def staff_directory(db, screen: SignageScreen, *, scope="consent") -> list[dict]:
+    """Sign display projection, independent of private profile_data_enc."""
+    query = display_assignments(User.name, SignageBuilding.name, SignageFloor.name,
+                                SignageRoom.number, SignageRoom.name, scope=scope, org_id=screen.org_id)
+    if screen.org_id is not None or scope == "internal":
         query = query.where(SignageBuilding.org_id == screen.org_id)
     rows = db.execute(query.order_by(User.name, User.id, SignageOffice.id).limit(200))
     return [
@@ -304,12 +304,13 @@ def occupancy(day, now):
     return busy, None
 
 
-def context(db, screen: SignageScreen, public=True, viewer=None) -> dict:
+def context(db, screen: SignageScreen, public=True, viewer=None, *, published_surface=False) -> dict:
     now = datetime.now(LOCAL_TZ)
     passive = screen.kind in signage_passive.KINDS
     diagnostics = {}
     day = [] if passive else events(db, screen, public=public, now=now, viewer=viewer, diagnostics=diagnostics)
-    destinations, special, manual = signage_passive.project(db, screen, now)
+    scope = display_scope(db, screen, public=public, viewer=viewer, published_surface=published_surface)
+    destinations, special, manual = signage_passive.project(db, screen, now, name_scope=scope)
     groups = {}
     for point in destinations:
         heading = point["floor"] if screen.kind == "sign_building" else ""
@@ -322,9 +323,9 @@ def context(db, screen: SignageScreen, public=True, viewer=None) -> dict:
                 widgets=[] if passive else widgets(screen.layout_json, screen.kind),
                 now=now, events=sorted(day, key=lambda ev: (ev["end"] <= now, ev["start"]))[:100], busy=busy, next_event=next_event,
                 occupancy_known=diagnostics.get("configured", False) and diagnostics.get("complete", False),
-                room=room, staff=staff_directory(db, screen) if screen.kind == "directory" else [],
+                room=room, staff=staff_directory(db, screen, scope=scope) if screen.kind == "directory" else [],
                 waypoints=waypoints(db, screen) if screen.kind == "wayfinder" else [],
-                public=public, passive=passive, kind_label=KINDS[screen.kind],
+                public=public, name_scope=scope, passive=passive, kind_label=KINDS[screen.kind],
                 destinations=destinations, destination_groups=groups, special=special, manual_direction=manual)
 
 

@@ -116,7 +116,7 @@ def test_profile_self_assignment_public_opt_in_and_own_remove(place):
         assert row and row.is_primary and not row.public
         office_id = row.id
     profile = user_client.get("/profile")
-    assert "Nicht öffentlich" in profile.text
+    assert "Namensanzeige erlaubt" in profile.text
     assert _submit(user_client, f"/profile/signage/office/{office_id}/visibility",
                    {"public": "1"}, "/profile").status_code == 303
     with SessionLocal() as db:

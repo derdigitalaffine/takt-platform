@@ -100,7 +100,7 @@
           {% else %}<div class="sd-empty"><i class="fa-solid fa-calendar-check"></i><p>{{ 'Heute sind keine bestätigten Buchungen eingetragen.' if occupancy_known else 'Keine verlässlichen Belegungsdaten verfügbar.' }}</p></div>{% endif %}
         </section>
         {% elif widget == 'directory' %}
-        <section class="sd-tile sd-directory" aria-label="Öffentlich freigegebene Mitarbeiter"><h2><i class="fa-solid fa-users" aria-hidden="true"></i> Personen und Büros</h2>
+        <section class="sd-tile sd-directory" aria-label="{{ 'Intern sichtbare Bürozuordnungen' if name_scope == 'internal' else 'Auf dieser Anzeige sichtbare Bürozuordnungen' }}"><h2><i class="fa-solid fa-users" aria-hidden="true"></i> Personen und Büros</h2>
           <label class="sd-search-label">Person oder Raum suchen<input type="search" class="sd-search" data-sg-search="staff" placeholder="Namen, Gebäude oder Zimmer eingeben" autocomplete="off" aria-label="Person oder Raum suchen"></label>
           {% if staff and design.directory_template %}{% include design.directory_template %}
           {% elif staff %}<div class="sd-directory-grid">{% for person in staff %}<article class="sd-person" data-sg-entry><strong>{{ person.name }}</strong><span>{{ person.building }} · {{ person.floor }} · Raum {{ person.room }}</span></article>{% endfor %}</div>

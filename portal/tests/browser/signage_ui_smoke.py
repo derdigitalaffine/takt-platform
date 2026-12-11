@@ -204,7 +204,15 @@ def exercise():
         expect(page.locator(".sg-occupant").get_by_text("Lars Berg")).to_be_visible()
         expect(page.locator(".sg-occupant").get_by_text("Tina Bereich")).to_be_visible()
 
-                # Building publication lives in the dedicated hierarchy browser.
+        # The existing explicit directory consent stays in effect. Newly
+        # assigned names do not appear until this destination is released.
+        directory = browser.new_page()
+        directory.goto(f"{BASE}/signage/view/108")
+        expect(directory.get_by_text("Anja Zander", exact=True)).to_be_visible()
+        expect(directory.get_by_text("Lars Berg", exact=True)).to_have_count(0)
+        expect(directory.get_by_text("Tina Bereich", exact=True)).to_have_count(0)
+
+        # Building publication lives in the dedicated hierarchy browser.
         page.goto(BASE + "/signage/buildings")
         page.locator(".sg-tree-room").filter(has_text="Bürgerbüro").click()
         page.get_by_label("Raum für öffentliche Anzeigen freigeben").check()
@@ -229,6 +237,30 @@ def exercise():
         page.get_by_role("link", name="Abbrechen").click()
         assert not errors, errors
 
+        # The room and the passive screen are now both public. Browser-created
+        # assignments default to appearing; no admin-faked privacy change.
+        visible = browser.new_page()
+        visible.goto(f"{BASE}/signage/view/{screen_id}")
+        expect(visible.get_by_text("Lars Berg", exact=True)).to_be_visible()
+        expect(visible.get_by_text("Tina Bereich", exact=True)).to_be_visible()
+        visible.close()
+
+        employee = browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True)
+        employee.goto(BASE + "/login")
+        employee.locator('[name="email"]').fill("lars-sg@example.org")
+        employee.locator('[name="password"]').fill("browser-test-password")
+        employee.locator('button[type="submit"]').click()
+        employee.goto(BASE + "/profile")
+        employee.get_by_role("button", name="Namen überall ausblenden").tap()
+        expect(employee.get_by_role("button", name="Namensanzeige wieder zulassen")).to_be_visible()
+        employee.close()
+
+        directory.reload()
+        expect(directory.get_by_text("Anja Zander", exact=True)).to_be_visible()
+        expect(directory.get_by_text("Lars Berg", exact=True)).to_have_count(0)
+        expect(directory.get_by_text("Tina Bereich", exact=True)).to_be_visible()
+        directory.close()
+
         for width, height in ((1280, 720), (540, 960)):
             kiosk = browser.new_page(viewport={"width": width, "height": height})
             kiosk.goto(f"{BASE}/signage/view/{screen_id}")
@@ -236,11 +268,12 @@ def exercise():
             expect(kiosk.get_by_text("Rechts", exact=True)).to_be_visible()
             expect(kiosk.get_by_text("Anja Zander", exact=True)).to_be_visible()
             expect(kiosk.get_by_text("Lars Berg", exact=True)).to_have_count(0)
+            expect(kiosk.get_by_text("Tina Bereich", exact=True)).to_be_visible()
             expect(kiosk.get_by_role("columnheader", name="Raum", exact=True)).to_have_count(1)
             expect(kiosk.get_by_role("rowheader", name="01", exact=True)).to_be_visible()
             expect(kiosk.locator("[data-sg-target-page]:visible")).to_have_count(1)
             expect(kiosk.locator("footer.sd-rotation-footer")).to_be_hidden()
-            expect(kiosk.locator(".sd-target-people li")).to_have_count(1)
+            expect(kiosk.locator(".sd-target-people li")).to_have_count(2)
             expect(kiosk.locator("button, input, select, details")).to_have_count(0)
             assert kiosk.evaluate("document.documentElement.scrollWidth === innerWidth")
             assert kiosk.evaluate("document.documentElement.scrollHeight <= innerHeight")

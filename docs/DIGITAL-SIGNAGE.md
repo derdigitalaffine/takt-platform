@@ -17,7 +17,7 @@ Stand: 11.11.2026. Verbindliche Interviewentscheidungen **1–7 = D**; weitere E
 |---|---|
 | Modulschalter (standardmäßig aus), Navigation, eigener Permission-Key, Modulkarte, Domain-Policy | Implementiert |
 | Zentrales relationales Gebäude-/Etagen-/Raummodell mit optionalen FKs auf bereits vorhandene Orte, Organisationen, Ressourcen/Kalender | Implementiert (additive Tabellen) |
-| Mitarbeiter/Büro-M:N Zuordnung mit separatem public-Opt-in | Implementiert (Verwaltungsmaske) |
+| Mitarbeiter/Büro-M:N Zuordnung mit getrennten Raum- und Namensfreigaben | Implementiert (Verwaltungsmaske) |
 | Bildschirme, Layout/Theme-Schema, Widgetallowlist, Studio mit Drag-&-Drop und Preview | Implementiert als erste UI-Version |
 | Responsive standalone Displays: Raumstatus, Tagesbelegung, Raumagenda, freigegebene Mitarbeiter, Wegweiserziele, Infotext | Implementiert |
 | Live-Daten aus bestätigten Ressourcenbuchungen | Implementiert: datensparsam nur belegt bei öffentlichen Screens |
@@ -219,7 +219,7 @@ Eine Person erscheint dort nur unter **drei gleichzeitig wirksamen Bedingungen**
 2. Die Person ist ein aktiver TAKT-Benutzer und dem Zimmer zugeordnet.
 3. Diese konkrete Bürozuordnung wurde **von der betroffenen Person** öffentlich freigegeben (`SignageOffice.public=True`).
 
-Der Personenname stammt ausschließlich aus dem vorgesehenen Portal-Benutzernamen – nie aus verschlüsselten privaten Profildaten, Kalenderterminen oder internen Aufgaben. Ohne Einwilligung wird kein Name dargestellt; bei Widerruf, Deaktivierung des Benutzerkontos oder Aufhebung der Zimmerfreigabe entfällt er mit dem nächsten serverseitigen Abruf. Der Browserkiosk verwendet bereits die Fail-closed-Aktualisierung: Kann der Server nicht erreicht werden, verdeckt er veraltete Anzeigen vollständig. Personen werden je Zimmer **nach Nachnamen** sortiert; ein Sammelabruf verhindert eine eigene Datenbankabfrage pro Zimmer.
+Der Personenname stammt ausschließlich aus dem vorgesehenen Portal-Benutzernamen – nie aus verschlüsselten privaten Profildaten, Kalenderterminen oder internen Aufgaben. Neue Zuordnungen können bei bereits veröffentlichter Anzeige und freigegebenem Zimmer im Organisationsumfang der Anzeige erscheinen. Bestehende Einträge ohne dokumentierte öffentliche Freigabe bleiben beim Update ausgeblendet; alte Zustimmungs- und Widerrufsgründe sind nicht unterscheidbar. Das Profil steuert einzelne Büros und einen kontoweiten Widerspruch, der auch bei Raumwechseln gilt. Der Widerspruch, eine Kontodeaktivierung oder der Widerruf der Zimmerfreigabe greift mit dem nächsten serverseitigen Abruf. Linkanzeigen und Geräte für nicht öffentliche Anzeigen behalten die ausdrückliche Zusatzfreigabe. Die berechtigte Vorschau einer privaten Anzeige kann zusätzlich Büros mit sichtbaren Zuordnungen im eigenen Gebäude/Geschoss zeigen, ohne sie öffentlich freizugeben. Der Browserkiosk verwendet bereits die Fail-closed-Aktualisierung: Kann der Server nicht erreicht werden, verdeckt er veraltete Anzeigen vollständig. Personen werden je Zimmer **nach Nachnamen** sortiert; ein Sammelabruf verhindert eine eigene Datenbankabfrage pro Zimmer.
 
 ## Neues visuelles Leitsystem: Hierarchie statt Kachelwand
 
@@ -227,7 +227,7 @@ Professionelle Verzeichnisse unterscheiden **Orientierung** (welches Gebäude/Ge
 
 - Große, klare Geschossüberschriften mit wiedererkennbarem Symbol und gut kontrastierter Trennlinie
 - Auffällige Raumnummern und primär lesbare Ziel-/Dienststellenbezeichnungen
-- Sekundäre, trotzdem gut lesbare Namen **nur nach persönlicher Freigabe**
+- Sekundäre, trotzdem gut lesbare Namen; Namensanzeige und Raumveröffentlichung werden getrennt gesteuert
 - Dominante Richtungspfeile mit ausgeschriebenem Richtungswort; wenn kein geprüfter Weg berechnet werden kann, **kein erfundener Pfeil**, sondern eine neutrale Zielmarkierung
 - Bewusst nur drei bis vier Ziele pro Bildschirmseite, mit automatischer Rotation ohne hektische Animation; möglichst große Lesbarkeit bei 16:9 und hochkant montierten Monitoren
 - Öffentliche Kiosks bleiben frei von Eingabe- und Bedienkomponenten; wichtige Inhalte werden nicht allein durch Farbe kommuniziert

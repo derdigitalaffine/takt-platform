@@ -1,29 +1,61 @@
 """Consistent Signage workplace assignments across admin, room board and profile."""
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from fastapi import HTTPException
 
 from .db import Organization, User
 from .org_models import OrgMembership
 from .signage_models import (
-    SignageOffice, SignageRoom, SignageFloor, SignageBuilding
+    SignageOffice, SignageRoom, SignageFloor, SignageBuilding, SignagePublicDestination
 )
 
 
-def public_assignments(*columns):
-    """Build the shared public-office projection using only requested columns.
-
-    An active person's explicit office consent is independent of permission to
-    publish the room on a passive sign. Passive callers must further restrict
-    this query to destinations already approved for their screen.
-    """
+def _active_assignments(*columns):
     return (select(*columns)
         .select_from(SignageOffice)
         .join(User, User.id == SignageOffice.user_id)
         .join(SignageRoom, SignageRoom.id == SignageOffice.room_id)
         .join(SignageFloor, SignageFloor.id == SignageRoom.floor_id)
         .join(SignageBuilding, SignageBuilding.id == SignageFloor.building_id)
-        .where(SignageOffice.public.is_(True), User.active.is_(True),
-               SignageBuilding.active.is_(True)))
+        .where(User.active.is_(True), SignageBuilding.active.is_(True)))
+
+
+def public_assignments(*columns):
+    """Legacy explicit public-office consent, independent of display policy."""
+    return _active_assignments(*columns).where(SignageOffice.public.is_(True))
+
+
+def display_assignments(*columns, scope="consent", org_id=None):
+    """Read names for signs only, never for a general person search.
+
+    An opt-out overrides old approvals. Default-on public names require an
+    independently released destination; a NULL preference never promotes old
+    assignments that were not visible. Nonpublic device/link signs retain opt-in.
+    """
+    visible = (SignageOffice.display_visible.is_not(False), User.signage_names_visible.is_(True))
+    eligible = _active_assignments(*columns).where(*visible)
+    if scope == "internal":
+        return eligible.where(or_(SignageOffice.display_visible.is_(True), SignageOffice.public.is_(True)))
+    if scope == "public_screen":
+        released = select(SignagePublicDestination.room_id)
+        return eligible.where(or_(SignageOffice.public.is_(True), and_(
+            SignageOffice.display_visible.is_(True), SignageBuilding.org_id == org_id,
+            SignageRoom.id.in_(released))))
+    return public_assignments(*columns).where(*visible)
+
+
+def display_scope(db, screen, *, public, viewer=None, published_surface=False):
+    """Select the least privileged projection unless this is an eligible sign."""
+    from . import organization
+    visibility = getattr(screen, "visibility", None)
+    authenticated_preview = not public and viewer and viewer.active and viewer.can("signage_manage")
+    if visibility == "public" and (published_surface or authenticated_preview):
+        return "public_screen"
+    if authenticated_preview and visibility == "private":
+        if screen.org_id is None:
+            return "internal" if viewer.is_admin else "consent"
+        if organization.active_path(db, screen.org_id) and organization.allows(db, viewer, screen.org_id):
+            return "internal"
+    return "consent"
 
 
 def active_room(db, room_id):

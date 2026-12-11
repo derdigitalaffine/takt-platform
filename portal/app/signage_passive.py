@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from . import calendars, calendar_recurrence
 from .person_picker import surname_key
-from .signage_offices import public_assignments
+from .signage_offices import display_assignments
 from .calendar_models import Calendar, CalendarEvent
 from .db import LOCAL_TZ, User
 from .signage_models import (
@@ -58,9 +58,10 @@ def direction(origin, step, facing):
     return ("straight", "right", "back", "left")[int((relative + 405) % 360 // 90)]
 
 
-def destination_rows(db, screen, building_id=None):
+def destination_rows(db, screen, building_id=None, *, include_internal=False):
     query = select(SignageRoom, SignageFloor, SignageBuilding, SignagePublicDestination).join(
-        SignagePublicDestination, SignagePublicDestination.room_id == SignageRoom.id
+        SignagePublicDestination, SignagePublicDestination.room_id == SignageRoom.id,
+        isouter=include_internal and building_id is not None,
     ).join(SignageFloor, SignageRoom.floor_id == SignageFloor.id).join(
         SignageBuilding, SignageFloor.building_id == SignageBuilding.id
     ).where(SignageBuilding.active.is_(True))
@@ -111,7 +112,7 @@ def active_window(db, item, screen, now):
         return None
 
 
-def project(db, screen, now):
+def project(db, screen, now, *, name_scope="consent"):
     config = db.get(SignagePassiveConfig, screen.id)
     passive = screen.kind in KINDS
     specials = db.scalars(select(SignageSpecial).where(
@@ -126,7 +127,7 @@ def project(db, screen, now):
     manual = None
     if screen.kind == "sign_direction" and config.manual_label:
         manual = {"label": config.manual_label, "arrow": ARROWS.get(config.manual_arrow)}
-    query = destination_rows(db, screen, building_id)
+    query = destination_rows(db, screen, building_id, include_internal=passive and name_scope == "internal")
     if not passive:
         query = query.where(SignageRoom.id.in_({item.room_id for item in specials}))
     rows = db.execute(query.order_by(
@@ -136,14 +137,12 @@ def project(db, screen, now):
         SignageDestinationOverride.screen_id == screen.id))}
     points = {room.id: (room, floor, building, publication)
               for room, floor, building, publication in rows}
-    # The passive renderer must use the same explicit consent as the separate
-    # employee directory. Never infer a public name from office assignment,
-    # profile_data_enc, organization membership, or an internal room title.
-    # points contains *only* independently published rooms in this building.
+    # Publicly released room markers are independent of names. Internal-only
+    # markers are meaningful here only when an eligible colleague occupies them.
     occupants = {room_id: [] for room_id in points}
     if points:
         approved = db.execute(
-            public_assignments(SignageOffice.room_id, User.name, User.id)
+            display_assignments(SignageOffice.room_id, User.name, User.id, scope=name_scope, org_id=screen.org_id)
             .where(SignageOffice.room_id.in_(points))
         )
         for rid, name, uid in approved:
@@ -179,7 +178,7 @@ def project(db, screen, now):
         if arrow == "none" or (config and config.barrier_free and not path):
             arrow = None
         return {
-            "label": (rule.label if rule else "") or publication.label or room.name or "Raum",
+            "label": (rule.label if rule else "") or (publication.label if publication else "") or room.name or "Raum",
             "number": room.number, "floor": floor.name, "building": building.name,
             "people": [name for name, _ in occupants.get(room_id, [])],
             "arrow": ARROWS.get(arrow), "rank": rule.rank if rule else 0,
@@ -188,7 +187,9 @@ def project(db, screen, now):
 
     regular = []
     if passive and not (manual and config.manual_only):
-        for room_id, (_, floor, _, _) in points.items():
+        for room_id, (_, floor, _, publication) in points.items():
+            if publication is None and not occupants[room_id]:
+                continue
             if room_id in overrides and overrides[room_id].hidden:
                 continue
             if screen.kind in ("sign_floor", "sign_corridor") and floor.id != config.floor_id:
@@ -206,14 +207,14 @@ def project(db, screen, now):
     from . import signage_campaign
     active = []
     for item in specials:
-        if item.room_id not in points:
+        if item.room_id not in points or points[item.room_id][3] is None:
             continue
         interval = active_window(db, item, screen, now)
         if interval:
             active.append((-item.priority, 0, interval[0], item.id, interval[1], item))
     if passive:
         for campaign, interval in signage_campaign.candidates(db, screen, now):
-            if campaign.room_id in points:
+            if campaign.room_id in points and points[campaign.room_id][3] is not None:
                 active.append((-campaign.priority, 1, interval[0],
                                campaign.id, interval[1], campaign))
     if not active:

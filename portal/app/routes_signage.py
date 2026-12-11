@@ -72,11 +72,11 @@ def _assert_screen_scope(db, screen):
         raise HTTPException(403, "Raum und Organisationsumfang stimmen nicht überein.")
 
 
-def _render_display(request, db, screen, *, public, viewer=None):
+def _render_display(request, db, screen, *, public, viewer=None, published_surface=False):
     _assert_screen_scope(db, screen)
     if not screen.enabled:
         raise HTTPException(404)
-    data = signage.context(db, screen, public=public, viewer=viewer)
+    data = signage.context(db, screen, public=public, viewer=viewer, published_surface=published_surface)
     org = db.get(Organization, screen.org_id) if screen.org_id else None
     response = templates.TemplateResponse(request, "signage_display.html", {
         **data, "refresh": (request.method == "GET" and public), "ui": branding.load(), "org_name": org.name if org else "", "org_logo": f"/org/{org.id}/logo" if org and org.logo else None,
@@ -324,7 +324,7 @@ async def signage_live_preview(sid: int, request: Request,
     if kind in signage_passive.KINDS:
         rid, room_id, org_id = None, None, original.org_id
     draft = SimpleNamespace(
-        id=original.id, owner_id=original.owner_id,
+        id=original.id, owner_id=original.owner_id, visibility=original.visibility,
         name=(str(form.get("name") or original.name).strip()[:180] or original.name),
         subtitle=str(form.get("subtitle") or "")[:250],
         direction=str(form.get("direction") or "")[:100],
@@ -344,7 +344,7 @@ def signage_public(sid: int, request: Request, db: Session = Depends(get_db)):
     screen = _screen(db, sid)
     if screen.visibility != "public":
         raise HTTPException(404)
-    return _render_display(request, db, screen, public=True)
+    return _render_display(request, db, screen, public=True, published_surface=True)
 
 
 def _authorized_link(db, sid, raw):
@@ -525,7 +525,7 @@ def signage_device_display(device_id: int, request: Request, db: Session = Depen
     rate_limit(request, "signage-device-display-ip", limit=600, window=60)
     device, screen = _device_access(request, db, device_id)
     rate_limit(request, "signage-device-display", limit=20, window=60, key=str(device.id))
-    return _render_display(request, db, screen, public=True)
+    return _render_display(request, db, screen, public=True, published_surface=True)
 
 
 @app.get("/signage/api/device/{device_id:int}/manifest")
@@ -533,7 +533,7 @@ def signage_device_manifest(device_id: int, request: Request, db: Session = Depe
     """Machine-readable player feed, limited to the same safe kiosk projection."""
     rate_limit(request, "signage-manifest", limit=120, window=60)
     _, screen = _device_access(request, db, device_id)
-    projected = signage.context(db, screen, public=True)
+    projected = signage.context(db, screen, public=True, published_surface=True)
     events = [{
         "start": ev["start"].isoformat(), "end": ev["end"].isoformat(),
         "busy": True, "ongoing": ev["ongoing"], "label": "Belegt",
@@ -783,8 +783,23 @@ async def signage_office(request: Request, user: User = Depends(manage_user), db
     signage_offices.assign(db, user_id=uid, room_id=rid,
                            make_primary=form.get("primary") == "1")
     db.commit()
-    flash(request, "Bürozuordnung gespeichert. Die Person kann die öffentliche Anzeige selbst freigeben.")
+    flash(request, "Bürozuordnung gespeichert. Die Person kann ihren Namen auf Anzeigen im eigenen Profil ausblenden.")
     return redirect(f"/signage/rooms?room={rid}")
+
+
+@app.post("/profile/signage/name-visibility", dependencies=[Depends(check_csrf)])
+async def signage_own_name_visibility(request: Request, user: User = Depends(current_user),
+                                     db: Session = Depends(get_db)):
+    """One account-level choice survives any room assignments and moves."""
+    _enabled()
+    form = await request.form()
+    values = form.getlist("signage_names_visible")
+    if values not in (["0"], ["1"]):
+        raise HTTPException(422)
+    user.signage_names_visible = values == ["1"]
+    db.commit()
+    flash(request, "Namensanzeige für alle deine Bürozuordnungen aktualisiert.")
+    return redirect("/profile#signage-offices")
 
 
 @app.post("/profile/signage/office/{office_id:int}/visibility",
@@ -801,9 +816,17 @@ async def signage_own_directory_visibility(
     if not office or office.user_id != user.id:
         raise HTTPException(404)
     form = await request.form()
-    if form.get("public") not in ("0", "1"):
+    values = {key: form.getlist(key) for key in ("public", "link_public", "display_visible") if key in form}
+    if len(values) != 1 or next(iter(values.values())) not in (["0"], ["1"]):
         raise HTTPException(422)
-    office.public = form.get("public") == "1"
+    key, [choice] = next(iter(values.items()))
+    if key == "display_visible":
+        office.display_visible = choice == "1"
+    else:
+        office.public = choice == "1"
+        # Old profile pages used this action as the only visibility switch.
+        if key == "public":
+            office.display_visible = office.public
     db.commit()
     flash(request, "Sichtbarkeit deiner dienstlichen Bürozuordnung aktualisiert.")
     return redirect("/profile#signage-offices")
