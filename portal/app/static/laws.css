@@ -137,7 +137,11 @@
 @media (prefers-reduced-motion: reduce) { .lex-tree summary.lex-level::before, .lex-toc summary::before { transition: none; } }
 @media print { .lex-branch > .lex-branch-body { display: block !important; } .lex-tree summary.lex-level::before { display: none; } }
 
-.lex-toc-panel > summary { align-items: center; gap: .4rem; padding: .7rem; }
+.lex-search-form { width: min(100%, 18rem); min-width: 0; }
+.lex-search-form input { min-width: 0; }
+.lex-search-form button { flex-shrink: 0; }
+.lex-toc-panel > summary { align-items: center; flex-wrap: wrap; gap: .4rem; padding: .7rem; }
+.lex-toc-panel > summary > strong, .lex-toc-panel > summary > span { min-width: 0; overflow-wrap: anywhere; }
 .lex-toc-panel > summary::before { padding-top: 0; }
 .lex-toc a { overflow-wrap: anywhere; }
 

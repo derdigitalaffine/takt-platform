@@ -30,7 +30,8 @@
           var id = el.id + i + c.key;
           input = input.replace(' data-k="', ' id="' + id + '"' + (c.help ? ' title="' + esc(c.help) + '"' : '') + ' data-k="');
           return '<div class="' + (c.cls || 'col') + '"><label class="form-label small mb-0" for="' + id + '">' + esc(c.label) + '</label>' + input + '</div>';
-        }).join('') + '<div class="col-auto"><button class="btn btn-sm btn-outline-secondary" type="button" data-up="' + i + '" aria-label="nach oben"><i class="fa-solid fa-arrow-up"></i></button> <button class="btn btn-sm btn-outline-danger" type="button" data-del="' + i + '" aria-label="entfernen"><i class="fa-solid fa-xmark"></i></button></div></div>';
+        }).join('') + '<div class="col-auto"><button class="btn btn-sm btn-outline-secondary" type="button" data-up="' + i + '" aria-label="nach oben"><i class="fa-solid fa-arrow-up"></i></button> <button class="btn btn-sm btn-outline-danger" type="button" data-del="' + i + '" aria-label="entfernen"' + (r.price_rule_linked ? ' disabled' : '') + '><i class="fa-solid fa-xmark"></i></button>'
+          + (r.price_rule_linked ? '<small class="d-block text-secondary">Wird in Preisregeln verwendet</small>' : '') + '</div></div>';
       }).join('') : '<div class="small text-secondary mb-2">Noch keine Einträge.</div>') +
         '<button class="btn btn-sm btn-outline-primary" type="button" data-add="1"><i class="fa-solid fa-plus me-1"></i>' + esc(addLabel) + '</button>';
     }

@@ -82,7 +82,8 @@
                 <strong>{{ person.name }}</strong><small>{{ person.email }}</small>
                 <div class="sg-occupant-badges">
                   {% if office.is_primary %}<span class="sg-pill sg-pill-neutral">Hauptbüro</span>{% endif %}
-                  <span class="sg-pill {{ 'sg-pill-success' if office.public else 'sg-pill-neutral' }}">{{ 'Zusatzfreigabe für Link/Gerät' if office.public else 'Keine Zusatzfreigabe' }}</span>
+                  {% set shows_name = person.active and person.signage_names_visible and office.display_visible != false %}
+                  <span class="sg-pill {{ 'sg-pill-success' if shows_name else 'sg-pill-neutral' }}">{{ 'Namensanzeige erlaubt' if shows_name else 'Name ausgeblendet' }}</span>
                 </div>
               </div>
               <div class="sg-occupant-actions">
