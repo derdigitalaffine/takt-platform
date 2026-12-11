@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% import "_res_macros.html" as rm with context %}
+{% block title %}Preisregeln · {{ res.name }}{% endblock %}
+{% block content %}
+{% set base = '/resources/' ~ res.id ~ '/preisregeln' %}
+{% call rm.head('list-check', [(res.name, '/resources/' ~ res.id), ('Preisregeln', '')], 'Preisregeln', res.name) %}
+  <a class="btn btn-outline-secondary" href="/resources/{{ res.id }}/edit">Zu den Ressourceneinstellungen</a>
+{% endcall %}
+<p class="alert alert-info"><strong>Nur zur internen Auskunft.</strong> Diese Regeln ändern keine Buchungspreise, Zahlungsaufforderungen oder Kautionen. Es gilt jeweils genau eine Raumoption; Beträge werden nicht addiert.</p>
+
+<section class="card mb-4" aria-labelledby="check-heading">
+  <div class="card-body">
+    <h2 class="h5" id="check-heading">Preisregel am Stichtag prüfen</h2>
+    <p class="text-secondary">Wähle die Tarifgruppe, genau einen Raum und die Nutzungsart, wie sie in der Regel steht. Eine fehlende Regel bedeutet nicht „kostenlos“.</p>
+    <form class="row g-3 align-items-end" method="get" action="{{ base }}">
+      <div class="col-sm-6 col-lg"><label for="pr-tariff" class="form-label">Tarifgruppe</label>
+        <select id="pr-tariff" class="form-select" name="tariff_id" required><option value="">Bitte wählen</option>
+          {% for id, name in tariffs.items() %}<option value="{{ id }}" {% if id|string == probe.get('tariff_id') %}selected{% endif %}>{{ name }}</option>{% endfor %}
+        </select></div>
+      <div class="col-sm-6 col-lg"><label for="pr-room" class="form-label">Raumoption</label>
+        <select id="pr-room" class="form-select" name="room_key" required>
+          {% for key, name in rooms.items() %}<option value="{{ key }}" {% if key == probe.get('room_key') %}selected{% endif %}>{{ name }}</option>{% endfor %}
+        </select></div>
+      <div class="col-sm-6 col-lg"><label for="pr-usage" class="form-label">Nutzungsart</label><input id="pr-usage" class="form-control" name="usage" maxlength="80" required value="{{ probe.get('usage', '') }}" list="known-usage"></div>
+      <div class="col-sm-6 col-lg"><label for="pr-day" class="form-label">Stichtag</label><input id="pr-day" class="form-control" type="date" name="am" required value="{{ probe.get('am', '') }}"></div>
+      <div class="col-12 col-lg-auto"><button type="submit" class="btn btn-primary">Regel prüfen</button></div>
+    </form>
+    <datalist id="known-usage">{% for name in rules|map(attribute='usage')|unique %}<option value="{{ name }}"></option>{% endfor %}</datalist>
+    {% if probe_error %}<p role="alert" class="alert alert-warning mt-3 mb-0">{{ probe_error }}</p>{% endif %}
+    {% if quote %}
+    <div class="alert alert-{{ 'secondary' if quote.state in ('missing', 'manual') else 'success' }} mt-3 mb-0" role="status">
+      <strong>{{ quote.label }}</strong>{% if quote.amount_cents is not none %}: {{ money(quote.amount_cents) }}{% endif %}
+      {% if quote.source_url %}<div>Fundstelle: <a href="{{ quote.source_url }}">{{ quote.source_locator }}</a></div>
+      {% elif quote.source_locator %}<div>Bisherige Fundstelle: {{ quote.source_locator }}</div>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="mb-4" aria-labelledby="rule-list-heading">
+  <h2 class="h5" id="rule-list-heading">Hinterlegte Regeln</h2>
+  {% if rules %}
+  <ul class="list-group">
+    {% for row in rules %}
+    <li class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <div><strong>{{ tariffs.get(row.tariff_id, 'Tarifgruppe fehlt') }} · {{ rooms.get(row.room_key, 'Raumoption fehlt') }} · {{ row.usage }}</strong>
+        <div>{{ row.valid_from }}{% if row.valid_until %} bis vor {{ row.valid_until }}{% else %} (offenes Ende){% endif %} · {{ statuses[row.id] }}{% if statuses[row.id] == 'Festbetrag' and row.amount_cents is not none %}: {{ money(row.amount_cents) }}{% endif %}</div>
+        <div class="small text-secondary">{{ row.source_locator }}</div>
+      </div>
+      <a class="btn btn-outline-secondary" href="{{ base }}?regel={{ row.id }}#price-rule-form">Bearbeiten<span class="visually-hidden">: {{ row.usage }}, {{ rooms.get(row.room_key, 'Raumoption fehlt') }}, {{ tariffs.get(row.tariff_id, 'Tarifgruppe fehlt') }}, ab {{ row.valid_from }}</span></a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="text-secondary">Noch keine Preisregeln hinterlegt. Bestehende Buchungs- und Prozenttarife bleiben davon unberührt.</p>{% endif %}
+</section>
+
+<section class="card mb-4" id="price-rule-form" aria-labelledby="rule-edit-heading">
+  <div class="card-body">
+    <h2 class="h5" id="rule-edit-heading">{{ 'Preisregel bearbeiten' if selected else 'Neue Preisregel hinterlegen' }}</h2>
+    {% if error %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endif %}
+    {% if not tariffs or not sources %}<p class="alert alert-warning">Für eine Preisregel sind mindestens eine Tarifgruppe und ein veröffentlichter, verknüpfter Rechtstext nötig. <a href="/resources/{{ res.id }}/edit">Ressourceneinstellungen öffnen</a>.</p>{% endif %}
+    <form class="row g-3" action="{{ base }}#price-rule-form" method="post">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      {% if selected %}<input type="hidden" name="rule_id" value="{{ selected.id }}">{% endif %}
+      <div class="col-sm-6 col-lg-4"><label for="rule-tariff" class="form-label">Tarifgruppe</label>
+        <select class="form-select" name="tariff_id" id="rule-tariff" required><option value="">Bitte wählen</option>
+          {% for id, name in tariffs.items() %}<option value="{{ id }}" {% if id|string == form.get('tariff_id') %}selected{% endif %}>{{ name }}</option>{% endfor %}
+        </select></div>
+      <div class="col-sm-6 col-lg-4"><label for="rule-room" class="form-label">Raumoption</label>
+        <select class="form-select" name="room_key" id="rule-room" required>
+          {% for key, name in rooms.items() %}<option value="{{ key }}" {% if key == form.get('room_key') %}selected{% endif %}>{{ name }}</option>{% endfor %}
+        </select></div>
+      <div class="col-sm-6 col-lg-4"><label for="rule-usage" class="form-label">Nutzungsart</label>
+        <input class="form-control" name="usage" id="rule-usage" list="known-usage" required maxlength="80" value="{{ form.get('usage', '') }}" placeholder="z. B. Veranstaltung oder Aufbautag"></div>
+      <div class="col-sm-6 col-lg-3"><label for="rule-state" class="form-label">Preisstatus</label>
+        <select class="form-select" name="state" id="rule-state">{% for id, name in states.items() %}<option value="{{ id }}" {% if id == (form.get('state') or 'manual') %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>
+      <div class="col-sm-6 col-lg-3"><label for="rule-amount" class="form-label">Festbetrag in Euro</label>
+        <input class="form-control" name="amount" id="rule-amount" inputmode="decimal" maxlength="10" value="{{ form.get('amount', '') }}" aria-describedby="rule-amount-help">
+        <small id="rule-amount-help" class="form-text">Bei „Unentgeltlich“ und „Manuell prüfen“ leer lassen.</small></div>
+      <div class="col-sm-6 col-lg-3"><label for="rule-from" class="form-label">Gültig ab</label><input class="form-control" type="date" name="valid_from" id="rule-from" required value="{{ form.get('valid_from', '') }}"></div>
+      <div class="col-sm-6 col-lg-3"><label for="rule-until" class="form-label">Nicht mehr gültig ab</label><input class="form-control" type="date" name="valid_until" id="rule-until" value="{{ form.get('valid_until', '') }}"></div>
+      <div class="col-sm-6"><label for="rule-source" class="form-label">Verknüpfter Rechtstext</label>
+        <select class="form-select" name="source" id="rule-source" required><option value="">Bitte wählen</option>
+          {% for key, pair in sources.items() %}<option value="{{ key }}" {% if key == form.get('source') %}selected{% endif %}>{{ pair[0].title }}{% if pair[1] %} · {{ pair[1] }}{% endif %}</option>{% endfor %}
+        </select></div>
+      <div class="col-sm-6"><label for="rule-locator" class="form-label">Konkrete Fundstelle</label><input class="form-control" name="source_locator" id="rule-locator" required maxlength="160" value="{{ form.get('source_locator', '') }}" placeholder="z. B. Anlage 2, Zeile 4"></div>
+      <div class="col-12 d-flex flex-wrap gap-2">
+        <button type="submit" class="btn btn-primary" {% if not tariffs or not sources %}disabled{% endif %}>Preisregel speichern</button>
+        {% if selected %}<a class="btn btn-outline-secondary" href="{{ base }}#price-rule-form">Neue Preisregel statt Bearbeiten</a>{% endif %}
+      </div>
+    </form>
+    {% if selected %}
+    <details class="mt-4"><summary>Preisregel entfernen</summary>
+      <form class="mt-2" method="post" action="{{ base }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="rule_id" value="{{ selected.id }}">
+        <button type="submit" name="action" value="delete" class="btn btn-outline-danger">Diese Regel entfernen</button>
+      </form>
+    </details>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

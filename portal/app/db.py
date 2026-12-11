@@ -3359,6 +3359,7 @@ def _migrate_form_fill_draft_owners() -> None:
 
 
 def init_db() -> None:
+    from . import resource_price_rules  # noqa: F401 – additive, beratende Preisregeln
     from . import org_models, leave_models, calendar_models, leave_extensions  # noqa: F401
     from . import funding_models, kita_be_models  # noqa: F401
     from . import verbandbuch_models  # noqa: F401 – isolierte Erste-Hilfe-Fachtabellen
