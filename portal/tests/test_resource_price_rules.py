@@ -240,3 +240,31 @@ def test_multiday_advice_requires_explicit_bounded_calendar_range(matrix, am, bi
                  | {"am": am, "bis": bis, "folge_nutzung": follow})
     assert page.status_code == 200 and expected in page.text
     assert "Summe der geprüften Tagessätze" not in page.text
+
+
+def test_long_rechenprobe_fingerprints_each_source_once_but_rechecks_next_request(matrix, monkeypatch):
+    from app import resource_price_rules
+
+    c, url, data = session(matrix)
+    assert post(c, url, data, amount="10").status_code == 303
+    assert post(c, url, data, usage="Folgekurs", amount="2").status_code == 303
+    original = resource_price_rules.fingerprint
+    calls = []
+
+    def spy(law):
+        calls.append(law.id)
+        return original(law)
+
+    monkeypatch.setattr(resource_price_rules, "fingerprint", spy)
+    params = {"am": "2035-01-01", "bis": "2035-01-31", "folge_nutzung": "Folgekurs"}
+    html = result(c, url, data, **params)
+    assert "Summe der geprüften Tagessätze</strong>: 70,00" in html
+    assert html.count("/recht/test-gebuehren-matrix/p1") == 31
+    assert calls == [matrix[2]]
+    with SessionLocal() as db:
+        db.get(LawText, matrix[2]).title = "Fiktiver Nachtrag"
+        db.commit()
+    after = result(c, url, data, **params)
+    assert "Keine Summe: Mindestens ein Tag ist offen" in after
+    assert "Rechtsquelle erneut prüfen" in after and "70,00" not in after
+    assert calls == [matrix[2], matrix[2]]

@@ -142,24 +142,30 @@ def validate(res, data, sources, existing, editing_id=None):
                 source_locator=locator, source_digest=fingerprint(law))
 
 
-def current_source(rule, choices):
+def current_source(rule, choices, *, fingerprints=None):
     src = choices.get(f"{rule.law_id}:{rule.source_anchor}")
     if src:
         law, anchor = src
-        if fingerprint(law) == rule.source_digest:
+        if fingerprints is None:
+            digest = fingerprint(law)
+        else:
+            if law.id not in fingerprints:
+                fingerprints[law.id] = fingerprint(law)
+            digest = fingerprints[law.id]
+        if digest == rule.source_digest:
             return f"/recht/{law.slug}" + (f"/{anchor}" if anchor else "")
     return ""
 
 
-def row_status(rule, choices, rooms):
+def row_status(rule, choices, rooms, *, fingerprints=None):
     if rule.room_key not in rooms:
         return "Raumoption fehlt"
-    if not current_source(rule, choices):
+    if not current_source(rule, choices, fingerprints=fingerprints):
         return "Rechtsquelle erneut prüfen"
     return STATES.get(rule.state, "Manuell prüfen")
 
 
-def preview(res, data, rules, sources):
+def preview(res, data, rules, sources, *, fingerprints=None):
     tariff_id, room, _usage, usage_key = selection(res, data)
     day = when(data.get("am") or "")
     hits = [rule for rule in rules if (rule.tariff_id, rule.room_key, rule.usage_key) == (tariff_id, room, usage_key)
@@ -169,15 +175,17 @@ def preview(res, data, rules, sources):
     if len(hits) != 1:
         return {"state": "manual", "amount_cents": None, "label": "Mehrere passende Regeln: manuell prüfen"}
     rule = hits[0]
-    source_url = current_source(rule, sources)
+    source_url = current_source(rule, sources, fingerprints=fingerprints)
     if not source_url:
         return STALE | {"source_locator": rule.source_locator}
     return dict(state=rule.state, amount_cents=rule.amount_cents, label=STATES[rule.state],
                 source_url=source_url, source_locator=rule.source_locator)
 
 
-def preview_days(res, data, rules, sources):
+def preview_days(res, data, rules, sources, *, fingerprints=None):
     """Check each calendar day explicitly; an incomplete probe has no total."""
+    if fingerprints is None:
+        fingerprints = {}
     first = date.fromisoformat(when(data.get("am") or ""))
     last = date.fromisoformat(when(data.get("bis") or first.isoformat()))
     days = (last - first).days + 1
@@ -189,12 +197,13 @@ def preview_days(res, data, rules, sources):
     if days == 1 and subsequent:
         raise ValueError("Eine Nutzungsart für Folgetage braucht einen mehrtägigen Zeitraum.")
     if days == 1:
-        return preview(res, data, rules, sources)
+        return preview(res, data, rules, sources, fingerprints=fingerprints)
     rows = []
     for offset in range(days):
         day = (first + timedelta(days=offset)).isoformat()
         probe = dict(data) | {"am": day, "usage": subsequent if offset else data.get("usage")}
-        rows.append(preview(res, probe, rules, sources) | {"day": day, "usage": selection(res, probe)[2]})
+        rows.append(preview(res, probe, rules, sources, fingerprints=fingerprints)
+                    | {"day": day, "usage": selection(res, probe)[2]})
     amounts = [row["amount_cents"] for row in rows]
     complete = all(value is not None for value in amounts)
     return {
