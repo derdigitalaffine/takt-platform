@@ -157,12 +157,21 @@ def _level(request: Request, db: Session, embed: bool, level_id: int):
     return _index(request, db, embed, focus=level)
 
 
-def _markdown(request: Request, db: Session, embed: bool, slug: str):
-    user, ctx = _ctx(db, request, embed)
-    law = _visible_law(db, slug, user)
-    text = (f"# {law.title}\n\n" if not law.body_md.lstrip().startswith("# ") else "") + law.body_md
-    return Response(text, media_type="text/markdown; charset=utf-8",
-                    headers={"Content-Disposition": f'attachment; filename="{law.slug}.md"', "Cache-Control": "private, no-store"})
+def _historical_title(version: LawVersion) -> str:
+    return version.title.strip() or "Archivfassung ohne überlieferten Titel"
+
+
+def _markdown(request: Request, db: Session, embed: bool, slug: str, version_id: int | None = None):
+    user, _ = _ctx(db, request, embed)
+    if version_id is None:
+        law = _visible_law(db, slug, user)
+        title, body, filename = law.title, law.body_md, f"{law.slug}.md"
+    else:
+        law, version = _version(db, slug, version_id, user)
+        title, body, filename = _historical_title(version), version.body_md, f"{law.slug}-fassung-{version.id}.md"
+    text = (f"# {title}\n\n" if not body.lstrip().startswith("# ") else "") + body
+    return _cookieless(request, Response(text, media_type="text/markdown; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "private, no-store"}))
 
 
 def _law_page(request: Request, db: Session, embed: bool, slug: str, anchor: str | None, version: LawVersion | None = None):
@@ -172,8 +181,12 @@ def _law_page(request: Request, db: Session, embed: bool, slug: str, anchor: str
     if version is None and day is not None:
         edition = lx.resolve_dated_edition(law, day, include_internal=user is not None)
         if edition.status == "historical":
-            return _cookieless(request, redirect(f"{ctx['R']}/{law.slug}/fassung/{edition.version.id}"
-                                                 + (f"#{anchor}" if anchor else "")))
+            target = f"{ctx['R']}/{law.slug}/fassung/{edition.version.id}"
+            if request.query_params.get("format") == "json":
+                target += (f"/{anchor}" if anchor else "") + "?format=json"
+            elif anchor:
+                target += f"#{anchor}"  # Existing reader links jump inside the historic full text.
+            return _cookieless(request, redirect(target))
         if edition.status != "current":
             messages = {
                 "invalid": (400, "Gültiges Datum eingeben"),
@@ -191,19 +204,23 @@ def _law_page(request: Request, db: Session, embed: bool, slug: str, anchor: str
             res.headers["Cache-Control"] = "private, no-store"
             res.headers["X-Robots-Tag"] = "noindex"
             return _cookieless(request, res)
-    roots, flat = lx.tree_of(version.body_md, law.outline) if version is not None else lx.tree(law)
+    historical = version is not None
+    base = f"{ctx['R']}/{law.slug}" + (f"/fassung/{version.id}" if historical else "")
+    title = _historical_title(version) if historical else law.title
+    short_title = "" if historical else law.short_title
+    # Historical records don't store an outline setting. Infer only from their own text.
+    roots, flat = lx.tree_of(version.body_md) if historical else lx.tree(law)
     current = None
     if anchor is not None:
         current = next((v for v in flat if v.section.anchor == anchor), None)
         if current is None:
             raise HTTPException(404, "Diesen Abschnitt gibt es in diesem Rechtstext nicht.")
     if request.query_params.get("format") == "json":   # Vorschau für Verweise (Formulare, Querverweise)
-        target = current or (flat[0] if flat else None)
-        return JSONResponse({"title": law.title, "short_title": law.short_title,
-                             "label": target.label if current else (law.short_title or law.title),
-                             "html": lx.link_refs(target.section.html, law.slug, set(), ctx["R"]) if target and current else "",
-                             "url": f"{ctx['R']}/{law.slug}" + (f"/{current.section.anchor}" if current else "")},
-                            headers={"Cache-Control": "no-store"})
+        html = (current.section.html if historical else lx.link_refs(current.section.html, law.slug, set(), ctx["R"])) if current else ""
+        return _cookieless(request, JSONResponse({
+            "title": title, "short_title": short_title, "label": current.label if current else (short_title or title),
+            "html": html, "url": base + (f"/{current.section.anchor}" if current else ""),
+        }, headers={"Cache-Control": "no-store"}))
     anchors = {v.section.anchor for v in flat}
     idx = flat.index(current) if current else -1
     versions = lx.public_versions(law, include_internal=user is not None)
@@ -220,9 +237,14 @@ def _law_page(request: Request, db: Session, embed: bool, slug: str, anchor: str
                   prev=flat[idx - 1] if current and idx > 0 else None,
                   next=flat[idx + 1] if current and idx + 1 < len(flat) else None,
                   path=lx.level_path(law.level), q=request.query_params.get("q", ""), version=version,
-                  versions=versions, attachments=[a for a in law.attachments if user is not None or not a.internal], is_expired=lx.expired(law), forms=[] if embed else related_forms(db, law),
-                  resources=[] if embed else related_resources(db, law),
-                  base=f"{ctx['R']}/{law.slug}" + (f"/fassung/{version.id}" if version else ""),
+                  versions=versions, title=title, short_title=short_title,
+                  internal_reading=law.internal or (historical and version.internal),
+                  attachments=[] if historical else [a for a in law.attachments if user is not None or not a.internal],
+                  is_expired=lx.expired(law),
+                  forms=[] if embed or historical else related_forms(db, law),
+                  resources=[] if embed or historical else related_resources(db, law),
+                  base=base, copy_base=str(request.base_url).rstrip("/") + (base if historical else f"/recht/{law.slug}"),
+                  markdown_url=f"{base}.md",
                   unit_prefix=lx.jump_prefix([v.section for v in flat]),
                   norm_anchors=" ".join(v.section.anchor for v in flat if v.section.kind == "norm"),
                   link=lambda v: lx.link_refs(v.section.html, law.slug, anchors, ctx["R"]) if version is None else v.html,
@@ -298,6 +320,10 @@ for _prefix, _embed in (("/recht", False), (EMBED, True)):
         @app.get(prefix + "/{slug}/vergleich", name=f"recht_compare{'_embed' if embed else ''}")
         def compare(request: Request, slug: str, a: str = "", b: str = "", db: Session = Depends(get_db)):
             return _compare(request, db, embed, slug, a, b)
+
+        @app.get(prefix + "/{slug}/fassung/{version_id:int}.md", name=f"recht_version_markdown{'_embed' if embed else ''}")
+        def version_markdown(request: Request, slug: str, version_id: int, db: Session = Depends(get_db)):
+            return _markdown(request, db, embed, slug, version_id)
 
         @app.get(prefix + "/{slug}/fassung/{version_id:int}", name=f"recht_version{'_embed' if embed else ''}")
         def version(request: Request, slug: str, version_id: int, db: Session = Depends(get_db)):
