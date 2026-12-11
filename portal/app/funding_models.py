@@ -31,6 +31,7 @@ class FundingProcedure(Base):
     program: Mapped[str] = mapped_column(String(200))
     authority: Mapped[str] = mapped_column(String(200))
     file_number: Mapped[str] = mapped_column(String(80), default="")
+    status: Mapped[str] = mapped_column(String(24), default="unclassified", server_default="unclassified")
     program_source_url: Mapped[str | None] = mapped_column(String(1000))
     program_source_checked: Mapped[date | None] = mapped_column(Date)
 
@@ -44,4 +45,7 @@ class FundingEvent(Base):
     action: Mapped[str] = mapped_column(String(32))
     previous_unit_id: Mapped[int | None] = mapped_column(ForeignKey("organizations.id", ondelete="SET NULL"))
     next_unit_id: Mapped[int | None] = mapped_column(ForeignKey("organizations.id", ondelete="SET NULL"))
+    procedure_id: Mapped[str | None] = mapped_column(ForeignKey("funding_procedures.id", ondelete="SET NULL"))
+    previous_status: Mapped[str | None] = mapped_column(String(24))
+    next_status: Mapped[str | None] = mapped_column(String(24))
     at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

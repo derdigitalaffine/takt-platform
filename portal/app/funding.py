@@ -13,6 +13,13 @@ from .organization import EXACT_FUNDING_ROLES, active_path
 from .orgs import BODY_KINDS
 
 CAPTURE = "funding_capture"
+PROCEDURE_STATUSES = {
+    "unclassified": "Noch nicht eingestuft",
+    "preparing": "In Vorbereitung",
+    "submitted": "Einreichung dokumentiert",
+    "decided": "Entscheidung dokumentiert",
+    "closed": "Abgeschlossen",
+}
 
 
 @dataclass(frozen=True)
