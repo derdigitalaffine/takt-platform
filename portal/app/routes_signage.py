@@ -381,7 +381,7 @@ def signage_linked(sid: int, token: str, request: Request, db: Session = Depends
 def signage_link_session(sid: int, request: Request, db: Session = Depends(get_db)):
     raw = request.cookies.get(f"sg_access_{sid}", "")
     screen, _ = _authorized_link(db, sid, raw)
-    return _render_display(request, db, screen, public=True)
+    return _render_display(request, db, screen, public=True, published_surface=True)
 
 
 @app.post("/signage/{sid:int}/share", dependencies=[Depends(check_csrf)])
@@ -778,8 +778,8 @@ async def signage_office(request: Request, user: User = Depends(manage_user), db
     if not staff or not staff.active or not room:
         raise HTTPException(422)
     from . import signage_offices
-    # Public visibility is deliberately *never* granted by a supervisor on
-    # assignment. Only the individual can consent through their profile.
+    # A room assignment does not release a room or screen. Display preferences
+    # remain personal and are not changed by the supervisor.
     signage_offices.assign(db, user_id=uid, room_id=rid,
                            make_primary=form.get("primary") == "1")
     db.commit()
@@ -825,7 +825,9 @@ async def signage_own_directory_visibility(
     else:
         office.public = choice == "1"
         # Old profile pages used this action as the only visibility switch.
-        if key == "public":
+        if key == "public" or choice == "0":
+            # Honour a withdrawal submitted from a profile opened before the
+            # update. A legacy link approval must not undo an explicit opt-out.
             office.display_visible = office.public
     db.commit()
     flash(request, "Sichtbarkeit deiner dienstlichen Bürozuordnung aktualisiert.")
