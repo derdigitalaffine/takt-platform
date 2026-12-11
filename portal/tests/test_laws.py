@@ -91,6 +91,16 @@ def test_new_version_public_compare_and_date():
     pub = client()
     old = pub.get(f"/recht/hauptsatzung-fassung/fassung/{vid}")
     assert old.status_code == 200 and "Frühere Fassung" in old.text and "und im Internet" not in old.text
+    current = pub.get("/recht/hauptsatzung-fassung")
+    for page in (current, old):
+        panel = re.search(r'<details[^>]+id="fassungen".*?</details>', page.text, re.S).group()
+        assert "Fassungen öffnen oder vergleichen" in panel
+        assert f'href="/recht/hauptsatzung-fassung/fassung/{vid}"' in panel
+        assert 'href="/recht/hauptsatzung-fassung/vergleich"' in panel
+        assert "Geltungsbeginn: 01.01.2020" in panel and "Geltungsende ab 01.01.2026" in panel
+        assert "data-bs-toggle" not in panel
+    assert f'href="/recht/hauptsatzung-fassung/fassung/{vid}" aria-current="true"' in old.text
+    assert 'href="/recht/hauptsatzung-fassung" aria-current="true"' in current.text
     r = pub.get("/recht/hauptsatzung-fassung?am=2023-05-01")
     assert r.status_code == 303 and r.headers["location"].endswith(f"/fassung/{vid}")
     assert pub.get("/recht/hauptsatzung-fassung?am=2026-02-01").status_code == 200
@@ -103,7 +113,10 @@ def test_new_version_public_compare_and_date():
     with SessionLocal() as db:
         hidden = db.scalars(select(LawVersion).where(LawVersion.law_id == lid, LawVersion.public.is_(False))).all()
         assert hidden
-        assert pub.get(f"/recht/hauptsatzung-fassung/fassung/{hidden[0].id}").status_code == 404
+        panel = re.search(r'<details[^>]+id="fassungen".*?</details>', pub.get("/recht/hauptsatzung-fassung").text, re.S).group()
+        for entry in hidden:
+            assert f'/fassung/{entry.id}"' not in panel
+            assert pub.get(f"/recht/hauptsatzung-fassung/fassung/{entry.id}").status_code == 404
 
 
 def test_planned_version_applied_on_date():
