@@ -1,5 +1,5 @@
 {% extends layout %}
-{% block title %}{{ (current.label ~ ' – ') if current }}{{ law.short_title or law.title }}{% endblock %}
+{% block title %}{{ (current.label ~ ' – ') if current }}{{ short_title or title }}{% if version %} · Archivfassung{% endif %}{% endblock %}
 {% import "_macros.html" as m with context %}
 {% block head %}<link rel="stylesheet" href="/static/laws.css">{% endblock %}
 
@@ -38,7 +38,7 @@
     {% if s.title %}<span class="lex-title">{{ s.title }}</span>{% endif %}
     <span class="lex-tools lex-noprint">
       {% if not current %}<a href="{{ base }}/{{ s.anchor }}" title="Einzeln anzeigen" aria-label="{{ s.number or s.title }} einzeln anzeigen"><i class="fa-solid fa-up-right-from-square"></i></a>{% endif %}
-      <button type="button" data-copy-text="{{ request.base_url }}recht/{{ law.slug }}/{{ s.anchor }}" title="Link auf {{ s.number or s.title }} kopieren" aria-label="Link auf {{ s.number or s.title }} kopieren"><i class="fa-solid fa-link"></i></button>
+      <button type="button" data-copy-text="{{ copy_base }}/{{ s.anchor }}" title="Link auf {{ s.number or s.title }} kopieren" aria-label="Link auf {{ s.number or s.title }} kopieren"><i class="fa-solid fa-link"></i></button>
     </span>
   </{{ tag }}>
   {% endif %}
@@ -48,11 +48,11 @@
 {%- endmacro %}
 
 {% block content %}
-{% if law.internal %}<div class="alert alert-info"><i class="fa-solid fa-lock me-2"></i>Interner Text – nur für angemeldete Portal-Benutzer.</div>{% endif %}
+{% if internal_reading %}<div class="alert alert-info"><i class="fa-solid fa-lock me-2"></i>Interner Text – nur für angemeldete Portal-Benutzer.</div>{% endif %}
 
 <nav aria-label="Pfad" class="ds-breadcrumb small mb-2 lex-noprint">
   <a href="{{ R }}">Rechtstexte</a>{% for p in path %} › <a href="{{ R }}/ebene/{{ p.id }}">{{ p.name }}</a>{% endfor %}
-  {% if current or version %} › <a href="{{ R }}/{{ law.slug }}">{{ law.short_title or law.title }}</a>{% endif %}{% if version %} › <a href="{{ base }}">Fassung bis {{ fmt_date(version.valid_until) or version.saved_at | local('%d.%m.%Y') }}</a>{% endif %}{% if current %}{% for a in current.ancestors %} › <a href="{{ base }}/{{ a.section.anchor }}">{{ a.section.number or a.section.title }}</a>{% endfor %}{% endif %}
+  {% if version %} › <a href="{{ base }}">Archivfassung</a>{% elif current %} › <a href="{{ R }}/{{ law.slug }}">{{ short_title or title }}</a>{% endif %}{% if current %}{% for a in current.ancestors %} › <a href="{{ base }}/{{ a.section.anchor }}">{{ a.section.number or a.section.title }}</a>{% endfor %}{% endif %}
 </nav>
 
 {% if not law.published %}
@@ -60,9 +60,9 @@
 {% endif %}
 {% if version %}
 <div class="alert alert-info d-flex flex-wrap gap-2 align-items-center"><i class="fa-solid fa-clock-rotate-left"></i>
-  <span class="flex-grow-1"><strong>Frühere Fassung</strong>{% if version.valid_from or version.valid_until %}, gültig{% if version.valid_from %} vom {{ fmt_date(version.valid_from) }}{% endif %}{% if version.valid_until %} bis {{ fmt_date(version.valid_until) }}{% endif %}{% endif %}{% if version.version_note %} · {{ version.version_note }}{% endif %}.</span>
-  <a class="btn btn-sm btn-outline-primary" href="{{ R }}/{{ law.slug }}/vergleich?a={{ version.id }}"><i class="fa-solid fa-code-compare me-1"></i>Mit aktueller vergleichen</a>
-  <a class="btn btn-sm btn-primary" href="{{ R }}/{{ law.slug }}">Aktuelle Fassung</a></div>
+  <span class="flex-grow-1"><strong>{{ "Frühere Fassung" if version.public else "Nicht veröffentlichter Archivstand" }}</strong>{% if version.valid_from %} · Geltungsbeginn: {{ fmt_date(version.valid_from) }}{% endif %}{% if version.valid_until %} · Geltungsende ab {{ fmt_date(version.valid_until) }}{% endif %}{% if not (version.valid_from or version.valid_until) %} · Kein Geltungszeitraum hinterlegt{% endif %}{% if version.version_note %} · {{ version.version_note }}{% endif %}</span>
+  <a class="btn btn-sm btn-outline-primary lex-noprint lex-archive-link" href="{{ R }}/{{ law.slug }}/vergleich?a={{ version.id }}"><i class="fa-solid fa-code-compare me-1"></i>Mit aktueller vergleichen</a>
+  <a class="btn btn-sm btn-primary lex-noprint lex-archive-link" href="{{ R }}/{{ law.slug }}">Aktuelle Fassung öffnen</a></div>
 {% elif is_expired %}
 <div class="alert alert-danger"><i class="fa-solid fa-ban me-1"></i>Dieser Text ist <strong>außer Kraft</strong> seit {{ fmt_date(law.valid_until) }}. Er steht hier nur noch zur Information.</div>
 {% endif %}
@@ -72,8 +72,9 @@
 
 <div class="lex-titlebar mb-3">
   {% if map_link %}<a class="btn btn-primary float-md-end mb-2 lex-noprint" href="{{map_link}}"><i class="fa-solid fa-map-location-dot me-2"></i>Auf Karte anzeigen</a>{% endif %}
+  {% if not version %}
   <div class="small text-secondary mb-1 d-flex align-items-center gap-1">{% if law.level and law.level.org and law.level.org.logo %}<img class="org-logo me-1" src="{{ org_logo(law.level.org) }}" alt="">{% else %}<i class="fa-solid fa-scale-balanced me-1"></i>{% endif %}<span>{{ doc_types.get(law.doc_type, law.doc_type) }}{% if law.level %} · {{ law.level.name }}{% endif %}</span></div>
-  <h1 class="mb-1">{{ law.title }}{% if law.short_title %} <span class="text-secondary fw-normal">({{ law.short_title }})</span>{% endif %}</h1>
+  <h1 class="mb-1">{{ title }}{% if short_title %} <span class="text-secondary fw-normal">({{ short_title }})</span>{% endif %}</h1>
   <div class="small text-secondary d-flex flex-wrap gap-3">
     {% if law.version_note %}<span><i class="fa-regular fa-bookmark me-1"></i>{{ law.version_note }}</span>{% endif %}
     {% if law.issued_on %}<span>Ausgefertigt am {{ fmt_date(law.issued_on) }}</span>{% endif %}
@@ -81,6 +82,10 @@
     {% if law.valid_until %}<span class="text-danger">Außer Kraft ab {{ fmt_date(law.valid_until) }}</span>{% endif %}
     {% if not version %}<span>Zuletzt geändert {{ law.updated_at | local('%d.%m.%Y') }}</span>{% endif %}
   </div>
+  {% else %}
+  <h1 class="mb-1">{{ title }}</h1>
+  <p class="small text-secondary mb-0">Archivstand gespeichert am {{ version.saved_at | local('%d.%m.%Y') }}. Nicht überlieferte Stammdaten werden nicht aus der aktuellen Fassung ergänzt.</p>
+  {% endif %}
 </div>
 
 <div class="d-flex flex-wrap align-items-center gap-2 mb-4 lex-noprint">
@@ -88,11 +93,16 @@
     <a class="btn btn-sm {{ 'btn-primary' if not current else 'btn-outline-primary' }}" href="{{ base }}{{ ('#' ~ current.section.anchor) if current }}"><i class="fa-solid fa-align-justify me-1"></i>Volltext</a>
     <a class="btn btn-sm {{ 'btn-primary' if current else 'btn-outline-primary' }}" href="{{ base }}/{{ flat[0].section.anchor if flat and not current else (current.section.anchor if current else '') }}" {% if not flat %}aria-disabled="true"{% endif %}><i class="fa-solid fa-list-ol me-1"></i>Einzelne Abschnitte</a>
   </div>
+  {% if version %}
+  <a class="btn btn-sm btn-outline-secondary lex-archive-link" href="{{ base }}{{ ('/' ~ current.section.anchor) if current }}">Link zu dieser Fassung</a>
+  <span class="small text-secondary">Die Volltextsuche ist für Archivfassungen nicht verfügbar.</span>
+  {% else %}
   <form action="{{ R }}/suche" method="get" class="d-flex gap-1" role="search">
     <input type="hidden" name="gesetz" value="{{ law.slug }}">
     <input class="form-control form-control-sm" type="search" name="q" value="{{ q }}" placeholder="In diesem Text suchen …" aria-label="In diesem Text suchen" style="min-width: 12rem">
     <button class="btn btn-sm btn-outline-secondary" type="submit" aria-label="Suchen"><i class="fa-solid fa-magnifying-glass"></i></button>
   </form>
+  {% endif %}
   <form class="d-flex gap-1 js-jump" data-base="{{ base }}" data-full="{{ '0' if current else '1' }}" data-anchors="{{ norm_anchors }}" role="search" aria-label="Zu einer Einzelvorschrift springen">
     <div class="input-group input-group-sm" style="width: 8.5rem"><span class="input-group-text">{{ unit_prefix }}</span><input class="form-control" name="nr" inputmode="text" placeholder="{{ 'Nr.' if unit_prefix == '§' else 'z. B. 3.2' }}" aria-label="{{ 'Paragraf oder Artikel' if unit_prefix == '§' else 'Nummer der Einzelvorschrift' }}"><button class="btn btn-outline-secondary" type="submit" aria-label="Springen"><i class="fa-solid fa-arrow-right"></i></button></div>
   </form>
@@ -107,8 +117,8 @@
       </div></div>
     {% endif %}
     <button class="btn btn-sm btn-outline-secondary" type="button" onclick="window.print()"><i class="fa-solid fa-print me-1"></i>Drucken / PDF</button>
-    <a class="btn btn-sm btn-outline-secondary" href="{{ R }}/{{ law.slug }}.md" aria-label="Als Markdown herunterladen"><i class="fa-solid fa-download"></i></a>
-    {% if editor %}<a class="btn btn-sm btn-outline-primary" href="/laws/{{ law.id }}/edit"><i class="fa-solid fa-pen me-1"></i>Bearbeiten</a>{% if law.published and user %}{{ m.qr_button(public_url('laws', '/recht/' ~ law.slug), law.short_title or law.title, '', 'btn btn-sm btn-outline-secondary') }}{% endif %}{% endif %}
+    <a class="btn btn-sm btn-outline-secondary{{ ' lex-archive-link' if version }}" href="{{ markdown_url }}" aria-label="{{ 'Archivfassung vollständig als Markdown herunterladen' if version else 'Als Markdown herunterladen' }}"><i class="fa-solid fa-download"></i></a>
+    {% if editor and not version %}<a class="btn btn-sm btn-outline-primary" href="/laws/{{ law.id }}/edit"><i class="fa-solid fa-pen me-1"></i>Bearbeiten</a>{% if law.published and user %}{{ m.qr_button(public_url('laws', '/recht/' ~ law.slug), law.short_title or law.title, '', 'btn btn-sm btn-outline-secondary') }}{% endif %}{% endif %}
   </div>
 </div>
 

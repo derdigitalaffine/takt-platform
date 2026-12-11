@@ -371,3 +371,84 @@ def test_stichtag_accounts_for_ambiguity_without_disclosing_hidden_editions():
         db.commit()
     res=pub.get(url,params={"am":"2025-01-01"})
     assert res.status_code==409 and "ÖFFENTLICHER-TEXT" not in res.text
+
+
+def test_archive_reading_sharing_and_exports_use_the_same_frozen_edition():
+    settings(laws_embed="1")
+    slug = "historischer-lesestand"
+    newer = "# Heutiger Eindeutiger Titel\n\n### § 1 Neuer Inhalt\n\nNUR-HEUTIG"
+    old_body = ("### § 1 Geltungsbereich\n\nNUR-HISTORISCH, siehe § 1.\n\n### § 2 Gebühr\n\nAlte Gebühr.\n"
+                "\n### Abschnitt 3 Ausblick\n\nHistorische Erläuterung.\n")
+    lid = make_law(slug, newer, "HEUTIGKURZ", valid_from="2031-02-01",
+                   issued_on="2031-01-15", outline="abschnitt", version_note="HEUTIGE-NOTIZ")
+    with SessionLocal() as db:
+        past = LawVersion(law_id=lid, title="Historische Ordnung", body_md=old_body,
+                          public=True, valid_from="2012-01-01", valid_until="2031-02-01")
+        db.add(past)
+        db.commit()
+        vid = past.id
+    pub = client()
+    for prefix in ("/recht", "/recht-embed"):
+        current = f"{prefix}/{slug}"
+        edition = current + f"/fassung/{vid}"
+        section = edition + "/p1"
+        html = pub.get(section)
+        assert html.status_code == 200 and "<h1" in html.text and "Historische Ordnung" in html.text
+        for current_value in ("Heutiger Eindeutiger Titel", "HEUTIGKURZ", "HEUTIGE-NOTIZ", "15.01.2031", "NUR-HEUTIG"):
+            assert current_value not in html.text
+        assert "Geltungsbeginn: 01.01.2012" in html.text and "Geltungsende ab 01.02.2031" in html.text
+        assert f'href="{section}">Link zu dieser Fassung' in html.text
+        assert f'data-copy-text="https://portal.example.org{section}"' in html.text
+        assert f'href="{edition}/p2"' in html.text and f'href="{edition}#p1"' in html.text
+        assert 'data-anchors="p1 p2"' in html.text  # Current outline would also mark "Abschnitt 3" as a norm.
+        assert f'href="{edition}.md"' in html.text and f'href="{current}.md"' not in html.text
+        assert f'action="{prefix}/suche"' not in html.text
+        assert "Volltextsuche ist für Archivfassungen nicht verfügbar" in html.text
+        assert f'href="{current}">Aktuelle Fassung öffnen' in html.text
+        preview = pub.get(section, params={"format": "json"})
+        assert preview.status_code == 200 and preview.headers["cache-control"] == "no-store"
+        assert preview.json()["title"] == "Historische Ordnung" and preview.json()["short_title"] == ""
+        assert preview.json()["url"] == section
+        assert "NUR-HISTORISCH" in preview.json()["html"] and 'href=' not in preview.json()["html"]
+        assert pub.get(current + "/p1", params={"am":"2018-04-01", "format":"json"}).headers["location"] == section + "?format=json"
+        md = pub.get(edition + ".md")
+        assert md.status_code == 200 and md.text == "# Historische Ordnung\n\n" + old_body
+        assert md.headers["cache-control"] == "private, no-store"
+        assert f"{slug}-fassung-{vid}.md" in md.headers["content-disposition"]
+        assert "Heutiger Eindeutiger Titel" in pub.get(current + ".md").text
+
+
+def test_archive_never_fills_missing_title_or_shows_current_links_or_private_exports(monkeypatch):
+    from app import routes_laws
+    from types import SimpleNamespace
+    settings(laws_embed="1")
+    slug = "archiv-ohne-stammdaten"
+    lid = make_law(slug, "# AKTUELLER TITEL FÜR TEST\n\n### § 1 Inhalt\n\nAktuell", "AKTUELLKURZ")
+    other = make_law("anderes-archiv-in-diesem-test", "# Anderes Werk\n\n### § 1 Inhalt\n\nAnderer Inhalt")
+    monkeypatch.setattr(routes_laws, "related_forms", lambda *_: [SimpleNamespace(title="Neu verknüpfter Antrag", public_token="new-form")])
+    monkeypatch.setattr(routes_laws, "related_resources", lambda *_: [SimpleNamespace(name="Neu verknüpfter Platz", slug="new-place")])
+    with SessionLocal() as db:
+        past, hidden, private = [
+            LawVersion(law_id=lid, body_md="### § 1 Archivregel\n\nHistorischer Inhalt.", **flags)
+            for flags in ({"public":True}, {"public":False}, {"public":True,"internal":True})
+        ]
+        db.add_all([past, hidden, private])
+        db.commit()
+        public_id, hidden_id, private_id = (x.id for x in (past, hidden, private))
+        other_slug = db.get(LawText, other).slug
+    pub = client()
+    for prefix in ("/recht", "/recht-embed"):
+        current = f"{prefix}/{slug}"
+        page = pub.get(f"{current}/fassung/{public_id}")
+        assert "Archivfassung ohne überlieferten Titel" in page.text
+        assert "Kein Geltungszeitraum hinterlegt" in page.text
+        assert "AKTUELLER TITEL FÜR TEST" not in page.text
+        assert "Neu verknüpfter Antrag" not in page.text and "Neu verknüpfter Platz" not in page.text
+        for vid in (hidden_id, private_id):
+            denied = pub.get(f"{current}/fassung/{vid}.md")
+            assert denied.status_code == 404 and "Historischer Inhalt" not in denied.text
+        assert pub.get(f"{prefix}/{other_slug}/fassung/{public_id}.md").status_code == 404
+    assert "Neu verknüpfter Antrag" in pub.get(f"/recht/{slug}").text
+    assert "Neu verknüpfter Platz" in pub.get(f"/recht/{slug}").text
+    assert editor().get(f"/recht/{slug}/fassung/{hidden_id}.md").status_code == 200
+    assert editor().get(f"/recht-embed/{slug}/fassung/{private_id}.md").status_code == 404
