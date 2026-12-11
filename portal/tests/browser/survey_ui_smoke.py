@@ -240,9 +240,11 @@ def exercise(page):
     guest.goto(BASE+'/f/browser-form-assets-short')
     expect(guest.get_by_role('heading',name='Kurze Rückmeldung',exact=True)).to_be_visible()
     assert not geo_calls,geo_calls
-    guest.goto(BASE+'/f/browser-form-assets-address')
-    expect(guest.locator('.js-address').first).to_be_visible()
-    guest.wait_for_function("performance.getEntriesByType('resource').some(e => e.name.endsWith('/geo/info'))")
+    # Observe the real requests before navigation: either helper may run first.
+    # This keeps the check independent of JavaScript evaluation under the CSP.
+    with guest.expect_request(BASE+'/geo/info'), guest.expect_request(BASE+'/geo/locations'):
+        guest.goto(BASE+'/f/browser-form-assets-address')
+        expect(guest.locator('.js-address').first).to_be_visible()
     assert set(geo_calls)=={BASE+'/geo/info',BASE+'/geo/locations'},geo_calls
     page.goto(BASE+'/f/browser-form-draft-example')
     page.get_by_label('Zweck', exact=False).fill('Workshop im Rathaus')
