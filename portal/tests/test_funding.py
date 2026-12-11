@@ -565,3 +565,35 @@ def test_review_mandate_is_independent_and_confirms_only_current_project(db, fun
     db.add(OrgRoleGrant(org_id=vg.id,user_id=reviewer.id,role="funding_capture",include_children=False))
     db.commit()
     assert review.post(path + "/pruefung", data={"csrf":token,"version":"3"}).status_code == 403
+
+
+def test_funding_pagination_preserves_filters_and_mandate_counts(db, funding_fixture):
+    from html import unescape
+
+    vg, og, _, unit, subunit, users = funding_fixture
+    settings(module_funding="1")
+    query = "Ausbau & Wege"
+    db.add_all([FundingProject(title=f"{query} {i:03}", applicant_id=vg.id, unit_id=unit.id)
+                for i in range(101)])
+    db.add_all([
+        FundingProject(title=f"{query} Nur fremde Körperschaft", applicant_id=og.id, unit_id=subunit.id),
+        FundingProject(title="Anderer Bereichstitel", applicant_id=vg.id, unit_id=unit.id),
+    ])
+    db.commit()
+    reader = connect(users[1])
+    first = reader.get(ROOT, params={"q": query, "body": vg.id})
+    assert first.status_code == 200 and "101 Vorhaben" in first.text
+    assert "Seite 1 von 3" in first.text
+    next_link = unescape(re.search(r'href="([^"]*)" rel="next"', first.text)[1])
+    second = reader.get(next_link)
+    assert "Seite 2 von 3" in second.text and "101 Vorhaben" in second.text
+    assert "Ausbau &amp; Wege 050" in second.text
+    assert "Ausbau &amp; Wege 000" not in second.text
+    assert "Nur fremde Körperschaft" not in second.text and "Anderer Bereichstitel" not in second.text
+    third = reader.get(ROOT, params={"q": query, "body": vg.id, "seite": "999"})
+    assert "Seite 3 von 3" in third.text and "Ausbau &amp; Wege 100" in third.text
+    assert 'rel="next"' not in third.text and 'rel="prev"' in third.text
+    denied = reader.get(ROOT, params={"body": og.id, "seite": "3"})
+    assert "0 Vorhaben" in denied.text and 'rel="next"' not in denied.text
+    invalid = reader.get(ROOT, params={"q": query, "body": vg.id, "seite": "-1"})
+    assert invalid.status_code == 200 and "Seite 1 von 3" in invalid.text

@@ -235,13 +235,20 @@
       <div class="col-12 col-md-auto"><button type="submit" class="btn btn-outline-secondary">Filtern</button></div>
     </div>
   </form>
-  <p>{{ count }} Vorhaben{% if count > 100 %} (erste 100 angezeigt; Suche zum Eingrenzen nutzen){% endif %}</p>
+  <p>{{ count }} Vorhaben</p>
   {% if rows %}<ul class="list-group text-break">{% for row in rows %}
     <li class="list-group-item p-0"><a class="d-block px-3 py-3" href="{{ root }}/{{ row.id }}">
       <strong class="d-block">{{ row.title }}</strong>
       <span class="text-body-secondary">{{ scope.bodies[row.applicant_id].name }} · {{ scope.units[row.unit_id].name }}</span>
     </a></li>{% endfor %}</ul>
   {% else %}<p class="card card-body">Keine passenden Fördervorhaben.</p>{% endif %}
+  {% if total_pages > 1 %}
+  <nav class="d-flex flex-wrap gap-2 align-items-center mt-3" aria-label="Seiten der Fördervorhaben">
+    {% if prev_url %}<a class="btn btn-outline-secondary" href="{{ prev_url }}" rel="prev">Vorherige Seite</a>{% endif %}
+    <span>Seite {{ current_page }} von {{ total_pages }}</span>
+    {% if next_url %}<a class="btn btn-outline-secondary" href="{{ next_url }}" rel="next">Nächste Seite</a>{% endif %}
+  </nav>
+  {% endif %}
 {% endif %}
 </div>
 {% endblock %}

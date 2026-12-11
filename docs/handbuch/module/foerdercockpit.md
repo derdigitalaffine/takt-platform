@@ -50,3 +50,5 @@ Mit Erfassungsmandat können Sie im Vorhaben eine Federführung und optional ein
 ### Vorhabenstand prüfen
 
 Das persönliche Prüfmandat gilt nur in der zugewiesenen Körperschaft. Mit **Prüfung intern vermerken** wird der gelesene Vorhabenstand im Verlauf dokumentiert. Wer in derselben Körperschaft auch ein Erfassungsmandat hat, kann dort keinen Prüfvermerk setzen. Änderungen am Vorhaben lassen den alten Vermerk im Verlauf, der neue Stand ist erneut zu prüfen. Das ist weder eine Bewilligung noch eine Einreichung oder Bestätigung einer rechtlichen Frist.
+
+Bei längeren Trefferlisten blätterst du unter den Vorhaben weiter. Titelsuche und ausgewählte Körperschaft bleiben beim Seitenwechsel erhalten.

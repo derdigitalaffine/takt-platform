@@ -2,6 +2,7 @@
 import json
 from datetime import datetime
 from hashlib import sha256
+from urllib.parse import urlencode
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request
@@ -15,6 +16,7 @@ from .funding_models import FundingEvent, FundingProcedure, FundingProject
 from .main import app, check_csrf, current_user, enabled_modules, flash, get_db, redirect, render
 
 ROOT = "/foerdercockpit"
+LIST_PAGE_SIZE = 50
 
 
 def access(db, user):
@@ -209,7 +211,7 @@ def bounded(form, key, max_length):
 
 
 @app.get(ROOT)
-def funding_list(request: Request, q: str = "", body: str = "",
+def funding_list(request: Request, q: str = "", body: str = "", seite: str = "",
                  user: User = Depends(current_user), db: Session = Depends(get_db)):
     scope = access(db, user)
     query_text = q.strip()[:100]
@@ -222,8 +224,17 @@ def funding_list(request: Request, q: str = "", body: str = "",
     if query_text:
         query = query.where(FundingProject.title.icontains(query_text, autoescape=True))
     count = db.scalar(select(func.count()).select_from(query.subquery()))
-    rows = list(db.scalars(query.order_by(FundingProject.title, FundingProject.id).limit(100)))
-    return page(request, user, scope, rows=rows, count=count, query_text=query_text, body_id=body_id)
+    total_pages = max(1, (count + LIST_PAGE_SIZE - 1) // LIST_PAGE_SIZE)
+    current_page = min(allowed_int(seite) or 1, total_pages)
+    offset = (current_page - 1) * LIST_PAGE_SIZE
+    rows = list(db.scalars(query.order_by(FundingProject.title, FundingProject.id).offset(offset).limit(LIST_PAGE_SIZE)))
+    filters = {k: v for k, v in (("q", query_text), ("body", body_id if body_id in scope.bodies else None)) if v}
+    def page_url(target):
+        return ROOT + "?" + urlencode({**filters, "seite": target})
+    return page(request, user, scope, rows=rows, count=count, query_text=query_text, body_id=body_id,
+                current_page=current_page, total_pages=total_pages,
+                prev_url=page_url(current_page - 1) if current_page > 1 else None,
+                next_url=page_url(current_page + 1) if current_page < total_pages else None)
 
 
 @app.get(ROOT + "/neu")
