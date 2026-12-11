@@ -256,11 +256,25 @@ def _price_rule_page(request, db, user, res, rules, *, selected=None, probe=None
     sources = price_rules.source_choices(db, res) if "laws" in enabled_modules() else {}
     rooms = price_rules.room_choices(res)
     preview, probe_error = None, ""
+    booking_base = bool(probe and probe.get("probe_mode") == "booking_base")
     # The current source still has to be checked on every request.
     fingerprints: dict[int, str] = {}
     if probe and "am" in probe:
         try:
-            preview = price_rules.preview_days(res, probe, rules, sources, fingerprints=fingerprints)
+            if booking_base:
+                room_fields = probe.getlist("room_key")
+                tariff_fields = probe.getlist("tariff_id")
+                if len(room_fields) != 1 or len(tariff_fields) != 1 or not room_fields[0]:
+                    raise ValueError("Bitte genau eine Raumoption und eine Tarifgruppe wählen.")
+                if (probe.get("folge_nutzung") or "").strip():
+                    raise ValueError("Für mehrere Nutzungstage bitte „Tagessätze prüfen“ wählen.")
+                whole = room_fields[0] == "all"
+                data = {"mode": "day", "date_from": probe.get("am"), "date_to": probe.get("bis"),
+                        "room_scope": "whole" if whole else "unit", "units": [] if whole else room_fields,
+                        "tariff": tariff_fields[0], "usage": probe.get("usage")}
+                preview = price_rules.booking_base_preview(res, data, rules, sources, fingerprints=fingerprints)
+            else:
+                preview = price_rules.preview_days(res, probe, rules, sources, fingerprints=fingerprints)
         except ValueError as exc:
             probe_error = str(exc)
     if draft is None:
@@ -272,6 +286,7 @@ def _price_rule_page(request, db, user, res, rules, *, selected=None, probe=None
         }
     return render(request, "resource_price_rules.html", user, res=res, rules=rules, selected=selected, form=draft,
                   rooms=rooms, sources=sources, error=error, probe=probe or {}, probe_error=probe_error, quote=preview,
+                  booking_base=booking_base,
                   states=price_rules.STATES, tariffs={tariff.id: tariff.name for tariff in res.tariffs},
                   statuses={row.id: price_rules.row_status(row, sources, rooms, fingerprints=fingerprints)
                             for row in rules},

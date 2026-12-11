@@ -165,21 +165,67 @@ def row_status(rule, choices, rooms, *, fingerprints=None):
     return STATES.get(rule.state, "Manuell prüfen")
 
 
-def preview(res, data, rules, sources, *, fingerprints=None):
+def _resolve(res, data, rules, sources, *, fingerprints=None):
     tariff_id, room, _usage, usage_key = selection(res, data)
     day = when(data.get("am") or "")
-    hits = [rule for rule in rules if (rule.tariff_id, rule.room_key, rule.usage_key) == (tariff_id, room, usage_key)
+    hits = [rule for rule in rules if rule.resource_id == res.id
+            and (rule.tariff_id, rule.room_key, rule.usage_key) == (tariff_id, room, usage_key)
             and rule.valid_from <= day and (not rule.valid_until or day < rule.valid_until)]
     if not hits:
-        return MISSING
+        return MISSING, None
     if len(hits) != 1:
-        return {"state": "manual", "amount_cents": None, "label": "Mehrere passende Regeln: manuell prüfen"}
+        return {"state": "manual", "amount_cents": None, "label": "Mehrere passende Regeln: manuell prüfen"}, None
     rule = hits[0]
+    if rule.state not in STATES:
+        return {"state": "manual", "amount_cents": None, "label": "Preisstatus erneut prüfen"}, None
     source_url = current_source(rule, sources, fingerprints=fingerprints)
     if not source_url:
-        return STALE | {"source_locator": rule.source_locator}
+        return STALE | {"source_locator": rule.source_locator}, None
     return dict(state=rule.state, amount_cents=rule.amount_cents, label=STATES[rule.state],
-                source_url=source_url, source_locator=rule.source_locator)
+                source_url=source_url, source_locator=rule.source_locator), rule
+
+
+def preview(res, data, rules, sources, *, fingerprints=None):
+    result, _ = _resolve(res, data, rules, sources, fingerprints=fingerprints)
+    return result
+
+
+def booking_base_preview(res, data, rules, sources, *, fingerprints=None):
+    """Diagnose für genau einen Buchungstag; kein Angebot und keine Buchungsprüfung.
+
+    Maßgeblich ist die Auswahl vor jeder Legacy-Normalisierung. Insbesondere sind
+    eine explizite Gesamtbuchung und die Auswahl aller Einzelräume nicht dasselbe.
+    """
+    day = when(data.get("date_from") or "")
+    if (data.get("mode") != "day" or
+            when(data.get("date_to") or day) != day):
+        raise ValueError("Die Buchungsgrundpreis-Probe gilt für genau einen ganzen Nutzungstag.")
+
+    units = data.getlist("units") if hasattr(data, "getlist") else data.get("units", ())
+    scope = data.get("room_scope")
+    if scope == "whole" and isinstance(units, (list, tuple)) and not units:
+        room = "all"
+    elif scope == "unit" and isinstance(units, (list, tuple)) and len(units) == 1:
+        room = str(units[0])
+        if room == "all" or room not in room_choices(res):
+            raise ValueError("Bitte einen Teilraum dieser Ressource wählen.")
+    else:
+        raise ValueError("Bitte ausdrücklich die ganze Ressource oder genau einen Teilraum wählen.")
+
+    result, rule = _resolve(res, {"tariff_id": data.get("tariff"), "room_key": room,
+                                  "usage": data.get("usage"), "am": day},
+                            rules, sources, fingerprints=fingerprints)
+    if rule is None or rule.state == "manual":
+        return result
+    amount = result["amount_cents"]
+    if not (type(amount) is int and ((rule.state == "fixed" and amount > 0) or
+                                    (rule.state == "free" and amount == 0))):
+        return {"state": "manual", "amount_cents": None, "label": "Preisstatus und Betrag erneut prüfen"}
+    identity = (rule.id, rule.resource_id, rule.tariff_id, rule.room_key, rule.usage_key, rule.state,
+                amount, rule.valid_from, rule.valid_until, rule.law_id, rule.source_anchor,
+                rule.source_locator, rule.source_digest)
+    rule_revision = sha256(json.dumps(identity, ensure_ascii=False).encode("utf-8")).hexdigest()
+    return result | {"rule_id": rule.id, "rule_revision": rule_revision}
 
 
 def preview_days(res, data, rules, sources, *, fingerprints=None):
