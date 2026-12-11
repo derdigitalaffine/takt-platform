@@ -279,3 +279,76 @@ def test_unit_change_rolls_back_audit_if_version_changes_during_request(db, fund
     project = db.get(FundingProject, pid)
     assert project.unit_id == unit.id and project.version == 2
     assert list(db.scalars(select(FundingEvent.action).where(FundingEvent.project_id == pid))) == ["created"]
+
+
+def test_program_source_stays_scoped_and_preserves_review_state(db, funding_fixture):
+    vg, og, _, unit, subunit, users = funding_fixture
+    settings(module_funding="1")
+    editor, reader, neighbor, _ = map(connect, users)
+    link = post_project(editor, vg.id, unit.id, "Interne Quelle").headers["location"]
+    other = post_project(neighbor, og.id, subunit.id, "Anderes Vorhaben").headers["location"]
+    form = editor.get(link)
+    assert editor.post(link + "/verfahren", data={
+        "csrf": csrf_of(form.text), "version": 1, "program": "Fiktives Programm", "authority": "Musterstelle",
+    }).status_code == 303
+    pid = link.rsplit("/", 1)[-1]
+    procedure = db.scalar(select(FundingProcedure).where(FundingProcedure.project_id == pid))
+    key = f"/verfahren/{procedure.id}/quelle"
+    url = link + key
+    assert neighbor.get(other + key).status_code == 404
+    assert neighbor.get(url).status_code == 404
+    assert reader.get(url).status_code == 403
+    response = editor.get(url)
+    assert response.status_code == 200 and response.headers["Cache-Control"] == "no-store"
+    data = {"csrf": csrf_of(response.text), "version": 2, "url": "https://foerderung.example.org/programm",
+            "checked": "2024-01-15"}
+    assert editor.post(url, data=dict(data, csrf="")).status_code == 400
+    assert reader.post(url, data=dict(data, csrf=csrf_of(reader.get(link).text))).status_code == 403
+    for supplied_url in ("javascript:alert(1)", "http://example.org", "https://user@example.org",
+                         "https://127.0.0.1", "https://foo.example.org:8443", "https://foo\\example.org",
+                         "https://example.org/\nabc"):
+        assert editor.post(url, data=dict(data, url=supplied_url)).status_code == 422
+    for bad_date in ("2999-01-15", "2024-02-31", "24-1-2"):
+        assert editor.post(url, data=dict(data, checked=bad_date)).status_code == 422
+    assert editor.post(url, data=dict(data, url="")).status_code == 422
+    assert editor.post(url, data=data).status_code == 303
+    stale = editor.post(url, data=dict(data, url="https://neue.example.org/programm"))
+    assert stale.status_code == 409 and "https://neue.example.org/programm" in stale.text
+    db.expire_all()
+    assert procedure.program_source_url == data["url"]
+    assert procedure.program_source_checked.isoformat() == data["checked"]
+    assert db.get(FundingProject, pid).version == 3
+    assert list(db.scalars(select(FundingEvent.action).where(FundingEvent.project_id == pid))) == [
+        "created", "procedure_added", "program_source_changed",
+    ]
+    text = reader.get(link).text
+    assert data["url"] in text and "15.01.2024" in text
+    assert "Programmquelle bearbeiten" not in text and data["url"] not in neighbor.get(ROOT).text
+    assert editor.post(url, data=dict(data, version=3, url="", checked="")).status_code == 303
+    db.expire_all()
+    assert procedure.program_source_url is None and procedure.program_source_checked is None
+
+
+def test_program_source_columns_migrate_legacy_data_idempotently(tmp_path, monkeypatch):
+    from sqlalchemy import create_engine
+    from app import db as database
+
+    scratch = create_engine(f"sqlite:///{tmp_path / 'old-procedures.sqlite3'}")
+    try:
+        database.Base.metadata.create_all(scratch)
+        with scratch.begin() as conn:
+            conn.exec_driver_sql("DROP TABLE funding_procedures")
+            conn.exec_driver_sql("""CREATE TABLE funding_procedures (
+                id VARCHAR(32) NOT NULL PRIMARY KEY, project_id VARCHAR(32) NOT NULL,
+                program VARCHAR(200) NOT NULL, authority VARCHAR(200) NOT NULL, file_number VARCHAR(80) NOT NULL
+            )""")
+            conn.exec_driver_sql("INSERT INTO funding_procedures VALUES ('test', 'parent', 'Altprogramm', 'Behörde', '')")
+        monkeypatch.setattr(database, "engine", scratch)
+        database._migrate()
+        database._migrate()
+        with scratch.connect() as conn:
+            assert conn.exec_driver_sql(
+                "SELECT program, program_source_url, program_source_checked FROM funding_procedures"
+            ).one() == ("Altprogramm", None, None)
+    finally:
+        scratch.dispose()

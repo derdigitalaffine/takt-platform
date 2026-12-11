@@ -1,8 +1,8 @@
 """Private funding identities; organizations and users remain canonical records."""
-from datetime import datetime
+from datetime import date, datetime
 from uuid import uuid4
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String
+from sqlalchemy import Date, DateTime, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base, utcnow
@@ -31,6 +31,8 @@ class FundingProcedure(Base):
     program: Mapped[str] = mapped_column(String(200))
     authority: Mapped[str] = mapped_column(String(200))
     file_number: Mapped[str] = mapped_column(String(80), default="")
+    program_source_url: Mapped[str | None] = mapped_column(String(1000))
+    program_source_checked: Mapped[date | None] = mapped_column(Date)
 
 
 class FundingEvent(Base):

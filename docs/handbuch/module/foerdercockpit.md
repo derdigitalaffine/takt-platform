@@ -31,3 +31,7 @@ allein berechtigt nicht zur Einsicht in die Vorhaben.
 
 [Grundlagen: anmelden und im Portal navigieren](../grundlagen.md) ·
 [Technische Grundstrecke und offene Ausbaustufen](../../FOERDERCOCKPIT.md)
+
+### Programmquelle nachhalten
+
+Im Förderverfahren können Personen mit Erfassungsmandat über **Programmquelle bearbeiten** die offizielle HTTPS-Adresse und optional das Datum ihrer letzten Prüfung hinterlegen. Leseberechtigte derselben Körperschaft sehen den Link und den Prüfstand. Das Datum dokumentiert die manuelle Prüfung; TAKT ruft die Adresse weder beim Speichern noch beim Anzeigen auf und bewertet die Förderfähigkeit nicht.

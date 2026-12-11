@@ -1,5 +1,9 @@
 """Exact, non-inheriting case access from the existing organization role store."""
 from dataclasses import dataclass
+from datetime import date
+from ipaddress import ip_address
+import re
+from urllib.parse import urlsplit
 
 from sqlalchemy import select
 
@@ -65,3 +69,42 @@ def has_access(db, user) -> bool:
     nodes = {o.id: o for o in db.scalars(select(Organization))}
     return any(oid in nodes and nodes[oid].kind in BODY_KINDS and active_path(db, oid, nodes)
                for oid in grants)
+
+_HOST_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z", re.I | re.ASCII)
+
+
+def program_source(url: str, checked: str, *, today: date) -> tuple[str | None, date | None]:
+    """Validate a manually recorded external reference without contacting it."""
+    if url:
+        try:
+            if len(url) > 1000 or any(c.isspace() or ord(c) < 33 or ord(c) == 127 for c in url) or "\\" in url:
+                raise ValueError
+            parts = urlsplit(url)
+            host = (parts.hostname or "").encode("idna").decode("ascii")
+            try:
+                ip_address(host)
+            except ValueError:
+                pass
+            else:
+                raise ValueError
+            labels = host.split(".")
+            if (parts.scheme != "https" or parts.username is not None or parts.password is not None
+                    or parts.port not in (None, 443) or len(host) > 253 or len(labels) < 2
+                    or len(labels[-1]) < 2 or not labels[-1][0].isalpha()
+                    or not all(_HOST_LABEL.fullmatch(label) for label in labels)):
+                raise ValueError
+        except (ValueError, UnicodeError):
+            raise ValueError("Eine vollständige HTTPS-Adresse ohne Zugangsdaten eingeben.") from None
+    if not checked:
+        return url or None, None
+    if not url:
+        raise ValueError("Ein Prüfdatum benötigt einen Link zur Programmquelle.")
+    try:
+        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", checked):
+            raise ValueError
+        day = date.fromisoformat(checked)
+        if day > today:
+            raise ValueError
+    except ValueError:
+        raise ValueError("Das Prüfdatum muss ein gültiges Datum sein und darf nicht in der Zukunft liegen.") from None
+    return url, day

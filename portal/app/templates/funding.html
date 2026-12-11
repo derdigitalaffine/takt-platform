@@ -66,19 +66,45 @@
   {% elif project.applicant_id in scope.capture %}
   <p><a class="btn btn-outline-secondary" href="{{ root }}/{{ project.id }}/zustaendigkeit">Zuständige Einheit ändern</a></p>
   {% endif %}
+  {% if edit_source %}
+  <section class="card card-body mb-3" aria-labelledby="program-source-heading">
+    <h2 class="h5" id="program-source-heading">Programmquelle bearbeiten</h2>
+    <p><strong>{{ edit_source.program }}</strong> · {{ edit_source.authority }}</p>
+    <p id="program-source-help" class="text-body-secondary">Hinterlegen Sie die offizielle HTTPS-Adresse. Das optionale Datum sagt, wann Sie die Quelle geprüft haben. TAKT ruft den Link nicht auf.</p>
+    {% if source_stale %}<p>Aktuell gespeichert: {{ edit_source.program_source_url or "Keine Quelle" }}{% if edit_source.program_source_checked %} · {{ edit_source.program_source_checked.strftime("%d.%m.%Y") }}{% endif %}</p>{% endif %}
+    <form method="post" class="d-grid gap-3">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="version" value="{{ project.version }}">
+      <div><label class="form-label" for="program-source-url">Offizielle Programmquelle (optional)</label>
+        <input class="form-control" id="program-source-url" name="url" type="url" maxlength="1000" value="{{ source_fields.url }}" aria-describedby="program-source-help"></div>
+      <div><label class="form-label" for="program-source-checked">Zuletzt geprüft am (optional)</label>
+        <input class="form-control" id="program-source-checked" name="checked" type="date" value="{{ source_fields.checked }}" aria-describedby="program-source-help"></div>
+      <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-primary" type="submit">{{ "Nach Prüfung speichern" if source_stale else "Programmquelle speichern" }}</button>
+        <a class="btn btn-outline-secondary" href="{{ root }}/{{ project.id }}#procedure-{{ edit_source.id }}">Abbrechen</a>
+      </div>
+    </form>
+  </section>
+  {% endif %}
   <section class="card card-body mb-3 text-break" aria-labelledby="procedure-heading">
     <h2 class="h5" id="procedure-heading">Förderverfahren</h2>
     {% if procedures %}
     <ul class="list-group list-group-flush">
       {% for procedure in procedures %}
-      <li class="list-group-item px-0"><strong>{{ procedure.program }}</strong>
+      <li id="procedure-{{ procedure.id }}" class="list-group-item px-0"><strong>{{ procedure.program }}</strong>
         <div>Fördergeber: {{ procedure.authority }}</div>
         {% if procedure.file_number %}<div>Aktenzeichen: {{ procedure.file_number }}</div>{% endif %}
+        {% if procedure.program_source_url %}<div><a href="{{ procedure.program_source_url }}" rel="noreferrer">Offizielle Programmquelle</a>
+          {% if procedure.program_source_checked %} · geprüft am <time datetime="{{ procedure.program_source_checked.isoformat() }}">{{ procedure.program_source_checked.strftime("%d.%m.%Y") }}</time>{% else %} · kein Prüfdatum hinterlegt{% endif %}</div>
+        {% endif %}
+        {% if project.applicant_id in scope.capture and not edit_unit and not edit_source %}
+        <a class="btn btn-outline-secondary mt-2" href="{{ root }}/{{ project.id }}/verfahren/{{ procedure.id }}/quelle" aria-label="Programmquelle bearbeiten: {{ procedure.program }}">Programmquelle bearbeiten</a>
+        {% endif %}
       </li>
       {% endfor %}
     </ul>
     {% else %}<p class="text-body-secondary mb-0">Noch kein Förderverfahren erfasst.</p>{% endif %}
-    {% if project.applicant_id in scope.capture and not edit_unit %}
+    {% if project.applicant_id in scope.capture and not edit_unit and not edit_source %}
     <details class="mt-3" {% if error %}open{% endif %}>
       <summary class="py-2 fw-semibold">Förderverfahren hinzufügen</summary>
       <form method="post" action="{{ root }}/{{ project.id }}/verfahren" class="d-grid gap-3 mt-2">
@@ -107,6 +133,7 @@
           {% endif %}
         {% elif event.action == "created" %}Vorhaben angelegt
         {% elif event.action == "procedure_added" %}Förderverfahren erfasst
+        {% elif event.action == "program_source_changed" %}Programmquelle geändert
         {% else %}Weitere Änderung{% endif %}{% if actor %} · {{ actor }}{% endif %}
       </li>{% endfor %}
     </ul>
