@@ -651,9 +651,30 @@ def test_revoking_funding_mandates_applies_to_already_open_forms(db, funding_fix
     assert db.scalar(select(FundingProcedure).where(FundingProcedure.project_id == project_id)) is None
     assert list(db.scalars(select(FundingEvent.action).where(FundingEvent.project_id == project_id))) == ["created"]
 
-def test_dms_draft_is_an_exact_private_reference_not_a_deadline(db, funding_fixture):
+@pytest.fixture
+def funding_dms_module(db):
+    from app.main import _module_cache
+
+    saved = db.get(Setting, "module_dms")
+    previous = saved.value if saved is not None else None
+    try:
+        settings(module_dms="1")
+        yield
+    finally:
+        db.expire_all()
+        if previous is None:
+            current = db.get(Setting, "module_dms")
+            if current is not None:
+                db.delete(current)
+                db.commit()
+            _module_cache["at"] = 0.0
+        else:
+            settings(module_dms=previous)
+
+
+def test_dms_draft_is_an_exact_private_reference_not_a_deadline(db, funding_fixture, funding_dms_module):
     vg, og, _, unit, subunit, users = funding_fixture
-    settings(module_funding="1", module_dms="1")
+    settings(module_funding="1")
     capture, reader, neighbor = map(connect, users[:3])
     root = post_project(capture, vg.id, unit.id, "Belegprobe").headers["location"]
     other = post_project(neighbor, og.id, subunit.id, "Anderes Vorhaben").headers["location"]
@@ -751,4 +772,3 @@ def test_dms_draft_is_an_exact_private_reference_not_a_deadline(db, funding_fixt
         db.execute(delete(DmsAccess).where(DmsAccess.area_id == area.id))
         db.delete(area)
         db.commit()
-        settings(module_dms="0")
