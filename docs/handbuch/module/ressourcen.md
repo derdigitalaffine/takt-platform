@@ -55,6 +55,7 @@ Unter `/r` (oder über die Homepage) stehen alle buchbaren Ressourcen – mit Fo
 
 - Eine Regel gilt für genau eine Tarifgruppe, eine Raumoption und eine eindeutig benannte Nutzungsart, z. B. Veranstaltung oder Aufbautag. „Ganze Ressource“ und einzelne Teilräume werden hier nicht addiert.
 - Trage „Gültig ab“, bei Bedarf „Nicht mehr gültig ab“ und die konkrete Fundstelle ein. Ändert sich die verknüpfte Quelle oder entfällt sie, muss die Regel vor einer erneuten Auskunft geprüft und gespeichert werden.
+- Räume und Tarife in bestehenden Preisregeln lassen sich umbenennen. Wenn du sie entfernen willst, stelle zuerst die betroffenen Preisregeln auf einen anderen Raum oder Tarif um oder entferne die Regeln ausdrücklich.
 - **Unentgeltlich** bedeutet einen ausdrücklich hinterlegten Nullbetrag. **Manuell prüfen** und **Keine passende Regel erfasst** ergeben keinen Preis. Die Auskunft erstellt keine Forderung und ändert weder Preise im Buchungsformular noch Freigabe, Zahlung und Kaution. Die Regeln gelten nur für diese Ressource und werden nicht mit den bestehenden Ressourcen-Kopien oder JSON-Exporten übertragen.
 
 

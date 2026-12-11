@@ -206,11 +206,16 @@ def resource_edit(request: Request, rid: int, user: User = Depends(current_user)
     if "dms" in enabled_modules():
         by_id = {a.id: a for a in dms.areas(db)}
         dms_areas = [(a, dms.label(a, by_id)) for a, _ in dms.tree(db)]
+    rule_refs = price_rules.list_rules(db, res)
+    ruled_units = {row.room_unit_id for row in rule_refs}
+    ruled_tariffs = {row.tariff_id for row in rule_refs}
     editor = {
         "units": [{"id": u.id, "name": u.name, "description": u.description, "capacity": u.capacity,
+                   "price_rule_linked": u.id in ruled_units,
                    **{k: rs.money_input(getattr(u, k)) for k in ("price_day", "price_block", "price_hour", "wkd_day", "wkd_block", "wkd_hour")}}
                   for u in res.parts],
-        "tariffs": [{"id": t.id, "name": t.name, "percent": t.percent, "description": t.description, "needs_proof": t.needs_proof}
+        "tariffs": [{"id": t.id, "name": t.name, "percent": t.percent, "description": t.description,
+                     "needs_proof": t.needs_proof, "price_rule_linked": t.id in ruled_tariffs}
                     for t in res.tariffs],
         "extras": [{"id": x.id, "name": x.name, "description": x.description, "price": rs.money_input(x.price_cents), "per": x.per,
                     "stock": x.stock, "max_qty": x.max_qty, "mandatory": x.mandatory, "active": x.active, "per_n": x.per_n or "",
@@ -325,6 +330,17 @@ def _int(v, lo: int, hi: int, default: int) -> int:
 async def resource_save(request: Request, rid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     res, lvl = _res(db, rid, user, 3)
     data = await request.form()
+    parts = _clean_list(str(data.get("units_json", "")), 50)
+    tariffs = _clean_list(str(data.get("tariffs_json", "")), 20)
+    live_part_ids, live_tariff_ids = _retained_ids(parts), _retained_ids(tariffs)
+    rules = price_rules.list_rules(db, res)
+    missing_parts = {row.room_unit_id for row in rules if row.room_unit_id is not None} - live_part_ids
+    missing_tariffs = {row.tariff_id for row in rules} - live_tariff_ids
+    if missing_parts or missing_tariffs:
+        used_names = [p.name for p in res.parts if p.id in missing_parts] + [t.name for t in res.tariffs if t.id in missing_tariffs]
+        flash(request, "Nicht gespeichert: Preisregeln verweisen noch auf " + ", ".join(used_names[:8])
+              + ". Bitte zuerst die betroffenen Preisregeln prüfen und umstellen oder entfernen.", "error")
+        return redirect(f"/resources/{rid}/edit")
     text = lambda k, n=255: " ".join(str(data.get(k, "")).split())[:n]  # noqa: E731
     res.name = text("name", 200) or res.name
     res.category = text("category", 80)
@@ -408,8 +424,7 @@ async def resource_save(request: Request, rid: int, user: User = Depends(current
                                     if rs.TIME_RE.match(str(a)) and (rs.TIME_RE.match(str(b)) or b == "24:00")][:4]
     res.hours_json = json.dumps(clean_hours)
     # Teilräume, Tarife, Zusatzleistungen
-    _sync_children(db, res, "parts", ResourceUnit, _clean_list(str(data.get("units_json", "")), 50), _unit)
-    tariffs = _clean_list(str(data.get("tariffs_json", "")), 20)
+    _sync_children(db, res, "parts", ResourceUnit, parts, _unit)
     _sync_children(db, res, "tariffs", ResourceTariff, tariffs, _tariff)
     if not res.tariffs:
         res.tariffs.append(ResourceTariff(name="Standard", percent=100))
@@ -419,9 +434,21 @@ async def resource_save(request: Request, rid: int, user: User = Depends(current
         res.fields_json = json.dumps(clean_request_items(json.loads(str(data.get("fields_json", "[]")))), ensure_ascii=False)
     except ValueError:
         pass
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        # Eine zwischenzeitlich erfasste Preisregel kann die Änderung am Fremdschlüssel stoppen.
+        flash(request, "Nicht gespeichert: Teile der Ressource werden noch verwendet. Bitte Preisregeln und Tarifgruppen prüfen.", "error")
+        return redirect(f"/resources/{rid}/edit")
     flash(request, "Ressource gespeichert." + ("" if res.active else " Sie ist noch nicht freigeschaltet (Schalter „aktiv“)."))
     return redirect(f"/resources/{res.id}/edit" + ("#" + str(data.get("tab", "")) if data.get("tab") else ""))
+
+
+def _retained_ids(rows) -> set[int]:
+    """Dieselbe Erhaltungsbedingung wie im Listen-Editor."""
+    return {row["id"] for row in rows if isinstance(row, dict) and isinstance(row.get("id"), int)
+            and " ".join(str(row.get("name", "")).split())}
 
 
 def _sync_children(db, res: Resource, attr: str, model, rows: list, apply) -> None:

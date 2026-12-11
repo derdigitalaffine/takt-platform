@@ -139,3 +139,55 @@ def test_resources_and_source_scope_with_safe_edit_and_removal(matrix):
     assert post(c, url, data, rule_id="99999").status_code == 404
     assert post(c, url, data, rule_id=rule_id, action="delete").status_code == 303
     assert "Keine passende Regel erfasst" in result(c, url, data)
+
+
+def test_existing_resource_editor_keeps_price_rule_identity_and_blocks_individual_removal(matrix):
+    c, url, data = session(matrix)
+    rid, _, _, parts, tariffs, *_ = matrix
+    rule_room = str(parts[0])
+    assert post(c, url, data, room_key=rule_room).status_code == 303
+    edit_url = f"/resources/{rid}/edit"
+    page = c.get(edit_url)
+    units = [{"id": parts[0], "name": "Aktualisierter Werkraum", "price_day": "314"},
+             {"id": parts[1], "name": "Seminarraum"}]
+    groups = [{"id": tariffs[0], "name": "Aktualisierter Tarif", "percent": 125},
+              {"id": tariffs[1], "name": "Gruppe", "percent": 75}]
+    submit = {"csrf": csrf_of(page.text), "name": "Neu benannt", "active": "1", "public": "1",
+              "units_json": json.dumps(units), "tariffs_json": json.dumps(groups)}
+    assert '"price_rule_linked": true' in page.text
+    assert c.post(edit_url, data=submit).status_code == 303
+    with SessionLocal() as db:
+        assert db.get(ResourceUnit, parts[0]).name == "Aktualisierter Werkraum"
+        assert db.get(ResourceUnit, parts[0]).price_day == 31400
+        assert db.get(ResourceTariff, tariffs[0]).name == "Aktualisierter Tarif"
+        assert db.get(ResourceTariff, tariffs[0]).percent == 125
+    for changes, kept in (({"units_json": json.dumps(units[1:])}, "Aktualisierter Werkraum"),
+                          ({"tariffs_json": json.dumps(groups[1:])}, "Aktualisierter Tarif")):
+        blocked = c.post(edit_url, data=submit | {"name": "Nicht speichern"} | changes, follow_redirects=True)
+        assert f"Preisregeln verweisen noch auf {kept}" in blocked.text
+        assert "Nicht speichern" not in blocked.text
+    assert "111,20" in result(c, url, data, room_key=rule_room)
+    # Der Datenbank-Schutz greift auch außerhalb des Editors.
+    from sqlalchemy.exc import IntegrityError
+    with SessionLocal() as db:
+        for cls, key in ((ResourceUnit, parts[0]), (ResourceTariff, tariffs[0])):
+            db.delete(db.get(cls, key))
+            with pytest.raises(IntegrityError):
+                db.commit()
+            db.rollback()
+
+
+def test_preview_fails_closed_for_ambiguous_intervals(matrix):
+    c, url, data = session(matrix)
+    rid, *_ = matrix
+    assert post(c, url, data).status_code == 303
+    with SessionLocal() as db:
+        old = db.scalar(select(ResourcePriceRule).where(ResourcePriceRule.resource_id == rid))
+        from sqlalchemy import inspect
+        values = {a.key: getattr(old, a.key) for a in inspect(ResourcePriceRule).column_attrs if a.key != "id"}
+        # Simuliert eine zwischenzeitliche, überlappende Parallelerfassung mit anderem Startdatum.
+        db.add(ResourcePriceRule(**(values | {"valid_from": "2032-01-01", "amount_cents": 75})))
+        db.commit()
+    outcome = result(c, url, data)
+    assert "Mehrere passende Regeln: manuell prüfen" in outcome
+    assert "111,20" not in outcome and "0,75" not in outcome

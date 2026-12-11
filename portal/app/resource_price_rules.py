@@ -6,7 +6,7 @@ import unicodedata
 from datetime import date
 from hashlib import sha256
 
-from sqlalchemy import ForeignKey, String, UniqueConstraint, select
+from sqlalchemy import ForeignKey, Index, String, func, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from . import resources
@@ -22,13 +22,12 @@ ISO = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 class ResourcePriceRule(Base):
     __tablename__ = "resource_price_rules"
-    __table_args__ = (UniqueConstraint("resource_id", "tariff_id", "room_key", "usage_key", "valid_from"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     resource_id: Mapped[int] = mapped_column(ForeignKey("resources.id", ondelete="CASCADE"), index=True)
-    tariff_id: Mapped[int] = mapped_column(ForeignKey("resource_tariffs.id", ondelete="CASCADE"))
-    # "all" steht nur für die ganze Ressource, eine Teilraum-ID nur für genau diesen Teilraum.
-    room_key: Mapped[str] = mapped_column(String(24))
+    # NO ACTION schützt Teilräume/Tarife vor Einzellöschung, die ganze Ressource kann mitsamt ihren Regeln gelöscht werden.
+    tariff_id: Mapped[int] = mapped_column(ForeignKey("resource_tariffs.id"))
+    room_unit_id: Mapped[int | None] = mapped_column(ForeignKey("resource_units.id"))
     usage: Mapped[str] = mapped_column(String(80))
     usage_key: Mapped[str] = mapped_column(String(160))
     state: Mapped[str] = mapped_column(String(8))
@@ -41,10 +40,20 @@ class ResourcePriceRule(Base):
     source_locator: Mapped[str] = mapped_column(String(160))
     source_digest: Mapped[str] = mapped_column(String(64))
 
+    @property
+    def room_key(self):
+        return "all" if self.room_unit_id is None else str(self.room_unit_id)
+
+
+# SQLite behandelt NULL in normalen Unique-Indizes als jeweils verschieden.
+Index("uq_resource_price_rule_start", ResourcePriceRule.resource_id, ResourcePriceRule.tariff_id,
+      func.coalesce(ResourcePriceRule.room_unit_id, 0), ResourcePriceRule.usage_key,
+      ResourcePriceRule.valid_from, unique=True)
+
 
 def list_rules(db, res):
     return list(db.scalars(select(ResourcePriceRule).where(ResourcePriceRule.resource_id == res.id)
-                           .order_by(ResourcePriceRule.tariff_id, ResourcePriceRule.room_key,
+                           .order_by(ResourcePriceRule.tariff_id, ResourcePriceRule.room_unit_id,
                                      ResourcePriceRule.usage_key, ResourcePriceRule.valid_from)))
 
 
@@ -127,7 +136,7 @@ def validate(res, data, sources, existing, editing_id=None):
             (not other.valid_until or start < other.valid_until) and (not end or other.valid_from < end)
         ):
             raise ValueError("Für diesen Tarif, Raum und Nutzungsart überschneidet sich die Geltung mit einer anderen Regel.")
-    return dict(tariff_id=tariff_id, room_key=room, usage=usage, usage_key=usage_key, state=state,
+    return dict(tariff_id=tariff_id, room_unit_id=None if room == "all" else int(room), usage=usage, usage_key=usage_key, state=state,
                 amount_cents=amount, valid_from=start, valid_until=end, law_id=law.id, source_anchor=anchor,
                 source_locator=locator, source_digest=fingerprint(law))
 
