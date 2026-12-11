@@ -18,7 +18,7 @@
           {% for id, name in tariffs.items() %}<option value="{{ id }}" {% if id|string == probe.get('tariff_id') %}selected{% endif %}>{{ name }}</option>{% endfor %}
         </select></div>
       <div class="col-sm-6 col-lg"><label for="pr-room" class="form-label">Raumoption</label>
-        <select id="pr-room" class="form-select" name="room_key" required>
+        <select id="pr-room" class="form-select" name="room_key" required><option value="">Bitte wählen</option>
           {% for key, name in rooms.items() %}<option value="{{ key }}" {% if key == probe.get('room_key') %}selected{% endif %}>{{ name }}</option>{% endfor %}
         </select></div>
       <div class="col-sm-6 col-lg"><label for="pr-usage" class="form-label">Nutzungsart</label><input id="pr-usage" class="form-control" name="usage" maxlength="80" required value="{{ probe.get('usage', '') }}" list="known-usage"></div>
@@ -26,12 +26,17 @@
       <div class="col-sm-6 col-lg"><label for="pr-last" class="form-label">Letzter Nutzungstag (optional)</label><input id="pr-last" class="form-control" type="date" name="bis" value="{{ probe.get('bis', '') }}" aria-describedby="pr-range-help"></div>
       <div class="col-sm-6 col-lg"><label for="pr-next" class="form-label">Nutzungsart für Folgetage</label><input id="pr-next" class="form-control" name="folge_nutzung" maxlength="80" value="{{ probe.get('folge_nutzung', '') }}" list="known-usage" aria-describedby="pr-range-help"></div>
       <div class="col-12"><small id="pr-range-help" class="text-secondary">Für mehrere Tage bis zu 31 Kalendertage einschließlich des Enddatums prüfen. Wähle die Nutzungsart der Folgetage ausdrücklich, auch wenn sie gleich bleibt.</small></div>
-      <div class="col-12 col-lg-auto"><button type="submit" class="btn btn-primary">Regel prüfen</button></div>
+      <div class="col-12 d-flex flex-wrap gap-2">
+        <button type="submit" class="btn btn-primary">Tagessätze prüfen</button>
+        <button type="submit" class="btn btn-outline-secondary" name="probe_mode" value="booking_base" aria-describedby="pr-booking-base-help">Buchungsgrundpreis prüfen</button>
+      </div>
+      <p id="pr-booking-base-help" class="col-12 text-secondary small mb-0">Interne Probe für einen ganzen Tag: prüft den Grundpreis der gewählten Regel, nicht Verfügbarkeit, Zusatzkosten oder Zahlungen.</p>
     </form>
     <datalist id="known-usage">{% for name in rules|map(attribute='usage')|unique %}<option value="{{ name }}"></option>{% endfor %}</datalist>
     {% if probe_error %}<p role="alert" class="alert alert-warning mt-3 mb-0">{{ probe_error }}</p>{% endif %}
     {% if quote %}
     <div class="alert alert-{{ 'secondary' if quote.state in ('missing', 'manual') else 'success' }} mt-3 mb-0" role="status">
+      {% if booking_base %}<div class="small mb-1">Buchungsgrundpreis · interne Probe, keine Buchung</div>{% endif %}
       <strong>{{ quote.label }}</strong>{% if quote.amount_cents is not none %}: {{ money(quote.amount_cents) }}{% endif %}
       {% if quote.source_url %}<div>Fundstelle: <a href="{{ quote.source_url }}">{{ quote.source_locator }}</a></div>
       {% elif quote.source_locator %}<div>Bisherige Fundstelle: {{ quote.source_locator }}</div>{% endif %}

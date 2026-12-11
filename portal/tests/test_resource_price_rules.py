@@ -268,3 +268,86 @@ def test_long_rechenprobe_fingerprints_each_source_once_but_rechecks_next_reques
     assert "Keine Summe: Mindestens ein Tag ist offen" in after
     assert "Rechtsquelle erneut prüfen" in after and "70,00" not in after
     assert calls == [matrix[2], matrix[2]]
+
+
+def test_internal_booking_base_preview_is_opt_in_and_does_not_change_quotes(matrix):
+    c, url, data = session(matrix)
+    rid, slug, _, parts, tariffs, outside_room, outside_tariff = matrix
+    assert post(c, url, data).status_code == 303
+    assert post(c, url, data, room_key=str(parts[0]), amount="42").status_code == 303
+    assert "Buchungsgrundpreis · interne Probe" not in result(c, url, data)
+
+    opts = {"probe_mode": "booking_base"}
+    whole = result(c, url, data, **opts)
+    assert "Buchungsgrundpreis · interne Probe, keine Buchung" in whole and "111,20" in whole
+    assert "42,00" in result(c, url, data, room_key=str(parts[0]), **opts)
+    assert "Keine passende Regel erfasst" in result(c, url, data, tariff_id=str(tariffs[1]), **opts)
+    for changes, text in (
+        ({"tariff_id": ""}, "Tarifgruppe dieser Ressource"),
+        ({"tariff_id": str(outside_tariff)}, "Tarifgruppe dieser Ressource"),
+        ({"room_key": str(outside_room)}, "Teilraum dieser Ressource"),
+        ({"bis": "2035-01-02"}, "genau einen ganzen Nutzungstag"),
+        ({"folge_nutzung": "Kurs"}, "Für mehrere Nutzungstage"),
+    ):
+        assert text in result(c, url, data, **opts, **changes)
+
+    pairs = [("tariff_id", str(tariffs[0])), ("usage", "Kurs"), ("am", "2035-01-01"),
+             ("probe_mode", "booking_base"), ("room_key", str(parts[0])), ("room_key", str(parts[1]))]
+    response = c.get(url, params=pairs)
+    assert "genau eine Raumoption" in response.text
+    assert "Buchungsgrundpreis · interne Probe" not in response.text
+    assert client().get(url, params=pairs).status_code == 303
+    public = client()
+    today = (utcnow() + timedelta(days=5)).date().isoformat()
+    query = {"csrf": csrf_of(public.get(f"/r/{slug}").text), "date_from": today,
+             "date_to": today, "mode": "day", "tariff": str(tariffs[0])}
+    assert public.post(f"/r/{slug}/quote", data=query).json()["total_cents"] == 13000
+    with SessionLocal() as db:
+        assert db.scalar(select(ResourceBooking).where(ResourceBooking.resource_id == rid)) is None
+        assert db.scalar(select(Payment).where(Payment.purpose.like("%Fiktives Kurszentrum%"))) is None
+
+
+def test_booking_base_identity_changes_without_legacy_fallback(matrix):
+    from app import resource_price_rules as rules
+
+    c, url, data = session(matrix)
+    rid, _, law_id, parts, tariffs, *_ = matrix
+    assert post(c, url, data).status_code == 303
+    assert post(c, url, data, room_key=str(parts[0]), state="free", amount="").status_code == 303
+    assert post(c, url, data, room_key=str(parts[1]), state="manual", amount="").status_code == 303
+
+    with SessionLocal() as db:
+        resource = db.get(Resource, rid)
+        stored = rules.list_rules(db, resource)
+        sources = rules.source_choices(db, resource)
+        query = {"mode": "day", "date_from": "2035-01-01", "room_scope": "whole",
+                 "units": (), "tariff": str(tariffs[0]), "usage": "kURs"}
+
+        def probe(**changes):
+            return rules.booking_base_preview(resource, query | changes, stored, sources)
+
+        current = probe()
+        assert current["amount_cents"] == 11120 and len(current["rule_revision"]) == 64
+        assert probe(usage="  Kurs  ")["rule_revision"] == current["rule_revision"]
+        zero = probe(room_scope="unit", units=[parts[0]])
+        assert zero["amount_cents"] == 0 and zero["state"] == "free"
+        manual = probe(room_scope="unit", units=[parts[1]])
+        assert manual["amount_cents"] is None and "rule_revision" not in manual
+        for changes in ({"units": parts}, {"room_scope": "unit", "units": parts},
+                        {"room_scope": ""}, {"room_scope": "unit", "units": ["all"]},
+                        {"mode": "hour"}, {"tariff": ""}):
+            with pytest.raises(ValueError):
+                probe(**changes)
+        assert rules.booking_base_preview(resource, query, stored + stored, sources)["amount_cents"] is None
+        rule = next(row for row in stored if row.room_unit_id is None)
+        rule.amount_cents = 0  # inconsistent stored fixed amount must not read as a valid free price
+        assert probe()["amount_cents"] is None
+        rule.state = "invalid"
+        assert probe()["amount_cents"] is None
+        rule.state = "fixed"
+        rule.amount_cents = 8888
+        changed = probe()
+        assert changed["rule_id"] == current["rule_id"] and changed["rule_revision"] != current["rule_revision"]
+        db.get(LawText, law_id).body_md += "\n\nKorrigierte Fassung."
+        stale = probe()
+        assert stale["amount_cents"] is None and "rule_revision" not in stale
