@@ -75,6 +75,17 @@ class FundingDeadlineDraft(Base):
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
 
 
+class FundingDeadlineReview(Base):
+    """Independent confirmation of a transcription, not an effective deadline."""
+    __tablename__ = "funding_deadline_reviews"
+
+    deadline_id: Mapped[str] = mapped_column(
+        ForeignKey("funding_deadline_drafts.id", ondelete="CASCADE"), primary_key=True
+    )
+    reviewed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class FundingEvent(Base):
     __tablename__ = "funding_events"
 

@@ -15,7 +15,7 @@ from sqlalchemy.orm.exc import StaleDataError
 from . import funding
 from .db import LOCAL_TZ, User
 from .funding_models import (
-    FundingDeadlineDraft, FundingEvidenceDraft, FundingEvent, FundingProcedure, FundingProject,
+    FundingDeadlineDraft, FundingDeadlineReview, FundingEvidenceDraft, FundingEvent, FundingProcedure, FundingProject,
 )
 from .main import app, check_csrf, current_user, enabled_modules, flash, get_db, redirect, render
 
@@ -67,11 +67,17 @@ def detail(request, user, db, scope, project, **values):
     assignees = funding.assignment_people(db, project, assignment_ids)
     review_current = any(e.action == "project_reviewed" and e.reviewed_version == project.version for e, _ in events)
     evidence = visible_evidence(db, user, procedures)
+    deadlines = visible_deadline_drafts(db, evidence)
+    visible_deadline_ids = [item.id for items in deadlines.values() for item in items]
+    checked_deadlines = set() if not visible_deadline_ids else set(db.scalars(
+        select(FundingDeadlineReview.deadline_id).where(FundingDeadlineReview.deadline_id.in_(visible_deadline_ids))
+    ))
     return page(request, user, scope, project=project, procedures=procedures, events=events, assignees=assignees,
                 review_current=review_current,
                 procedure_names={p.id: p.program for p in procedures}, status_labels=funding.PROCEDURE_STATUSES,
                 evidence=evidence, evidence_kinds=DRAFT_TYPES,
-                deadline_sources=DEADLINE_SOURCE_TYPES, deadlines=visible_deadline_drafts(db, evidence),
+                deadline_sources=DEADLINE_SOURCE_TYPES, deadlines=deadlines,
+                checked_deadlines=checked_deadlines, deadline_reviewer=user.id,
                 evidence_enabled="dms" in enabled_modules(),
                 **values)
 
@@ -650,6 +656,57 @@ async def funding_deadline_draft_create(project_id: UUID, procedure_id: UUID, dr
         except IntegrityError:
             db.rollback()
             raise HTTPException(409, "Fristentwurf nicht gespeichert. Bitte den aktuellen Stand prüfen.") from None
+    else:
+        db.rollback()
+    return redirect(f"{ROOT}/{project.id}#procedure-{procedure.id}")
+
+
+
+@app.post(EVIDENCE_PATH + "/{draft_id}/frist-entwuerfe/{deadline_id}/pruefung",
+          dependencies=[Depends(check_csrf)])
+async def funding_deadline_review(project_id: UUID, procedure_id: UUID, draft_id: UUID, deadline_id: UUID,
+                                  request: Request, user: User = Depends(current_user),
+                                  db: Session = Depends(get_db)):
+    scope = access(db, user)
+    project = project_for(db, scope, project_id)
+    if project.applicant_id not in scope.review:
+        raise HTTPException(403)
+    procedure = procedure_in_project(db, project, procedure_id)
+    deadline_source(db, user, procedure, draft_id)
+    reviewable = db.get(FundingDeadlineDraft, deadline_id.hex)
+    if reviewable is None or reviewable.evidence_id != draft_id.hex:
+        raise HTTPException(404)
+    if reviewable.created_by_id is None or reviewable.created_by_id == user.id:
+        raise HTTPException(403, "Prüfung erfordert eine andere Person als die Erfassung.")
+    form = await request.form()
+    versions = form.getlist("version")
+    if len(versions) != 1 or str(versions[0]) != str(project.version):
+        raise HTTPException(409, "Vorhabenstand geändert. Bitte neu laden und erneut prüfen.")
+    # Serialize with evidence drafts and project updates without exposing a
+    # review via project version, aggregate counts or the general timeline.
+    guard = db.execute(update(FundingProject).where(
+        FundingProject.id == project.id, FundingProject.version == project.version
+    ).values(version=project.version).execution_options(synchronize_session=False))
+    if guard.rowcount != 1:
+        db.rollback()
+        raise HTTPException(409, "Vorhabenstand geändert. Bitte neu laden und erneut prüfen.")
+    scope = access(db, user)
+    if project.applicant_id not in scope.review or scope.unit_body.get(project.unit_id) != project.applicant_id:
+        db.rollback()
+        raise HTTPException(404)
+    deadline_source(db, user, procedure, draft_id)
+    reviewable = db.get(FundingDeadlineDraft, deadline_id.hex, populate_existing=True)
+    if reviewable is None or reviewable.evidence_id != draft_id.hex:
+        raise HTTPException(404)
+    if reviewable.created_by_id is None or reviewable.created_by_id == user.id:
+        raise HTTPException(403, "Prüfung erfordert eine andere Person als die Erfassung.")
+    if db.get(FundingDeadlineReview, reviewable.id) is None:
+        db.add(FundingDeadlineReview(deadline_id=reviewable.id, reviewed_by_id=user.id))
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, "Prüfung nicht gespeichert. Bitte den aktuellen Stand prüfen.") from None
     else:
         db.rollback()
     return redirect(f"{ROOT}/{project.id}#procedure-{procedure.id}")
