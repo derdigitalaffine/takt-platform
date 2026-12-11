@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from app import res_clubs, res_wait, resources as rs
 from app.db import (
-    Notification, Payment, Resource, ResourceBooking, ResourceClub, ResourceTariff, ResourceWait, SessionLocal,
+    Notification, Payment, Resource, ResourceBooking, ResourceClub, ResourceTariff, ResourceUnit, ResourceWait, SessionLocal,
     to_local, utcnow,
 )
 
@@ -556,3 +556,51 @@ def test_public_page_month_calendar_map_and_provider():
     cat = client().get("/r").text
     feats = {f["properties"]["name"]: f["properties"] for f in json.loads(html.unescape(re.search(r"data-features='([^']+)'", cat).group(1)))}
     assert feats["Grillhütte"]["color"] == "#123456"
+
+
+def test_native_quote_does_not_replace_a_stale_room_selection():
+    rid = make_resource("Saal Raumwahl Regression", units="day", mode="instant", price_day=14000)
+    other_rid = make_resource("Andere Ressource Raumwahl", units="day", mode="instant")
+    with SessionLocal() as db:
+        res = db.get(Resource, rid)
+        res.parts.extend([ResourceUnit(name="Kleiner Saal", price_day=3500),
+                          ResourceUnit(name="Foyer", price_day=2500),
+                          ResourceUnit(name="Alter Raum", price_day=2800)])
+        other = db.get(Resource, other_rid)
+        other.parts.append(ResourceUnit(name="Fremder Raum", price_day=100))
+        db.flush()
+        small, foyer, removed = (part.id for part in res.parts)
+        foreign = other.parts[0].id
+        res.parts.remove(res.parts[2])
+        db.commit()
+
+    slug = slug_of(rid)
+    path = "/r/" + slug
+    c = client()
+    body = {"mode": "day", "date_from": day(10).isoformat(), "date_to": day(10).isoformat()}
+    data = {"csrf": csrf_of(c.get(path).text), **body}
+    for units, cents in (([], 14000), ([small], 3500), ([small, foyer], 14000)):
+        q = c.post(path + "/quote", data={**data, "units": units}).json()
+        assert q["ok"] and q["total_cents"] == cents
+    for units in ([removed], [small, removed], [foreign], ["kein-raum"]):
+        q = c.post(path + "/quote", data={**data, "units": units}).json()
+        assert not q["ok"] and not q["lines"] and q["total_cents"] is None
+        assert q["total"] is None and not q["busy"] and not q["waitlist"]
+        assert any("Raumauswahl" in error for error in q["errors"])
+
+    email = "stale-room@example.org"
+    failed = public_book(c, slug, {**body, "units": [small, removed], "email": email}, action="add")
+    assert failed.status_code == 200 and "Raumauswahl ist nicht mehr verfügbar" in failed.text
+    assert body["date_from"] in failed.text
+    admin = login(*ADMIN)
+    staff_url = f"/resources/{rid}/book"
+    staff_data = {**body, "csrf": csrf_of(admin.get(staff_url).text),
+                  "units": [removed], "name": "Testperson", "title": "Alter Teilraum", "email": email}
+    q = admin.post(path + "/quote?staff=1", data=staff_data).json()
+    assert not q["ok"] and q["total_cents"] is None
+    staff_save = admin.post(staff_url, data=staff_data)
+    assert staff_save.status_code == 303 and staff_save.headers["location"] == staff_url
+    assert "Raumauswahl ist nicht mehr verfügbar" in admin.get(staff_url).text
+    with SessionLocal() as db:
+        assert db.scalar(select(ResourceBooking).where(ResourceBooking.resource_id == rid)) is None
+    assert not mails(email)
