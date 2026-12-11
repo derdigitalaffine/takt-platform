@@ -3083,10 +3083,16 @@ DEFAULT_SETTINGS = {
 _NEW_COLUMNS = {
     # NULL means old data: "public = false" may be an explicit revocation.
     "signage_offices": {"display_visible": "BOOLEAN"},
-    "funding_procedures": {"program_source_url": "VARCHAR(1000)", "program_source_checked": "DATE"},
+    "funding_procedures": {
+        "program_source_url": "VARCHAR(1000)", "program_source_checked": "DATE",
+        "status": "VARCHAR(24) NOT NULL DEFAULT 'unclassified'",
+    },
     "funding_events": {
         "previous_unit_id": "INTEGER REFERENCES organizations(id) ON DELETE SET NULL",
         "next_unit_id": "INTEGER REFERENCES organizations(id) ON DELETE SET NULL",
+        "procedure_id": "VARCHAR(32) REFERENCES funding_procedures(id) ON DELETE SET NULL",
+        "previous_status": "VARCHAR(24)",
+        "next_status": "VARCHAR(24)",
     },
     "form_fill_drafts": {"saved_at": "DATETIME"},
     # Preserve the permitted label for existing subscriptions; new ones default

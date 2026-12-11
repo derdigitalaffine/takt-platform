@@ -37,3 +37,7 @@ allein berechtigt nicht zur Einsicht in die Vorhaben.
 Im Förderverfahren können Personen mit Erfassungsmandat über **Programmquelle bearbeiten** die offizielle HTTPS-Adresse und optional das Datum ihrer letzten Prüfung hinterlegen. Leseberechtigte derselben Körperschaft sehen den Link und den Prüfstand. Das Datum dokumentiert die manuelle Prüfung; TAKT ruft die Adresse weder beim Speichern noch beim Anzeigen auf und bewertet die Förderfähigkeit nicht.
 
 Bei gleichem Programm und Fördergeber innerhalb eines Vorhabens warnt TAKT vor einem möglichen Doppeleintrag, sofern ein Aktenzeichen fehlt oder übereinstimmt. Sie können das Verfahren bewusst separat speichern. TAKT führt keine Einträge automatisch zusammen und vergleicht keine anderen Vorhaben.
+
+### Internen Verfahrensstatus dokumentieren
+
+Mit **Status ändern** dokumentieren Erfassungsberechtigte den Stand eines Verfahrens. Neue und bestehende Verfahren starten ohne abgeleiteten Status. Änderungen erscheinen im Verlauf. Das Speichern sendet weder eine Nachricht noch einen Antrag und ändert keine Frist. Bei einer gleichzeitigen Änderung zeigt TAKT den gespeicherten Stand zur erneuten Prüfung.

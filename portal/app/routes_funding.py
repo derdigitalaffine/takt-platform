@@ -48,7 +48,9 @@ def detail(request, user, db, scope, project, **values):
     events = db.execute(select(FundingEvent, User.name).outerjoin(
         User, FundingEvent.actor_id == User.id
     ).where(FundingEvent.project_id == project.id).order_by(FundingEvent.id.desc()).limit(30)).all()
-    return page(request, user, scope, project=project, procedures=procedures, events=events, **values)
+    return page(request, user, scope, project=project, procedures=procedures, events=events,
+                procedure_names={p.id: p.program for p in procedures}, status_labels=funding.PROCEDURE_STATUSES,
+                **values)
 
 
 def audit(db, project, user, action, **changes):
@@ -277,3 +279,48 @@ async def funding_source_update(project_id: UUID, procedure_id: UUID, request: R
             return source_page(request, user, db, scope, project, procedure, fields=fields, error=conflict, status=409)
         flash(request, "Programmquelle intern gespeichert. TAKT hat den Link nicht aufgerufen.")
     return redirect(link)
+
+def procedure_status_page(request, user, db, scope, project, procedure, *, choice=None, error=None, status=200):
+    return detail(request, user, db, scope, project, status=status, fields={}, edit_status=procedure,
+                  status_choice=procedure.status if choice is None else choice, status_stale=status == 409, error=error)
+
+
+@app.get(ROOT + "/{project_id}/verfahren/{procedure_id}/status")
+def funding_status_edit(project_id: UUID, procedure_id: UUID, request: Request,
+                        user: User = Depends(current_user), db: Session = Depends(get_db)):
+    scope, project = editable_project(db, user, project_id)
+    return procedure_status_page(request, user, db, scope, project, procedure_in_project(db, project, procedure_id))
+
+
+@app.post(ROOT + "/{project_id}/verfahren/{procedure_id}/status", dependencies=[Depends(check_csrf)])
+async def funding_status_update(project_id: UUID, procedure_id: UUID, request: Request,
+                                user: User = Depends(current_user), db: Session = Depends(get_db)):
+    scope, project = editable_project(db, user, project_id)
+    procedure = procedure_in_project(db, project, procedure_id)
+    form = await request.form()
+    choices = form.getlist("procedure_status")
+    if len(choices) != 1 or not isinstance(choices[0], str) or choices[0] not in funding.PROCEDURE_STATUSES:
+        return procedure_status_page(request, user, db, scope, project, procedure,
+                                     status=422, error="Wählen Sie einen gültigen internen Status.")
+    choice = choices[0]
+    conflict = "Das Vorhaben wurde inzwischen geändert. Prüfen Sie den aktuell gespeicherten Status."
+    versions = form.getlist("version")
+    if len(versions) != 1 or allowed_int(versions[0]) != project.version:
+        return procedure_status_page(request, user, db, scope, project, procedure,
+                                     status=409, choice=choice, error=conflict)
+    if choice != procedure.status:
+        previous = procedure.status
+        procedure.status = choice
+        project.version += 1
+        audit(db, project, user, "procedure_status_changed", procedure_id=procedure.id,
+              previous_status=previous, next_status=choice)
+        try:
+            db.commit()
+        except StaleDataError:
+            db.rollback()
+            scope, project = editable_project(db, user, project_id)
+            procedure = procedure_in_project(db, project, procedure_id)
+            return procedure_status_page(request, user, db, scope, project, procedure,
+                                         status=409, choice=choice, error=conflict)
+        flash(request, "Interner Status gespeichert. Es wurde nichts an den Fördergeber übermittelt.")
+    return redirect(f"{ROOT}/{project.id}#procedure-{procedure.id}")

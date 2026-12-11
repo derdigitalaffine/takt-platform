@@ -382,7 +382,59 @@ def test_program_source_columns_migrate_legacy_data_idempotently(tmp_path, monke
         database._migrate()
         with scratch.connect() as conn:
             assert conn.exec_driver_sql(
-                "SELECT program, program_source_url, program_source_checked FROM funding_procedures"
-            ).one() == ("Altprogramm", None, None)
+                "SELECT program, program_source_url, program_source_checked, status FROM funding_procedures"
+            ).one() == ("Altprogramm", None, None, "unclassified")
     finally:
         scratch.dispose()
+
+def test_procedure_status_is_internal_scoped_and_versioned(db, funding_fixture):
+    vg, og, _, unit, subunit, users = funding_fixture
+    settings(module_funding="1")
+    editor, reader, neighbor, registrar = map(connect, users)
+    link = post_project(editor, vg.id, unit.id, "Interner Stand").headers["location"]
+    other = post_project(neighbor, og.id, subunit.id, "Andere Körperschaft").headers["location"]
+    for name in ("Programm A", "Programm B"):
+        page = editor.get(link)
+        version = re.search(r'name="version" value="(\d+)"', page.text).group(1)
+        assert editor.post(link + "/verfahren", data={
+            "csrf": csrf_of(page.text), "version": version, "program": name, "authority": "Musterstelle",
+        }).status_code == 303
+    project_id = link.rsplit("/", 1)[-1]
+    first, second = db.scalars(select(FundingProcedure).where(
+        FundingProcedure.project_id == project_id).order_by(FundingProcedure.program)).all()
+    url = f"{link}/verfahren/{first.id}/status"
+    other_url = f"{other}/verfahren/{first.id}/status"
+    assert first.status == second.status == "unclassified"
+    assert reader.get(url).status_code == 403
+    assert neighbor.get(url).status_code == neighbor.get(other_url).status_code == 404
+    assert registrar.get(url).status_code == 403
+    page = editor.get(url)
+    assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
+    csrf = csrf_of(page.text)
+    data = {"csrf": csrf, "version": "3", "procedure_status": "submitted"}
+    assert editor.post(url, data=dict(data, csrf="")).status_code == 400
+    assert reader.post(url, data=dict(data, csrf=csrf_of(reader.get(link).text))).status_code == 403
+    assert neighbor.post(other_url, data=dict(data, csrf=csrf_of(neighbor.get(other).text))).status_code == 404
+    invalid = editor.post(url, data=dict(data, procedure_status="automatically sent"))
+    assert invalid.status_code == 422 and "gültigen internen Status" in invalid.text
+    result = editor.post(url, data=data)
+    assert result.status_code == 303 and result.headers["location"] == f"{link}#procedure-{first.id}"
+    stale = editor.post(url, data=dict(data, procedure_status="closed"))
+    assert stale.status_code == 409 and "Aktuell gespeichert:" in stale.text
+    assert re.search(r'value="closed"\s+selected', stale.text)
+    assert editor.post(url, data=dict(data, version="4")).status_code == 303  # same value: no event/version bump
+    assert editor.post(url, data=dict(data, version="4", procedure_status="unclassified")).status_code == 303
+    db.expire_all()
+    assert first.status == second.status == "unclassified"
+    audit = db.scalars(select(FundingEvent).where(
+        FundingEvent.project_id == project_id, FundingEvent.action == "procedure_status_changed"
+    ).order_by(FundingEvent.id)).all()
+    assert [(e.procedure_id, e.previous_status, e.next_status) for e in audit] == [
+        (first.id, "unclassified", "submitted"), (first.id, "submitted", "unclassified"),
+    ]
+    assert db.get(FundingProject, project_id).version == 5
+    reader_page = reader.get(link)
+    assert "Einreichung dokumentiert" in reader_page.text and "Status ändern" not in reader_page.text
+    assert "Einreichung dokumentiert" not in neighbor.get(other).text
+    settings(module_funding="0")
+    assert editor.get(url).status_code == 404
