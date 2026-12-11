@@ -209,15 +209,15 @@ Gebäude, Gebäudeteile, Geschosse und Räume können ebenfalls nach exakter Nam
 - Folgeausbau: Grundriss-Visualisierung (SVG), detaillierte Raumbereichszuordnung bei mehreren Flügeln auf einem Geschoss, betrieblich geprüfte Offline-Player und Evakuierungsfunktionen
 
 
-## Öffentlich freigegebene Personen auf passiven Wegweisern (Nov 2026)
+## Namensanzeige auf passiven Wegweisern
 
-Die früher getrennten Datenquellen für passive Raumziele (`signage_public_destinations`) und die vom Mitarbeitenden selbst freigegebenen Bürostandorte (`signage_offices`) werden jetzt bei **jeder öffentlichen Projektion gemeinsam und ohne Datenkopie** ausgewertet. Damit zeigen Gebäude-, Geschoss- und Flurverzeichnisse endlich die verantwortlichen Namen unter der jeweiligen Fachstelle.
+Gebäude-, Geschoss- und Flurverzeichnisse verwenden die vorhandenen Raumziele (`signage_public_destinations`) und Bürozuordnungen (`signage_offices`) gemeinsam, ohne Kopien. Auf einem für Besucher freigegebenen Raumziel ist keine weitere Freigabe pro Person erforderlich.
 
 Eine Person erscheint dort nur unter **drei gleichzeitig wirksamen Bedingungen**:
 
 1. Das Zimmer selbst ist ausdrücklich zur öffentlichen Ausschilderung freigegeben.
 2. Die Person ist ein aktiver TAKT-Benutzer und dem Zimmer zugeordnet.
-3. Diese konkrete Bürozuordnung wurde **von der betroffenen Person** öffentlich freigegeben (`SignageOffice.public=True`).
+3. Die Person hat die Namensanzeige weder für diese Zuordnung noch kontoweit im Profil ausgeschaltet.
 
 Der Personenname stammt ausschließlich aus dem vorgesehenen Portal-Benutzernamen – nie aus verschlüsselten privaten Profildaten, Kalenderterminen oder internen Aufgaben. Alte und neue Zuordnungen zeigen den Namen standardmäßig auf zuständigen Anzeigen. Das gilt auch beim Abruf über öffentliche Links, sichere Links oder gekoppelte Geräte. Die Zugriffsregeln für Anzeigen und die Freigabe der Raumziele ändern sich dadurch nicht. Im persönlichen Profil lässt sich der Name pro Raum oder kontoweit ausblenden; die kontoweite Einstellung gilt auch nach Raumwechseln. Bereits ausdrücklich ausgeblendete Zuordnungen bleiben ausgeblendet. Widerspruch, Kontodeaktivierung und Entzug der Raumfreigabe wirken mit dem nächsten serverseitigen Abruf. Die berechtigte Vorschau einer privaten Anzeige kann zusätzlich Büros mit sichtbaren Zuordnungen im eigenen Gebäude/Geschoss zeigen, ohne sie öffentlich freizugeben. Der Browserkiosk verwendet bereits die Fail-closed-Aktualisierung: Kann der Server nicht erreicht werden, verdeckt er veraltete Anzeigen vollständig. Personen werden je Zimmer **nach Nachnamen** sortiert; ein Sammelabruf verhindert eine eigene Datenbankabfrage pro Zimmer.
 
