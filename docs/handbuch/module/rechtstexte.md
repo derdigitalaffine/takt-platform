@@ -64,7 +64,7 @@ Das Modul unterstützt außerdem **interne Dienstanweisungen** für angemeldete 
 - **Archivfassung teilen:** Die eigene Adresse und der Markdown-Download bleiben bei der gewählten Fassung. Fehlende historische Stammdaten werden nicht aus dem aktuellen Text ergänzt; heutige Anträge und Anlagen werden nicht als historische Nachweise angezeigt. Die Volltextsuche steht für Archivfassungen noch nicht zur Verfügung. Beim Zitieren auch Fassung und Abschnitt prüfen.
 - **Gültigkeit:** Standardmäßig erscheinen aktuell geltende Texte. Über den Filter können alle, nur außer Kraft getretene oder nur zukünftig geltende Texte angezeigt werden.
 - **Suche:** Filter nach Art (Satzung, Gesetz …) und Ebene; bei Tippfehlern („Hundsteuer“) sucht das Portal automatisch nach dem ähnlichsten Wort; beim Tippen erscheinen Vorschläge (Titel und Paragrafen wie „§ 4 HStS“).
-- **Anlagen** (Pläne, Gebührentabellen als PDF) und **zugehörige Online-Anträge** (z. B. „Hund anmelden“ bei der Hundesteuersatzung) stehen unter dem Text.
+- **Quellen und Anlagen:** Der Hinweis im Lesekopf trennt bereitgestellte Dateien von der amtlichen Bekanntmachung. Bei sichtbaren PDFs führt **Zu den hinterlegten Anlagen** direkt zur Liste unter dem Text, auch ohne JavaScript. Archivfassungen verlinken keine Anlagen des heutigen Stands. Zugehörige Online-Anträge stehen separat unter dem Text.
 - **Drucken / PDF** liefert eine saubere Druckfassung ohne Menüs (im Druckdialog „Als PDF speichern“); der Pfeil lädt den Text als Markdown herunter.
 
 **Pflegen – mit dem Recht „Rechtstexte“:** Menü **Rechtstexte › Rechtstexte pflegen**.

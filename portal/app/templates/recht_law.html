@@ -88,6 +88,12 @@
   {% endif %}
 </div>
 
+<section class="lex-source border rounded p-3 mb-3" aria-labelledby="lex-source-title">
+  <h2 class="h6 mb-1" id="lex-source-title">Quellen und Anlagen</h2>
+  <p class="small text-body-secondary mb-0">Amtliche Fundstelle nicht hinterlegt. Datumsangaben und abgelegte Dateien sind kein Nachweis der Bekanntmachung.</p>
+  {% if attachments and not version %}<a class="btn btn-sm btn-outline-secondary lex-source-jump lex-noprint mt-2" href="#anlagen">Zu den hinterlegten Anlagen</a>{% endif %}
+</section>
+
 <div class="d-flex flex-wrap align-items-center gap-2 mb-4 lex-noprint">
   <div class="ds-view-switch btn-group" role="group" aria-label="Ansicht">
     <a class="btn btn-sm {{ 'btn-primary' if not current else 'btn-outline-primary' }}" href="{{ base }}{{ ('#' ~ current.section.anchor) if current }}"><i class="fa-solid fa-align-justify me-1"></i>Volltext</a>
@@ -97,9 +103,9 @@
   <a class="btn btn-sm btn-outline-secondary lex-archive-link" href="{{ base }}{{ ('/' ~ current.section.anchor) if current }}">Link zu dieser Fassung</a>
   <span class="small text-secondary">Die Volltextsuche ist für Archivfassungen nicht verfügbar.</span>
   {% else %}
-  <form action="{{ R }}/suche" method="get" class="d-flex gap-1" role="search">
+  <form action="{{ R }}/suche" method="get" class="lex-search-form d-flex gap-1" role="search">
     <input type="hidden" name="gesetz" value="{{ law.slug }}">
-    <input class="form-control form-control-sm" type="search" name="q" value="{{ q }}" placeholder="In diesem Text suchen …" aria-label="In diesem Text suchen" style="min-width: 12rem">
+    <input class="form-control form-control-sm" type="search" name="q" value="{{ q }}" placeholder="In diesem Text suchen …" aria-label="In diesem Text suchen">
     <button class="btn btn-sm btn-outline-secondary" type="submit" aria-label="Suchen"><i class="fa-solid fa-magnifying-glass"></i></button>
   </form>
   {% endif %}
@@ -193,7 +199,7 @@
     {% endif %}
     {% if (attachments and not version) or forms or resources %}
     <div class="row g-3 mt-4 lex-noprint" style="max-width: 52rem">
-      {% if attachments and not version %}<div class="col-md-6" id="anlagen"><div class="card h-100"><div class="card-header small fw-semibold"><i class="fa-solid fa-paperclip me-1"></i>Anlagen</div>
+      {% if attachments and not version %}<div class="col-md-6"><div class="card h-100"><h2 class="card-header small fw-semibold" id="anlagen" tabindex="-1"><i class="fa-solid fa-paperclip me-1" aria-hidden="true"></i>Anlagen</h2>
         <ul class="list-group list-group-flush small">{% for a in attachments %}<li class="list-group-item"><a href="{{ R }}/{{ law.slug }}/anlage/{{ a.id }}" target="_blank"><i class="fa-regular fa-file-pdf me-1"></i>{{ a.name }}</a> <span class="text-secondary">({{ (a.size / 1024) | round | int }} KB)</span></li>{% endfor %}</ul></div></div>{% endif %}
       {% if forms %}<div class="col-md-6"><div class="card h-100 border-primary-subtle"><div class="card-header small fw-semibold"><i class="fa-solid fa-file-signature me-1"></i>Zugehörige Online-Anträge</div>
         <div class="list-group list-group-flush small">{% for f in forms %}<a class="list-group-item list-group-item-action" href="/f/{{ f.public_token }}" target="_top">{{ f.title }} <i class="fa-solid fa-arrow-right float-end mt-1"></i></a>{% endfor %}</div></div></div>{% endif %}

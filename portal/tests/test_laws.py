@@ -545,3 +545,43 @@ def test_norm_jump_works_without_javascript_and_preserves_edition():
     assert "Keine passende Einzelvorschrift" in pub.get(path + "?nr=10").text
     response = pub.get(old + "/p1", params={"format":"json", "nr":"10"}, follow_redirects=False)
     assert response.status_code == 200 and response.json()["url"] == old + "/p1"
+
+
+def test_reader_finds_current_attachments_without_confusing_them_with_official_citation():
+    settings(laws_embed="1")
+    from app.db import LawAttachment
+
+    slug = "quellenkarte-musterordnung"
+    lid = make_law(slug, "# Neue Musterordnung\n\n## § 1 Entgelt\n\n| Nutzung | Entgelt |\n| --- | --- |\n| Halle | 234,56 € |",
+                   issued_on="2024-01-02", valid_from="2024-02-01")
+    with SessionLocal() as db:
+        past = LawVersion(law_id=lid, title="Alte Musterordnung", body_md="## § 1 Entgelt\n\n123,45 €.",
+                          public=True, valid_from="2020-01-01", valid_until="2024-02-01")
+        db.add_all([
+            past,
+            LawAttachment(law_id=lid, name="Gebuehrentabelle-oeffentlich.pdf", file="public.pdf"),
+            LawAttachment(law_id=lid, name="Nur-interne-Quelle.pdf", file="internal.pdf", internal=True),
+        ])
+        db.commit()
+        vid = past.id
+    pub = client()
+    for prefix in ("/recht", "/recht-embed"):
+        for suffix in ("", "/p1"):
+            base = f"{prefix}/{slug}"
+            current = pub.get(base + suffix)
+            assert current.status_code == 200 and '<section class="lex-source' in current.text
+            assert "Amtliche Fundstelle nicht hinterlegt" in current.text
+            assert "02.01.2024" in current.text and "01.02.2024" in current.text
+            assert current.text.count('href="#anlagen"') == 1
+            assert 'id="anlagen" tabindex="-1"' in current.text
+            assert current.text.index('href="#anlagen"') < current.text.index('<article class="lex')
+            assert "Gebuehrentabelle-oeffentlich.pdf" in current.text and "Nur-interne-Quelle.pdf" not in current.text
+            assert "<th>" in current.text and "234,56 €" in current.text
+            archive = pub.get(base + f"/fassung/{vid}" + suffix)
+            assert archive.status_code == 200 and "Amtliche Fundstelle nicht hinterlegt" in archive.text
+            for forbidden in ('href="#anlagen"', 'id="anlagen"', "Gebuehrentabelle-oeffentlich.pdf",
+                              "Nur-interne-Quelle.pdf", "02.01.2024", "234,56 €"):
+                assert forbidden not in archive.text
+    make_law("quellenkarte-ohne-anlage", HS)
+    empty = pub.get("/recht/quellenkarte-ohne-anlage")
+    assert empty.status_code == 200 and 'href="#anlagen"' not in empty.text
