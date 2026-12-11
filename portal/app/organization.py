@@ -6,6 +6,8 @@ from fastapi import HTTPException
 from .db import Organization, User, Group, GroupMember, Setting
 from .org_models import OrgKind, OrgState, OrgMembership, OrgRoleGrant, OrgAudit
 
+STAFF_PROFILE_ROLE = "staff_profile"
+
 EXACT_FUNDING_ROLES = {
     "funding_read": ("Fördercockpit: lesen", set(), "Interne Fördervorhaben nur dieser Körperschaft lesen. Einzelpersonen, keine Vererbung."),
     "funding_capture": ("Fördercockpit: erfassen", set(), "Fördervorhaben und Verfahren nur dieser Körperschaft lesen und erfassen. Einzelpersonen, keine Vererbung."),
@@ -41,6 +43,11 @@ ROLES = {
         "Genehmigung",
         {"view", "approve"},
         "Genehmigungszuständigkeit im Bereich; keine Konfigurationsrechte.",
+    ),
+    STAFF_PROFILE_ROLE: (
+        "Dienstliche Profile bearbeiten",
+        {"staff_profile"},
+        "Dienstliche Kontakt- und Adressangaben der Hauptzuordnungen im Bereich bearbeiten; keine Konten, privaten Angaben oder Freigaben ändern.",
     ),
     "members": (
         "Zuordnungen verwalten",
@@ -157,6 +164,18 @@ def allows(db, user, node_id, cap="view", ctx=None):
         return False
     if cap == "view" and node_id in ctx["own"]:
         return True
+    if cap in ("view", STAFF_PROFILE_ROLE):
+        from .orgs import BODY_KINDS
+
+        body = next((oid for oid in path if ctx["nodes"][oid].kind in BODY_KINDS), None)
+        scope = path[: path.index(body) + 1] if body is not None else path
+        staff_allowed = any(
+            g.role == STAFF_PROFILE_ROLE and g.user_id == user.id
+            and g.org_id in scope and (g.org_id == node_id or g.include_children)
+            for g in ctx["grants"]
+        )
+        if cap == STAFF_PROFILE_ROLE or staff_allowed:
+            return staff_allowed
     return any(
         cap in ROLES.get(g.role, ("", set(), ""))[1]
         and g.org_id in path
@@ -330,6 +349,11 @@ def set_role(db, actor, data):
     target = number(raw)
     if role not in ROLES or kind not in {"user", "group"}:
         raise HTTPException(422, "Rolle und Person oder Gruppe prüfen.")
+    if role == STAFF_PROFILE_ROLE:
+        if not actor.is_admin:
+            raise HTTPException(403, "Dienstprofil-Rechte nur über die Portaladministration vergeben.")
+        if kind != "user" or target == actor.id:
+            raise HTTPException(422, "Dienstprofil-Rechte direkt an eine andere Person vergeben.")
     if role in EXACT_FUNDING_ROLES:
         from .orgs import BODY_KINDS
         if not actor.is_admin:
@@ -337,7 +361,10 @@ def set_role(db, actor, data):
         if kind != "user" or db.get(Organization, oid).kind not in BODY_KINDS:
             raise HTTPException(422, "Fördermandate direkt an eine Person für eine Körperschaft vergeben.")
     obj = db.get(User if kind == "user" else Group, target)
-    if not obj or kind == "user" and (not obj.active or role in EXACT_FUNDING_ROLES and not obj.password_set):
+    if not obj or kind == "user" and (
+        not obj.active or role in EXACT_FUNDING_ROLES and not obj.password_set
+        or role == STAFF_PROFILE_ROLE and obj.is_admin
+    ):
         raise HTTPException(422, "Auswahl nicht verfügbar.")
     field = OrgRoleGrant.user_id if kind == "user" else OrgRoleGrant.group_id
     row = db.scalar(
@@ -371,6 +398,8 @@ def delete_role(db, actor, data):
     if not row:
         raise HTTPException(404)
     require(db, actor, row.org_id, "roles")
+    if row.role == STAFF_PROFILE_ROLE and not actor.is_admin:
+        raise HTTPException(403, "Dienstprofil-Rechte nur über die Portaladministration entziehen.")
     if row.role in EXACT_FUNDING_ROLES and not actor.is_admin:
         raise HTTPException(403, "Fördermandate nur über die Portaladministration entziehen.")
     audit(

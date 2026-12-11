@@ -6,7 +6,7 @@ from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 from .db import Organization, User, Group, GroupMember
 from .org_models import OrgMembership, OrgRoleGrant, OrgAudit, OrgKind, OrgState
-from . import organization as os, organization_groups as og, orgs, people_choices
+from . import organization as os, organization_groups as og, orgs, people_choices, staff_profiles
 from .main import app, current_user, get_db, check_csrf, render, redirect, flash
 
 
@@ -19,7 +19,7 @@ def view(request, user, db, unit=None, person=None, group=None, error="", form=N
     access = {
         o.id: {
             cap: os.allows(db, user, o.id, cap, scope)
-            for cap in ("view", "members", "roles", "settings", "structure")
+            for cap in ("view", "members", "roles", "settings", "structure", "staff_profile")
         }
         for o, _ in all_rows
     }
@@ -105,6 +105,18 @@ def view(request, user, db, unit=None, person=None, group=None, error="", form=N
         for uid in affected:
             leadership_tags.setdefault(uid, set()).add(grant.role)
     people = {p.id: p for p in db.scalars(select(User).order_by(User.name))}
+    staff_profile_targets = set()
+    if caps.get("staff_profile"):
+        protected = set()
+        for grant in all_grants:
+            if grant.role in staff_profiles.PROTECTED_ROLES and not user.is_admin:
+                protected.update({grant.user_id} if grant.user_id is not None
+                                 else members_by_group.get(grant.group_id, set()))
+        staff_profile_targets = {
+            m.user_id for m in shown
+            if (user.is_admin or m.is_primary and m.user_id not in protected)
+            and staff_profiles.target_allowed(user, people.get(m.user_id))
+        }
     groups = {g.id: g for g in db.scalars(select(Group).order_by(Group.name))}
     own = [m for m in memberships if m.user_id == user.id]
     audit = []
@@ -154,7 +166,7 @@ def view(request, user, db, unit=None, person=None, group=None, error="", form=N
             disabled=False,
         )
         for g in role_rows
-        if g.org_id == unit
+        if g.org_id == unit and (user.is_admin or g.role != os.STAFF_PROFILE_ROLE)
     ]
     org_people_count = dict(db.execute(
         select(Group.org_id, func.count(GroupMember.user_id))
@@ -172,6 +184,12 @@ def view(request, user, db, unit=None, person=None, group=None, error="", form=N
     from .kita_be_org import link_for
     from .main import enabled_modules
     kita_link = link_for(db, selected.id) if selected and "kita_be" in enabled_modules() and (user.can("kita_be_read") or user.can("kita_be_edit")) else None
+    # The organization view renders only its selected membership/group/role rows
+    # and authorized audit actors. Keep all-account picker metadata restricted
+    # to the pre-existing membership and role management tools.
+    shown_people_ids = {m.user_id for m in shown} | {m.user_id for m in group_members}
+    shown_people_ids.update(g.user_id for g in role_rows if g.user_id is not None)
+    shown_people_ids.update(item.actor_id for item in audit if item.actor_id is not None)
     return render(
         request,
         "organization.html",
@@ -199,11 +217,13 @@ def view(request, user, db, unit=None, person=None, group=None, error="", form=N
         org_logo_url=orgs.logo_url,
         org_usage=orgs.usage(db, selected) if selected and caps.get("settings") else {},
         memberships=shown,
+        staff_profile_targets=staff_profile_targets,
         linked_group=linked_group,
         group_members=group_members,
         group_member_ids={str(m.user_id) for m in group_members},
         own_memberships=own,
-        people=people,
+        org_people={uid: people[uid] for uid in shown_people_ids if uid in people},
+        people=people if caps.get("members") or caps.get("roles") else {},
         org_groups=groups,
         role_rows=role_rows,
         role_groups=role_groups,
@@ -429,6 +449,8 @@ async def organization_person_save(
             ):
                 raise HTTPException(422, "Bereichsrollen prüfen.")
             current = entry["grants"]
+            if not user.is_admin and os.STAFF_PROFILE_ROLE in selected:
+                raise HTTPException(403, "Dienstprofil-Rechte nur über die Portaladministration vergeben.")
             for role in selected:
                 children = form.get(f"child_{oid}_{role}") == "1"
                 grant = current.get(role)
@@ -438,7 +460,7 @@ async def organization_person_save(
                         include_children="1" if children else "0",
                     ))
             for role, grant in current.items():
-                if role not in selected:
+                if role not in selected and (user.is_admin or role != os.STAFF_PROFILE_ROLE):
                     os.delete_role(db, user, dict(grant=grant.id))
     for entry in editable:
         if not entry["can_members"]:

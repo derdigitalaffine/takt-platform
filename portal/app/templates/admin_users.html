@@ -75,6 +75,7 @@
     <td data-label="Status">{% if u.totp_enabled or u.mfa_email %}<i class="fa-solid fa-shield-halved text-success me-1" title="Zwei-Faktor eingerichtet"></i>{% endif %}{% if u.id in away %}<span class="badge text-bg-secondary me-1" title="{{ away_label(away[u.id]) }}"><i class="fa-solid fa-plane-departure me-1"></i>{{ away_label(away[u.id]) }}</span>{% endif %}{% if not u.active %}<span class="badge text-bg-danger">gesperrt</span>{% elif not u.password_set %}<span class="badge text-bg-warning">eingeladen</span>{% else %}<span class="badge text-bg-success">aktiv</span>{% endif %}</td>
     <td data-label="Angelegt" data-order="{{ u.created_at.isoformat() }}">{{ u.created_at | local('%d.%m.%Y') }}</td>
     <td class="col-actions" data-label="Aktionen">
+      {% if user.is_admin and u.active %}<a class="btn btn-sm btn-outline-primary" href="/admin/staff-profile/{{u.id}}" aria-label="Dienstliche Angaben von {{u.name}} bearbeiten">Dienstprofil</a>{% endif %}
       {% if manageable_users[u.id] %}
       <form method="post" action="/admin/users/{{ u.id }}?q={{filters.q|urlencode}}&status={{filters.status}}&role={{filters.role}}&group={{filters.group or ''}}&sort={{filters.sort}}&per_page={{filters.per_page}}&page={{page}}" class="d-inline-flex gap-1">
         <input type="hidden" name="csrf" value="{{ csrf }}">
