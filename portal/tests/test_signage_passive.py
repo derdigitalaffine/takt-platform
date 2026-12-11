@@ -330,13 +330,15 @@ def test_public_default_and_account_opt_out_survive_room_moves(place):
     _, floor, room, _ = place
     public_url = f"/signage/view/{screen_id}"
     new = _person("Neuzugang Sichtbar", "display-optout-move")
-    legacy_hidden = _person("Alt Zurückgezogen", "display-legacy-hidden")
+    legacy_default = _person("Alt Ohne Extra", "display-legacy-default")
+    opted_out = _person("Alt Zurückgezogen", "display-legacy-hidden")
     legacy_public = _person("Alt Freigegeben", "display-legacy-public")
     token = "synthetic-test-token-for-display-00000"
     with SessionLocal() as db:
         signage_offices.assign(db, user_id=new, room_id=room)
         db.add_all([
-            SignageOffice(user_id=legacy_hidden, room_id=room, public=False, display_visible=null()),
+            SignageOffice(user_id=legacy_default, room_id=room, public=False, display_visible=null()),
+            SignageOffice(user_id=opted_out, room_id=room, public=True, display_visible=False),
             SignageOffice(user_id=legacy_public, room_id=room, public=True, display_visible=null()),
         ])
         device = SignageDevice(screen_id=screen_id, name="Testgerät", secret_hash=signage.digest(token))
@@ -349,6 +351,7 @@ def test_public_default_and_account_opt_out_survive_room_moves(place):
     browser = client()
     html = browser.get(public_url).text
     assert "Neuzugang Sichtbar" in html and "Alt Freigegeben" in html
+    assert "Alt Ohne Extra" in html
     assert "Alt Zurückgezogen" not in html and "Bürgerbüro Passiv" in html
     headers = {"Authorization": f"Bearer {token}"}
     paths = [f"/signage/api/device/{device_id}/{suffix}" for suffix in ("display", "manifest")]
@@ -360,6 +363,7 @@ def test_public_default_and_account_opt_out_survive_room_moves(place):
     own = login("display-optout-move-sgpicker@example.org", "person-pass-123")
     profile = own.get("/profile")
     assert "Namen überall ausblenden" in profile.text
+    assert "Zusatzfreigabe" not in profile.text
     preference = "/profile/signage/name-visibility"
     assert own.post(preference, data={"signage_names_visible": "0"}).status_code == 400
     assert own.post(preference, data={"csrf": csrf_of(profile.text), "signage_names_visible": "0"}).status_code == 303
@@ -384,7 +388,9 @@ def test_public_default_and_account_opt_out_survive_room_moves(place):
         db.commit()
     assert browser.get(public_url).status_code == 404
     assert "Neuzugang Sichtbar" in admin.get(f"/signage/{screen_id}/preview").text
-    assert "Neuzugang Sichtbar" not in browser.get(paths[1], headers=headers).text
+    assert "Neuzugang Sichtbar" in browser.get(paths[1], headers=headers).text
+    assert "Alt Ohne Extra" in browser.get(paths[1], headers=headers).text
+    assert "Alt Zurückgezogen" not in browser.get(paths[1], headers=headers).text
 
     link_token = "synthetic-test-token-for-link-00000001"
     with SessionLocal() as db:
@@ -396,7 +402,13 @@ def test_public_default_and_account_opt_out_survive_room_moves(place):
     assert link_browser.get(f"/signage/access/{screen_id}").status_code == 404
     linked = link_browser.get(f"/signage/l/{screen_id}/{link_token}", follow_redirects=True)
     assert linked.status_code == 200
-    assert "Alt Freigegeben" in linked.text and "Neuzugang Sichtbar" not in linked.text
+    assert "Alt Freigegeben" in linked.text and "Neuzugang Sichtbar" in linked.text
+    assert "Alt Ohne Extra" in linked.text and "Alt Zurückgezogen" not in linked.text
+    assert own.post(preference, data={"csrf": csrf_of(own.get("/profile").text),
+                                      "signage_names_visible": "0"}).status_code == 303
+    assert "Neuzugang Sichtbar" not in link_browser.get(f"/signage/access/{screen_id}").text
+    assert own.post(preference, data={"csrf": csrf_of(own.get("/profile").text),
+                                      "signage_names_visible": "1"}).status_code == 303
 
     with SessionLocal() as db:
         screen = db.get(SignageScreen, screen_id)

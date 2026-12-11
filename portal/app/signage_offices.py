@@ -27,29 +27,29 @@ def public_assignments(*columns):
 def display_assignments(*columns, scope="consent", org_id=None):
     """Read names for signs only, never for a general person search.
 
-    An opt-out overrides old approvals. Default-on public names require an
-    independently released destination; a NULL preference never promotes old
-    assignments that were not visible. Nonpublic device/link signs retain opt-in.
+    On an authorized display, names default to visible even for legacy NULL
+    assignments. Explicit account and room preferences override all approvals.
+    External displays retain their existing room and organization boundaries.
     """
     visible = (SignageOffice.display_visible.is_not(False), User.signage_names_visible.is_(True))
     eligible = _active_assignments(*columns).where(*visible)
     if scope == "internal":
-        return eligible.where(or_(SignageOffice.display_visible.is_(True), SignageOffice.public.is_(True)))
-    if scope == "public_screen":
+        return eligible
+    if scope == "released_screen":
         released = select(SignagePublicDestination.room_id)
         return eligible.where(or_(SignageOffice.public.is_(True), and_(
-            SignageOffice.display_visible.is_(True), SignageBuilding.org_id == org_id,
-            SignageRoom.id.in_(released))))
+            SignageBuilding.org_id == org_id, SignageRoom.id.in_(released))))
     return public_assignments(*columns).where(*visible)
 
 
 def display_scope(db, screen, *, public, viewer=None, published_surface=False):
-    """Select the least privileged projection unless this is an eligible sign."""
+    """Use the default-on projector only behind an existing display access check."""
     from . import organization
     visibility = getattr(screen, "visibility", None)
     authenticated_preview = not public and viewer and viewer.active and viewer.can("signage_manage")
-    if visibility == "public" and (published_surface or authenticated_preview):
-        return "public_screen"
+    if (published_surface and visibility in ("public", "link", "private")
+            or authenticated_preview and visibility in ("public", "link")):
+        return "released_screen"
     if authenticated_preview and visibility == "private":
         if screen.org_id is None:
             return "internal" if viewer.is_admin else "consent"
