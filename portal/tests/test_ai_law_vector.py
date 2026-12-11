@@ -2,12 +2,13 @@
 import asyncio
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
 
 from app import ai_index_status, ai_knowledge, ai_law_vector, ai_law_vector_jobs, ai_provider, laws
-from app.ai_models import AILawIndexJob, AILawVector, AIProvider
+from app.ai_models import AILawIndexJob, AILawSource, AILawVector, AIProvider
 from app.db import LawText, LawVersion, SessionLocal, User
 from conftest import csrf_of, login, settings
 
@@ -233,3 +234,55 @@ def test_large_law_index_resumes_in_batches_and_exposes_real_progress(monkeypatc
     with SessionLocal() as db:
         assert ai_law_vector_jobs.progress(db)["laws"][str(law_id)]["percent"] == 100
     assert len(calls) == 2
+
+
+def test_dated_law_retrieval_uses_common_edition_proof(monkeypatch):
+    slug = "ki-stichtag-froschinsel"
+    _pid, law_id = _setup(
+        slug, dated=True, body="# Froschinsel\n\n### § 1 Zugang\n\nFroschinsel heute.",
+    )
+    settings(ai_laws_include_all="0")
+    with SessionLocal() as db:
+        db.add(AILawSource(law_id=law_id))
+        old = LawVersion(
+            law_id=law_id, title="Froschinsel alt", public=True,
+            valid_from="2023-01-01", valid_until="2024-01-01",
+            body_md="# Froschinsel\n\n### § 1 Zugang\n\nFroschinsel früher.",
+        )
+        hidden = LawVersion(
+            law_id=law_id, title="Froschinsel intern", public=True, internal=True,
+            valid_from="2026-01-01", valid_until="2027-01-01",
+            body_md="# Froschinsel\n\n### § 1 Zugang\n\nInterner Stand.",
+        )
+        db.add_all([old, hidden])
+        db.commit()
+        old_id = old.id
+    calls = _fake_embeddings(monkeypatch)
+    for _ in range(3):
+        assert asyncio.run(ai_law_vector_jobs.tick(law_id=law_id)) > 0
+    ordinary = SimpleNamespace(can=lambda value: value == "ai_knowledge")
+    with SessionLocal() as db:
+        admin = _admin(db)
+
+        def hits(user, question):
+            return [
+                ai_knowledge.retrieve(db, user, question),
+                asyncio.run(ai_law_vector.retrieve(db, user, question)),
+            ]
+
+        for when in ("2022-01-01", "01.01.2024", "2026-02-31"):
+            number = len(calls)
+            assert hits(ordinary, f"Froschinsel am {when}?") == [[], []]
+            assert len(calls) == number  # no embedding query for an unproven edition
+        for items in hits(ordinary, "Froschinsel am 01.01.2023?"):
+            assert items and all(f"/fassung/{old_id}/" in x["url"] for x in items)
+        for items in hits(ordinary, "Froschinsel am 01.01.2026?"):
+            assert items and all("/fassung/" not in x["url"] for x in items)
+        assert hits(admin, "Froschinsel am 01.01.2026?") == [[], []]  # visible overlap
+        for items in hits(admin, "Froschinsel allgemein?"):
+            assert items and all("/fassung/" not in x["url"] for x in items)
+
+        law = db.get(LawText, law_id)
+        law.valid_from = ""
+        db.commit()
+        assert hits(ordinary, "Froschinsel am 2026-11-15?") == [[], []]

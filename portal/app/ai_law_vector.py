@@ -115,6 +115,7 @@ async def retrieve(db, user, question: str, *, limit: int = 3) -> list[dict]:
         return []
     day = ai_knowledge.requested_day(question)
     filtered = []
+    editions = {}
     for vector, law in rows:
         version = db.get(LawVersion, vector.version_id) if vector.version_id else None
         if vector.version_id and version is None:
@@ -122,10 +123,14 @@ async def retrieve(db, user, question: str, *, limit: int = 3) -> list[dict]:
         if not allowed(db, law, version, user=user, cfg=cfg):
             continue
         if day:
-            effective_version = laws.version_for_date(law, day, include_internal=True)
-            effective_id = effective_version.id if effective_version is not None else 0
-            if effective_version is None and law.valid_from and day < law.valid_from:
+            if law.id not in editions:
+                editions[law.id] = laws.resolve_dated_edition(
+                    law, day, include_internal=user.can("laws"),
+                )
+            edition = editions[law.id]
+            if edition.status not in {"current", "historical"}:
                 continue
+            effective_id = edition.version.id if edition.version is not None else 0
             if vector.version_id != effective_id:
                 continue
         elif vector.version_id != 0:
