@@ -164,9 +164,44 @@
         {% if procedure.program_source_url %}<div><a href="{{ procedure.program_source_url }}" rel="noreferrer">Offizielle Programmquelle</a>
           {% if procedure.program_source_checked %} · geprüft am <time datetime="{{ procedure.program_source_checked.isoformat() }}">{{ procedure.program_source_checked.strftime("%d.%m.%Y") }}</time>{% else %} · kein Prüfdatum hinterlegt{% endif %}</div>
         {% endif %}
+        {% if evidence.get(procedure.id) %}
+        <ul class="mt-2 mb-2" aria-label="Interne Belegentwürfe">
+          {% for draft, filename in evidence[procedure.id] %}
+          <li><a href="{{ root }}/{{ project.id }}/verfahren/{{ procedure.id }}/belege/{{ draft.id }}/datei">{{ filename }}</a>
+            · {{ evidence_kinds[draft.kind] }} (Entwurf)
+            {% if draft.citation %} · Fundstelle: {{ draft.citation }}{% endif %}
+            {% if draft.issued_on %} · Ausgestellt: <time datetime="{{ draft.issued_on.isoformat() }}">{{ draft.issued_on.strftime("%d.%m.%Y") }}</time>{% endif %}
+            {% if draft.received_on %} · Eingegangen: <time datetime="{{ draft.received_on.isoformat() }}">{{ draft.received_on.strftime("%d.%m.%Y") }}</time>{% endif %}
+          </li>
+          {% endfor %}
+        </ul>
+        {% endif %}
         {% if project.applicant_id in scope.capture and not edit_unit and not edit_source and not edit_status and not edit_assignment %}
         <a class="btn btn-outline-secondary mt-2" href="{{ root }}/{{ project.id }}/verfahren/{{ procedure.id }}/status" aria-label="Status ändern: {{ procedure.program }}">Status ändern</a>
         <a class="btn btn-outline-secondary mt-2" href="{{ root }}/{{ project.id }}/verfahren/{{ procedure.id }}/quelle" aria-label="Programmquelle bearbeiten: {{ procedure.program }}">Programmquelle bearbeiten</a>
+        {% if evidence_enabled %}
+        {% set retry = evidence_retry == procedure.id %}
+        {% set efields = evidence_fields if retry else {} %}
+        <details class="mt-2" {% if retry %}open{% endif %}>
+          <summary class="py-2 fw-semibold">DMS-Datei als Belegentwurf verknüpfen</summary>
+          <p>Den Downloadlink einer vorhandenen Datei aus der Dokumentenablage kopieren. Der Entwurf ändert keine Frist.</p>
+          {% if retry %}<p role="alert" class="alert alert-warning">{{ evidence_error }}</p>{% endif %}
+          <form method="post" class="d-grid gap-2" action="{{ root }}/{{ project.id }}/verfahren/{{ procedure.id }}/belege#procedure-{{ procedure.id }}">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="version" value="{{ project.version }}">
+            <label>DMS-Dateilink <input class="form-control" name="file_link" type="text" required maxlength="1024" spellcheck="false"></label>
+            <label>Belegart <select class="form-select" name="kind" required>
+              {% for key, label in evidence_kinds.items() %}<option value="{{ key }}" {% if efields.get("kind") == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select></label>
+            <label>Fundstelle (optional) <input class="form-control" name="citation" value="{{ efields.get('citation', '') }}" maxlength="160" placeholder="z. B. Seite 3, Abschnitt 2"></label>
+            <div class="d-flex flex-wrap gap-2">
+              <label>Ausgestellt am (optional) <input class="form-control" type="date" name="issued" value="{{ efields.get('issued', '') }}"></label>
+              <label>Eingegangen am (optional) <input class="form-control" type="date" name="received" value="{{ efields.get('received', '') }}"></label>
+            </div>
+            <div><button class="btn btn-primary" type="submit">Als internen Belegentwurf speichern</button></div>
+          </form>
+        </details>
+        {% endif %}
         {% endif %}
       </li>
       {% endfor %}

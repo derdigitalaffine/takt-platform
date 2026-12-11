@@ -1,12 +1,14 @@
 """Actual portal requests exercise default-off and exact funding boundaries."""
 import re
+from hashlib import sha256
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import delete, select
 
-from app.db import Organization, Setting, User
-from app.funding_models import FundingEvent, FundingProcedure, FundingProject
+from app import dms
+from app.db import DmsAccess, DmsArea, DmsFile, DmsRecord, Organization, Setting, User
+from app.funding_models import FundingEvidenceDraft, FundingEvent, FundingProcedure, FundingProject
 from app.org_models import OrgAudit, OrgMembership, OrgRoleGrant, OrgState
 from app.security import hash_password
 from conftest import csrf_of, login, settings
@@ -47,6 +49,8 @@ def funding_fixture(db):
         ids = [vg.id, og.id, other.id, unit.id, subunit.id]
         projects = select(FundingProject.id).where(FundingProject.applicant_id.in_(ids))
         db.execute(delete(FundingEvent).where(FundingEvent.project_id.in_(projects)))
+        procedures = select(FundingProcedure.id).where(FundingProcedure.project_id.in_(projects))
+        db.execute(delete(FundingEvidenceDraft).where(FundingEvidenceDraft.procedure_id.in_(procedures)))
         db.execute(delete(FundingProcedure).where(FundingProcedure.project_id.in_(projects)))
         db.execute(delete(FundingProject).where(FundingProject.applicant_id.in_(ids)))
         for model in (OrgAudit, OrgMembership, OrgRoleGrant):
@@ -646,3 +650,125 @@ def test_revoking_funding_mandates_applies_to_already_open_forms(db, funding_fix
     assert db.get(FundingProject, project_id).version == 1
     assert db.scalar(select(FundingProcedure).where(FundingProcedure.project_id == project_id)) is None
     assert list(db.scalars(select(FundingEvent.action).where(FundingEvent.project_id == project_id))) == ["created"]
+
+@pytest.fixture
+def funding_dms_module(db):
+    from app.main import _module_cache
+
+    saved = db.get(Setting, "module_dms")
+    previous = saved.value if saved is not None else None
+    try:
+        settings(module_dms="1")
+        yield
+    finally:
+        db.expire_all()
+        if previous is None:
+            current = db.get(Setting, "module_dms")
+            if current is not None:
+                db.delete(current)
+                db.commit()
+            _module_cache["at"] = 0.0
+        else:
+            settings(module_dms=previous)
+
+
+def test_dms_draft_is_an_exact_private_reference_not_a_deadline(db, funding_fixture, funding_dms_module):
+    vg, og, _, unit, subunit, users = funding_fixture
+    settings(module_funding="1")
+    capture, reader, neighbor = map(connect, users[:3])
+    root = post_project(capture, vg.id, unit.id, "Belegprobe").headers["location"]
+    other = post_project(neighbor, og.id, subunit.id, "Anderes Vorhaben").headers["location"]
+    def make_procedure(client, link):
+        assert client.post(link + "/verfahren", data={
+            "csrf": csrf_of(client.get(link).text), "version": "1",
+            "program": "Förderprogramm", "authority": "Musterstelle",
+        }).status_code == 303
+        return db.scalar(select(FundingProcedure).where(
+            FundingProcedure.project_id == link.rsplit("/", 1)[-1])).id
+    procedure_id = make_procedure(capture, root)
+    other_procedure = make_procedure(neighbor, other)
+    path = f"{root}/verfahren/{procedure_id}/belege"
+
+    area = DmsArea(name="Ablage Förder-Test")
+    db.add(area)
+    db.flush()
+    record, sibling = (DmsRecord(area_id=area.id, title=title) for title in ("Bescheidakte", "Andere Akte"))
+    db.add_all([record, sibling, DmsAccess(area_id=area.id, user_id=users[0].id, level=dms.READ)])
+    db.flush()
+    payload = b"%PDF-1.4\n%%EOF"
+    file = DmsFile(record_id=record.id, name="Interner-Beleg.pdf", file="1" * 24 + ".pdf",
+                   sha256=sha256(payload).hexdigest(), mime="application/pdf")
+    db.add(file)
+    db.flush()
+    file_path = dms.files_dir(record.id) / file.file
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+    file_path.write_bytes(payload)
+    db.commit()
+    rel = f"/dms/r/{record.id}/files/{file.id}"
+    data = {"csrf": csrf_of(capture.get(root).text), "file_link": rel, "version": "2",
+            "kind": "amendment", "citation": "Seite 7 — interner Text",
+            "issued": "2025-03-17", "received": "2025-03-19"}
+    history = select(FundingEvent.id).where(FundingEvent.project_id == root.rsplit("/", 1)[-1]).order_by(FundingEvent.id)
+    previous_events = list(db.scalars(history))
+    try:
+        assert capture.post(path, data=dict(data, version="1")).status_code == 409
+        invalid = capture.post(path, data=dict(data, issued="2025-02-31"))
+        assert invalid.status_code == 422 and "Seite 7" in invalid.text
+        assert "Nur einen internen DMS-Dateilink und gültige Datumsangaben verwenden." in invalid.text
+        assert capture.post(path, data=dict(data, file_link="https://example.net" + rel)).status_code == 422
+        assert capture.post(path, data=dict(data, file_link=f"/dms/r/{sibling.id}/files/{file.id}")).status_code == 404
+        assert capture.post(f"{root}/verfahren/{other_procedure}/belege", data=data).status_code == 404
+        assert reader.post(path, data=dict(data, csrf=csrf_of(reader.get(root).text))).status_code == 403
+        assert capture.post(path, data=data).status_code == 303
+        assert capture.post(path, data=data).status_code == 409
+        db.expire_all()
+        draft = db.scalar(select(FundingEvidenceDraft).where(FundingEvidenceDraft.procedure_id == procedure_id))
+        assert draft.file_id == file.id and draft.source_key == file.file and draft.source_digest == file.sha256
+        project = db.get(FundingProject, root.rsplit("/", 1)[-1])
+        assert project.version == 2  # no hidden draft signal in project state or history
+        assert db.get(FundingProcedure, procedure_id).status == "unclassified"
+        assert list(db.scalars(history)) == previous_events
+        download = f"{path}/{draft.id}/datei"
+        own = capture.get(root)
+        assert all(t in own.text for t in (download, file.name, "Seite 7", "17.03.2025", "19.03.2025"))
+        response = capture.get(download)
+        assert response.content == payload and response.headers["cache-control"] == "private, no-store"
+        assert response.headers["content-disposition"].startswith("attachment")
+        no_dms = reader.get(root)
+        assert all(t not in no_dms.text for t in (draft.id, file.name, "Seite 7", "Interne Belegentwürfe"))
+        assert reader.get(download).status_code == 404
+        assert neighbor.get(download).status_code == 404
+
+        grant = DmsAccess(area_id=area.id, user_id=users[1].id, level=dms.READ)
+        db.add(grant)
+        db.commit()
+        assert reader.get(download).content == payload and file.name in reader.get(root).text
+        db.delete(grant)
+        db.commit()
+        assert reader.get(download).status_code == 404 and file.name not in reader.get(root).text
+
+        settings(module_dms="0")
+        assert capture.get(download).status_code == 404 and file.name not in capture.get(root).text
+        settings(module_dms="1")
+        saved_key = file.file
+        file.file = "2" * 24 + ".pdf"  # replacement with the same digest is a different stored identity
+        replacement = file_path.with_name(file.file)
+        replacement.write_bytes(payload)
+        db.commit()
+        assert capture.get(rel).status_code == 200
+        assert capture.get(download).status_code == 404 and file.name not in capture.get(root).text
+        replacement.unlink()
+        file.file = saved_key
+        db.commit()
+        assert capture.get(download).status_code == 200
+        file_path.unlink()
+        assert capture.get(download).status_code == 404 and file.name not in capture.get(root).text
+    finally:
+        if file_path.exists():
+            file_path.unlink()
+        db.rollback()
+        db.execute(delete(DmsFile).where(DmsFile.record_id == record.id))
+        db.execute(delete(DmsRecord).where(DmsRecord.id.in_([record.id, sibling.id])))
+        db.execute(delete(DmsAccess).where(DmsAccess.area_id == area.id))
+        db.delete(area)
+        db.commit()
