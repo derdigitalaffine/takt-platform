@@ -452,3 +452,49 @@ def test_archive_never_fills_missing_title_or_shows_current_links_or_private_exp
     assert "Neu verknüpfter Platz" in pub.get(f"/recht/{slug}").text
     assert editor().get(f"/recht/{slug}/fassung/{hidden_id}.md").status_code == 200
     assert editor().get(f"/recht-embed/{slug}/fassung/{private_id}.md").status_code == 404
+
+
+def test_explicit_citation_search_uses_provision_not_citation_or_prefix():
+    md = """# Testrecht Normsuche
+
+### § 1 Richtige Fundstelle
+Eigener Wortlaut.
+
+### § 10 Vergleich
+Siehe § 1 für den Wortlaut.
+
+### § 11 Andere Regel
+Eine Regel.
+
+### § 3 Zuständigkeit
+Eine Regel.
+
+### § 3a Ausnahme
+Eine Regel.
+
+### Art. 2 Eigener Artikel
+Eine Regel.
+
+### Artikel 20 Verweis
+Verweist auf Artikel 2.
+"""
+    make_law("testrecht-normsuche", md, "Testrecht")
+    make_law("testrecht-normsuche-intern", md, "Testrecht", internal=True)
+    pub = client()
+    for query, anchor in (
+        ("§ 1 Testrecht", "p1"),
+        ("§1 Testrecht", "p1"),
+        ("§ 3 Testrecht", "p3"),
+        ("§ 3a Testrecht", "p3a"),
+        ("Art. 2 Testrecht", "art2"),
+        ("Artikel 20 Testrecht", "art20"),
+        ("§ 11. Testrecht", "p11"),
+    ):
+        page = pub.get("/recht/suche", params={"q": query})
+        assert page.status_code == 200
+        assert re.findall(r'href="/recht/testrecht-normsuche/([^"?]+)\?q=', page.text) == [anchor]
+        assert "testrecht-normsuche-intern" not in page.text
+
+    missing = pub.get("/recht/suche", params={"q": "§ 12 Testrecht"})
+    assert "0 Fundstellen" in missing.text
+    assert "testrecht-normsuche/" not in missing.text
