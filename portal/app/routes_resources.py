@@ -258,7 +258,7 @@ def _price_rule_page(request, db, user, res, rules, *, selected=None, probe=None
     preview, probe_error = None, ""
     if probe and "am" in probe:
         try:
-            preview = price_rules.preview(res, probe, rules, sources)
+            preview = price_rules.preview_days(res, probe, rules, sources)
         except ValueError as exc:
             probe_error = str(exc)
     if draft is None:

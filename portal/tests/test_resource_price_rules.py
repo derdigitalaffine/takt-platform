@@ -191,3 +191,52 @@ def test_preview_fails_closed_for_ambiguous_intervals(matrix):
     outcome = result(c, url, data)
     assert "Mehrere passende Regeln: manuell prüfen" in outcome
     assert "111,20" not in outcome and "0,75" not in outcome
+
+
+def test_multiday_advice_uses_explicit_followup_and_daily_validity(matrix):
+    c, url, data = session(matrix)
+    assert post(c, url, data, amount="40,80", valid_until="2034-01-01").status_code == 303
+    assert post(c, url, data, usage="Folgekurs", amount="17,40",
+                valid_from="2034-01-01", valid_until="2034-01-02").status_code == 303
+    assert post(c, url, data, usage="Folgekurs", amount="",
+                valid_from="2034-01-02", state="free").status_code == 303
+    html = result(c, url, data, am="2033-12-31", bis="2034-01-02", folge_nutzung="Folgekurs")
+    assert "Summe der geprüften Tagessätze</strong>: 58,20" in html
+    assert 'datetime="2033-12-31"' in html
+    assert 'datetime="2034-01-01"' in html
+    assert 'datetime="2034-01-02"' in html
+    assert "Unentgeltlich" in html and "0,00" in html
+    assert html.count("/recht/test-gebuehren-matrix/p1") == 3
+    assert "40,80" in result(c, url, data, am="2033-12-31")
+
+
+def test_multiday_advice_does_not_total_absent_manual_or_stale_days(matrix):
+    c, url, data = session(matrix)
+    assert post(c, url, data, valid_until="2034-01-01").status_code == 303
+    assert post(c, url, data, usage="Folgekurs", state="manual", amount="",
+                valid_from="2034-01-02").status_code == 303
+    params = {"am": "2033-12-31", "bis": "2034-01-02", "folge_nutzung": "Folgekurs"}
+    html = result(c, url, data, **params)
+    assert "Keine Summe: Mindestens ein Tag ist offen" in html
+    assert "Keine passende Regel erfasst" in html and "Manuell prüfen" in html
+    assert "0,00" not in html and "Summe der geprüften Tagessätze" not in html
+    with SessionLocal() as db:
+        law = db.get(LawText, matrix[2])
+        law.title = "Fiktive geänderte Rechtsquelle"
+        db.commit()
+    assert "Rechtsquelle erneut prüfen" in result(c, url, data, **params)
+
+
+@pytest.mark.parametrize(("am", "bis", "follow", "expected"), [
+    ("2034-01-02", "2034-01-01", "Kurs", "1 bis 31 Kalendertage"),
+    ("2034-01-01", "2034-02-01", "Kurs", "1 bis 31 Kalendertage"),
+    ("2034-01-01", "2034-01-02", "", "Nutzungsart für die Folgetage ausdrücklich"),
+    ("2034-01-01", "", "Kurs", "braucht einen mehrtägigen Zeitraum"),
+    ("2034-01-01", "2034-02-30", "Kurs", "gültiges Datum"),
+])
+def test_multiday_advice_requires_explicit_bounded_calendar_range(matrix, am, bis, follow, expected):
+    c, url, data = session(matrix)
+    page = c.get(url, params={key: data[key] for key in ("tariff_id", "room_key", "usage")}
+                 | {"am": am, "bis": bis, "folge_nutzung": follow})
+    assert page.status_code == 200 and expected in page.text
+    assert "Summe der geprüften Tagessätze" not in page.text

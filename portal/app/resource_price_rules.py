@@ -3,7 +3,7 @@
 import json
 import re
 import unicodedata
-from datetime import date
+from datetime import date, timedelta
 from hashlib import sha256
 
 from sqlalchemy import ForeignKey, Index, String, func, select
@@ -14,6 +14,7 @@ from .db import Base, LawText
 
 STATES = {"fixed": "Festbetrag", "free": "Unentgeltlich", "manual": "Manuell prüfen"}
 MAX_RULES = 250
+MAX_PROBE_DAYS = 31
 MISSING = {"state": "missing", "amount_cents": None, "label": "Keine passende Regel erfasst"}
 STALE = {"state": "manual", "amount_cents": None, "label": "Rechtsquelle erneut prüfen"}
 AMOUNT = re.compile(r"[0-9]{1,7}(?:[,.][0-9]{1,2})?")
@@ -173,3 +174,32 @@ def preview(res, data, rules, sources):
         return STALE | {"source_locator": rule.source_locator}
     return dict(state=rule.state, amount_cents=rule.amount_cents, label=STATES[rule.state],
                 source_url=source_url, source_locator=rule.source_locator)
+
+
+def preview_days(res, data, rules, sources):
+    """Check each calendar day explicitly; an incomplete probe has no total."""
+    first = date.fromisoformat(when(data.get("am") or ""))
+    last = date.fromisoformat(when(data.get("bis") or first.isoformat()))
+    days = (last - first).days + 1
+    if not 1 <= days <= MAX_PROBE_DAYS:
+        raise ValueError(f"Die Rechenprobe umfasst 1 bis {MAX_PROBE_DAYS} Kalendertage.")
+    subsequent = (data.get("folge_nutzung") or "").strip()
+    if days > 1 and not subsequent:
+        raise ValueError("Bitte die Nutzungsart für die Folgetage ausdrücklich wählen.")
+    if days == 1 and subsequent:
+        raise ValueError("Eine Nutzungsart für Folgetage braucht einen mehrtägigen Zeitraum.")
+    if days == 1:
+        return preview(res, data, rules, sources)
+    rows = []
+    for offset in range(days):
+        day = (first + timedelta(days=offset)).isoformat()
+        probe = dict(data) | {"am": day, "usage": subsequent if offset else data.get("usage")}
+        rows.append(preview(res, probe, rules, sources) | {"day": day, "usage": selection(res, probe)[2]})
+    amounts = [row["amount_cents"] for row in rows]
+    complete = all(value is not None for value in amounts)
+    return {
+        "state": "summary" if complete else "manual",
+        "label": "Summe der geprüften Tagessätze" if complete else "Keine Summe: Mindestens ein Tag ist offen",
+        "amount_cents": sum(amounts) if complete else None,
+        "rows": rows,
+    }

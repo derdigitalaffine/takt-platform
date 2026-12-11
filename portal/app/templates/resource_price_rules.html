@@ -6,11 +6,11 @@
 {% call rm.head('list-check', [(res.name, '/resources/' ~ res.id), ('Preisregeln', '')], 'Preisregeln', res.name) %}
   <a class="btn btn-outline-secondary" href="/resources/{{ res.id }}/edit">Zu den Ressourceneinstellungen</a>
 {% endcall %}
-<p class="alert alert-info"><strong>Nur zur internen Auskunft.</strong> Diese Regeln ändern keine Buchungspreise, Zahlungsaufforderungen oder Kautionen. Es gilt jeweils genau eine Raumoption; Beträge werden nicht addiert.</p>
+<p class="alert alert-info"><strong>Nur zur internen Auskunft.</strong> Diese Regeln ändern keine Buchungspreise, Zahlungsaufforderungen oder Kautionen. Die Rechenprobe gilt für genau eine Raumoption. Sie umfasst nur die ausgewählten Tagessätze, keine Kaution oder sonstigen Zusatzkosten.</p>
 
 <section class="card mb-4" aria-labelledby="check-heading">
   <div class="card-body">
-    <h2 class="h5" id="check-heading">Preisregel am Stichtag prüfen</h2>
+    <h2 class="h5" id="check-heading">Preisregel und Tagessätze prüfen</h2>
     <p class="text-secondary">Wähle die Tarifgruppe, genau einen Raum und die Nutzungsart, wie sie in der Regel steht. Eine fehlende Regel bedeutet nicht „kostenlos“.</p>
     <form class="row g-3 align-items-end" method="get" action="{{ base }}">
       <div class="col-sm-6 col-lg"><label for="pr-tariff" class="form-label">Tarifgruppe</label>
@@ -23,6 +23,9 @@
         </select></div>
       <div class="col-sm-6 col-lg"><label for="pr-usage" class="form-label">Nutzungsart</label><input id="pr-usage" class="form-control" name="usage" maxlength="80" required value="{{ probe.get('usage', '') }}" list="known-usage"></div>
       <div class="col-sm-6 col-lg"><label for="pr-day" class="form-label">Stichtag</label><input id="pr-day" class="form-control" type="date" name="am" required value="{{ probe.get('am', '') }}"></div>
+      <div class="col-sm-6 col-lg"><label for="pr-last" class="form-label">Letzter Nutzungstag (optional)</label><input id="pr-last" class="form-control" type="date" name="bis" value="{{ probe.get('bis', '') }}" aria-describedby="pr-range-help"></div>
+      <div class="col-sm-6 col-lg"><label for="pr-next" class="form-label">Nutzungsart für Folgetage</label><input id="pr-next" class="form-control" name="folge_nutzung" maxlength="80" value="{{ probe.get('folge_nutzung', '') }}" list="known-usage" aria-describedby="pr-range-help"></div>
+      <div class="col-12"><small id="pr-range-help" class="text-secondary">Für mehrere Tage bis zu 31 Kalendertage einschließlich des Enddatums prüfen. Wähle die Nutzungsart der Folgetage ausdrücklich, auch wenn sie gleich bleibt.</small></div>
       <div class="col-12 col-lg-auto"><button type="submit" class="btn btn-primary">Regel prüfen</button></div>
     </form>
     <datalist id="known-usage">{% for name in rules|map(attribute='usage')|unique %}<option value="{{ name }}"></option>{% endfor %}</datalist>
@@ -32,6 +35,17 @@
       <strong>{{ quote.label }}</strong>{% if quote.amount_cents is not none %}: {{ money(quote.amount_cents) }}{% endif %}
       {% if quote.source_url %}<div>Fundstelle: <a href="{{ quote.source_url }}">{{ quote.source_locator }}</a></div>
       {% elif quote.source_locator %}<div>Bisherige Fundstelle: {{ quote.source_locator }}</div>{% endif %}
+      {% if quote.rows %}
+      <ul class="mt-2 mb-0">
+        {% for row in quote.rows %}
+        <li><time datetime="{{ row.day }}">{{ row.day }}</time> · {{ row.usage }}: {{ row.label }}
+          {% if row.amount_cents is not none %} · {{ money(row.amount_cents) }}{% endif %}
+          {% if row.source_url %} · <a href="{{ row.source_url }}">{{ row.source_locator }}</a>
+          {% elif row.source_locator %} · Bisherige Fundstelle: {{ row.source_locator }}{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
     </div>
     {% endif %}
   </div>
