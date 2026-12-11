@@ -106,21 +106,40 @@
   <form class="d-flex gap-1 js-jump" data-base="{{ base }}" data-full="{{ '0' if current else '1' }}" data-anchors="{{ norm_anchors }}" role="search" aria-label="Zu einer Einzelvorschrift springen">
     <div class="input-group input-group-sm" style="width: 8.5rem"><span class="input-group-text">{{ unit_prefix }}</span><input class="form-control" name="nr" inputmode="text" placeholder="{{ 'Nr.' if unit_prefix == '§' else 'z. B. 3.2' }}" aria-label="{{ 'Paragraf oder Artikel' if unit_prefix == '§' else 'Nummer der Einzelvorschrift' }}"><button class="btn btn-outline-secondary" type="submit" aria-label="Springen"><i class="fa-solid fa-arrow-right"></i></button></div>
   </form>
-  <div class="ms-auto d-flex flex-wrap gap-2" id="fassungen">
+  <div class="ms-auto d-flex flex-wrap gap-2">
     <div class="btn-group btn-group-sm" role="group" aria-label="Schriftgröße"><button class="btn btn-outline-secondary js-font" data-step="-1" type="button" aria-label="Schrift kleiner">A−</button><button class="btn btn-outline-secondary js-font" data-step="1" type="button" aria-label="Schrift größer">A+</button></div>
-    {% if versions or version %}
-    <div class="dropdown"><button class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" type="button"><i class="fa-solid fa-clock-rotate-left me-1"></i>Fassungen</button>
-      <div class="dropdown-menu dropdown-menu-end p-2" style="min-width: 19rem">
-        <a class="dropdown-item rounded {{ 'active' if not version }}" href="{{ R }}/{{ law.slug }}">Aktuelle Fassung{% if law.valid_from %} <span class="small opacity-75">seit {{ fmt_date(law.valid_from) }}</span>{% endif %}</a>
-        {% for ver in versions %}<a class="dropdown-item rounded {{ 'active' if version and version.id == ver.id }}" href="{{ R }}/{{ law.slug }}/fassung/{{ ver.id }}">{% if ver.valid_from %}{{ fmt_date(ver.valid_from) }}{% else %}bis{% endif %} – {{ fmt_date(ver.valid_until) or (ver.saved_at | local('%d.%m.%Y')) }}{% if ver.version_note %}<span class="d-block small opacity-75 text-truncate">{{ ver.version_note }}</span>{% endif %}</a>{% endfor %}
-        {% if versions %}<a class="dropdown-item rounded mt-2" href="{{ R }}/{{ law.slug }}/vergleich"><i class="fa-solid fa-code-compare me-1"></i>Änderungen vergleichen</a>{% endif %}
-      </div></div>
-    {% endif %}
     <button class="btn btn-sm btn-outline-secondary" type="button" onclick="window.print()"><i class="fa-solid fa-print me-1"></i>Drucken / PDF</button>
     <a class="btn btn-sm btn-outline-secondary{{ ' lex-archive-link' if version }}" href="{{ markdown_url }}" aria-label="{{ 'Archivfassung vollständig als Markdown herunterladen' if version else 'Als Markdown herunterladen' }}"><i class="fa-solid fa-download"></i></a>
     {% if editor and not version %}<a class="btn btn-sm btn-outline-primary" href="/laws/{{ law.id }}/edit"><i class="fa-solid fa-pen me-1"></i>Bearbeiten</a>{% if law.published and user %}{{ m.qr_button(public_url('laws', '/recht/' ~ law.slug), law.short_title or law.title, '', 'btn btn-sm btn-outline-secondary') }}{% endif %}{% endif %}
   </div>
 </div>
+
+{% if versions or version %}
+<details class="card mb-3 lex-noprint" id="fassungen">
+  <summary class="card-header fw-semibold"><i class="fa-solid fa-clock-rotate-left me-1" aria-hidden="true"></i>Fassungen öffnen oder vergleichen</summary>
+  <div class="card-body">
+    <ul class="list-group mb-2">
+      <li class="list-group-item">
+        <a href="{{ R }}/{{ law.slug }}"{% if not version %} aria-current="true"{% endif %}>Aktuelle Fassung</a>
+        {% if law.valid_from %}<span class="d-block small text-secondary">Geltungsbeginn: {{ fmt_date(law.valid_from) }}</span>{% endif %}
+      </li>
+      {% for ver in versions %}
+      <li class="list-group-item text-break">
+        <a href="{{ R }}/{{ law.slug }}/fassung/{{ ver.id }}"{% if version and version.id == ver.id %} aria-current="true"{% endif %}>{{ 'Frühere Fassung' if ver.public else 'Nicht veröffentlichter Archivstand' }} öffnen<span class="visually-hidden"> (gespeichert am {{ ver.saved_at | local('%d.%m.%Y') }})</span></a>
+        <span class="d-block small text-secondary">
+          {% if ver.valid_from %}Geltungsbeginn: {{ fmt_date(ver.valid_from) }}{% endif %}
+          {% if ver.valid_from and ver.valid_until %} · {% endif %}
+          {% if ver.valid_until %}Geltungsende ab {{ fmt_date(ver.valid_until) }}{% endif %}
+          {% if not (ver.valid_from or ver.valid_until) %}Kein Geltungszeitraum hinterlegt{% endif %}
+        </span>
+        <span class="d-block small text-secondary">Archivstand gespeichert am {{ ver.saved_at | local('%d.%m.%Y') }}{% if ver.version_note %} · {{ ver.version_note }}{% endif %}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% if versions %}<a href="{{ R }}/{{ law.slug }}/vergleich"><i class="fa-solid fa-code-compare me-1" aria-hidden="true"></i>Änderungen vergleichen</a>{% endif %}
+  </div>
+</details>
+{% endif %}
 
 <details class="card mb-4 lex-noprint"{% if requested_day %} open{% endif %}>
   <summary class="card-header">Fassung am Stichtag</summary>
