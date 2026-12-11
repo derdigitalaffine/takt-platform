@@ -530,6 +530,7 @@ def quote(db, res: Resource, data, staff: bool = False, exclude_id: int | None =
     if res.parts and ids is not None and len(ids) == len(known):
         ids = None
     tariff = None
+    tariff_valid = True
     tid = str(data.get("tariff", ""))
     if res.tariffs:
         tariff = next((t for t in res.tariffs if str(t.id) == tid), None)
@@ -538,14 +539,17 @@ def quote(db, res: Resource, data, staff: bool = False, exclude_id: int | None =
         if tariff is None:
             if not staff and len(res.tariffs) > 1:
                 errors.append("Bitte einen Tarif wählen.")
-            tariff = res.tariffs[0]
+                tariff_valid = False
+            else:
+                tariff = res.tariffs[0]
     pct = tariff.percent if tariff else 100
     lines, warnings, cancel_only = [], [], []
     raw_persons = str(data.get("persons", "") or "0").strip()
     persons = min(int(raw_persons), 100000) if raw_persons.isdigit() else 0
     if needs_persons(res) and not persons and not staff:
         errors.append("Bitte die Personenzahl angeben – der Preis hängt davon ab.")
-    if units_valid and sp["start"] and not sp["errors"]:
+    priced_selection = units_valid and tariff_valid
+    if priced_selection and sp["start"] and not sp["errors"]:
         now = utcnow()
         if not staff:
             if sp["start"] < now + timedelta(hours=res.min_notice_hours or 0):
@@ -625,14 +629,15 @@ def quote(db, res: Resource, data, staff: bool = False, exclude_id: int | None =
     total = sum(line["cents"] for line in lines)
     deposit = sum(line["cents"] for line in lines if line["kind"] == "deposit")
     return {"ok": not errors and sp["start"] is not None, "errors": errors, "warnings": warnings, "lines": lines,
-            "total": total, "deposit": deposit, "room_selection_valid": units_valid, "start": sp["start"], "end": sp["end"], "mode": sp["mode"],
+            "total": total, "deposit": deposit, "room_selection_valid": units_valid, "tariff_selection_valid": tariff_valid,
+            "start": sp["start"], "end": sp["end"], "mode": sp["mode"],
             "unit_ids": ids, "tariff": tariff, "extras": chosen_extras, "cancel_only": cancel_only, "persons": persons, "busy": bool(sp["start"] and not sp["errors"] and any(
                 e.startswith(("Belegt", "Vorgemerkt")) for e in errors)),
             "when": when_text(ResourceBooking(starts_at=sp["start"], ends_at=sp["end"], mode=sp["mode"])) if sp["start"] else ""}
 
 
 def quote_json(q: dict) -> dict:
-    priced_selection = q["room_selection_valid"]
+    priced_selection = q["room_selection_valid"] and q["tariff_selection_valid"]
     return {"ok": q["ok"], "errors": q["errors"], "warnings": q["warnings"], "when": q["when"],
             "lines": [{"label": ln["label"], "qty": ln["qty"], "cents": ln["cents"], "unit_cents": ln["unit_cents"],
                        "money": pay.money(ln["cents"]), "kind": ln["kind"]} for ln in q["lines"]],
