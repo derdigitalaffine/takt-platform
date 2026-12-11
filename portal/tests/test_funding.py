@@ -438,3 +438,95 @@ def test_procedure_status_is_internal_scoped_and_versioned(db, funding_fixture):
     assert "Einreichung dokumentiert" not in neighbor.get(other).text
     settings(module_funding="0")
     assert editor.get(url).status_code == 404
+
+
+def test_named_assignments_use_current_membership_and_exact_capture_mandate(db, funding_fixture):
+    vg, og, other, unit, subunit, users = funding_fixture
+    owner, deputy, neighbor, registrar = users
+    settings(module_funding="1")
+    c, reader, foreign = map(connect, [owner, deputy, neighbor])
+    project_url = post_project(c, vg.id, unit.id, "Muster-Fördervorhaben").headers["location"]
+    url = project_url + "/personen"
+    assert reader.get(url).status_code == 403
+    assert foreign.get(url).status_code == 404
+    assert c.post(url, data={"lead": owner.id}).status_code == 400
+    db.add_all([OrgMembership(org_id=unit.id, user_id=u.id) for u in users])
+    db.commit()
+
+    def update(lead, backup, version=1):
+        return c.post(url, data={"csrf": csrf_of(c.get(url).text), "version": version,
+                                 "lead": lead, "deputy": backup})
+
+    choices = c.get(url).text
+    assert f'value="{owner.id}" ' in choices
+    assert f'value="{deputy.id}" ' not in choices  # read only, despite membership
+    assert f'value="{neighbor.id}" ' not in choices  # capture in another body
+    assert update(deputy.id, "").status_code == 422
+    assert update(neighbor.id, "").status_code == 422
+    assert update("", owner.id).status_code == 422
+    assert update(owner.id, owner.id).status_code == 422
+
+    db.add(OrgRoleGrant(org_id=vg.id, user_id=deputy.id, role="funding_capture", include_children=False))
+    db.commit()
+    assert update(owner.id, deputy.id).status_code == 303
+    project_id = project_url.rsplit("/", 1)[1]
+    row = db.get(FundingProject, project_id)
+    assert (row.lead_id, row.deputy_id, row.version) == (owner.id, deputy.id, 2)
+    assert update(owner.id, deputy.id).status_code == 409
+    assert update(owner.id, deputy.id, version=2).status_code == 303
+    events = list(db.scalars(select(FundingEvent).where(FundingEvent.project_id == row.id)))
+    assert {(e.action, e.previous_assignee_id, e.next_assignee_id) for e in events} == {
+        ("created", None, None), ("lead_changed", None, owner.id), ("deputy_changed", None, deputy.id),
+    }
+
+    db.execute(delete(OrgRoleGrant).where(OrgRoleGrant.user_id == deputy.id,
+                 OrgRoleGrant.org_id == vg.id, OrgRoleGrant.role == "funding_capture"))
+    db.commit()
+    assert reader.get(url).status_code == 403
+    page = reader.get(project_url)
+    assert page.status_code == 200 and "<dt>Vertretung</dt><dd class=\"mb-0\">Zuordnung prüfen</dd>" in page.text
+    assert update(owner.id, deputy.id, version=2).status_code == 422
+
+    move = project_url + "/zustaendigkeit"
+    assert c.post(move, data={"csrf": csrf_of(c.get(move).text), "version": 2, "unit": vg.id}).status_code == 303
+    db.expire_all()
+    assert (row.unit_id, row.lead_id, row.deputy_id, row.version) == (vg.id, None, None, 3)
+    audit = list(db.scalars(select(FundingEvent).where(
+        FundingEvent.project_id == row.id, FundingEvent.next_assignee_id.is_(None))))
+    assert {(e.action, e.previous_assignee_id) for e in audit if e.previous_assignee_id} == {
+        ("lead_changed", owner.id), ("deputy_changed", deputy.id),
+    }
+
+
+def test_assignment_columns_migrate_legacy_projects_and_events(tmp_path, monkeypatch):
+    from sqlalchemy import create_engine
+    from app import db as database
+
+    scratch = create_engine(f"sqlite:///{tmp_path / 'old-assignments.sqlite3'}")
+    try:
+        database.Base.metadata.create_all(scratch)
+        with scratch.begin() as conn:
+            conn.exec_driver_sql("DROP TABLE funding_events")
+            conn.exec_driver_sql("DROP TABLE funding_projects")
+            conn.exec_driver_sql("""CREATE TABLE funding_projects (
+                id VARCHAR(32) NOT NULL PRIMARY KEY, title VARCHAR(200) NOT NULL,
+                applicant_id INTEGER NOT NULL, unit_id INTEGER NOT NULL, version INTEGER NOT NULL
+            )""")
+            conn.exec_driver_sql("INSERT INTO funding_projects VALUES ('fixture', 'Altprojekt', 1, 1, 3)")
+            conn.exec_driver_sql("""CREATE TABLE funding_events (
+                id INTEGER NOT NULL PRIMARY KEY, project_id VARCHAR(32) NOT NULL,
+                action VARCHAR(32) NOT NULL, at DATETIME NOT NULL
+            )""")
+            conn.exec_driver_sql("INSERT INTO funding_events VALUES (1, 'fixture', 'created', '2026-01-01')")
+        monkeypatch.setattr(database, "engine", scratch)
+        database._migrate()
+        database._migrate()
+        with scratch.connect() as conn:
+            assert conn.exec_driver_sql(
+                "SELECT version, lead_id, deputy_id FROM funding_projects"
+            ).one() == (3, None, None)
+            assert conn.exec_driver_sql(
+                "SELECT action, previous_assignee_id, next_assignee_id FROM funding_events"
+            ).one() == ("created", None, None)
+    finally:
+        scratch.dispose()

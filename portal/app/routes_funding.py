@@ -48,7 +48,9 @@ def detail(request, user, db, scope, project, **values):
     events = db.execute(select(FundingEvent, User.name).outerjoin(
         User, FundingEvent.actor_id == User.id
     ).where(FundingEvent.project_id == project.id).order_by(FundingEvent.id.desc()).limit(30)).all()
-    return page(request, user, scope, project=project, procedures=procedures, events=events,
+    assignment_ids = {x for x in (project.lead_id, project.deputy_id) if x is not None}
+    assignees = funding.assignment_people(db, project, assignment_ids)
+    return page(request, user, scope, project=project, procedures=procedures, events=events, assignees=assignees,
                 procedure_names={p.id: p.program for p in procedures}, status_labels=funding.PROCEDURE_STATUSES,
                 **values)
 
@@ -98,6 +100,11 @@ async def funding_unit_update(project_id: UUID, request: Request,
     previous = project.unit_id
     project.unit_id = unit_id
     audit(db, project, user, "unit_changed", previous_unit_id=previous, next_unit_id=unit_id)
+    for field in ("lead", "deputy"):
+        attr = field + "_id"
+        if getattr(project, attr) is not None:
+            audit(db, project, user, field + "_changed", previous_assignee_id=getattr(project, attr))
+            setattr(project, attr, None)
     try:
         db.commit()
     except StaleDataError:
@@ -106,6 +113,57 @@ async def funding_unit_update(project_id: UUID, request: Request,
         return unit_change_page(request, user, db, scope, project, unit_id, 409, conflict)
     flash(request, "Die zuständige Einheit wurde geändert. Die Körperschaft bleibt gleich.")
     return redirect(link)
+
+
+def assignment_page(request, user, db, scope, project, *, choices=None, error=None, status=200):
+    people = funding.assignment_people(db, project)
+    if choices is None:
+        choices = {"lead": project.lead_id, "deputy": project.deputy_id}
+    return detail(request, user, db, scope, project, status=status, fields={},
+                  edit_assignment=True, assignment_options=people, assignment_choices=choices, error=error)
+
+
+@app.get(ROOT + "/{project_id}/personen")
+def funding_assignment_edit(project_id: UUID, request: Request,
+                            user: User = Depends(current_user), db: Session = Depends(get_db)):
+    scope, project = editable_project(db, user, project_id)
+    return assignment_page(request, user, db, scope, project)
+
+
+@app.post(ROOT + "/{project_id}/personen", dependencies=[Depends(check_csrf)])
+async def funding_assignment_update(project_id: UUID, request: Request,
+                                    user: User = Depends(current_user), db: Session = Depends(get_db)):
+    scope, project = editable_project(db, user, project_id)
+    form = await request.form()
+    fields = ("lead", "deputy")
+    choices = {k: allowed_int(form.get(k)) for k in fields}
+    available = funding.assignment_people(db, project, {v for v in choices.values() if v is not None})
+    if allowed_int(form.get("version")) != project.version:
+        return assignment_page(request, user, db, scope, project, status=409,
+                               error="Zuständigkeit oder Vorhaben wurde inzwischen geändert. Prüfen Sie den gespeicherten Stand.")
+    if (any(len(form.getlist(k)) != 1 or (form[k] != "" and choices[k] not in available) for k in fields)
+            or (choices["deputy"] is not None and (choices["lead"] is None or choices["lead"] == choices["deputy"]))):
+        return assignment_page(request, user, db, scope, project, status=422, choices=choices,
+                               error="Wählen Sie berechtigte Personen der zuständigen Einheit. Eine Vertretung braucht eine andere Person als Federführung.")
+    changed = False
+    for field, selected in choices.items():
+        attr = field + "_id"
+        previous = getattr(project, attr)
+        if selected != previous:
+            setattr(project, attr, selected)
+            audit(db, project, user, field + "_changed",
+                  previous_assignee_id=previous, next_assignee_id=selected)
+            changed = True
+    if changed:
+        try:
+            db.commit()
+        except StaleDataError:
+            db.rollback()
+            scope, project = editable_project(db, user, project_id)
+            return assignment_page(request, user, db, scope, project, status=409,
+                                   error="Zuständigkeit oder Vorhaben wurde inzwischen geändert. Prüfen Sie den gespeicherten Stand.")
+    flash(request, "Personelle Zuständigkeit gespeichert." if changed else "Personelle Zuständigkeit unverändert.")
+    return redirect(f"{ROOT}/{project.id}")
 
 
 def allowed_int(value):

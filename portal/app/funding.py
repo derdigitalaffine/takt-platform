@@ -7,8 +7,8 @@ from urllib.parse import urlsplit
 
 from sqlalchemy import select
 
-from .db import Organization
-from .org_models import OrgRoleGrant
+from .db import Organization, User
+from .org_models import OrgMembership, OrgRoleGrant
 from .organization import EXACT_FUNDING_ROLES, active_path
 from .orgs import BODY_KINDS
 
@@ -67,6 +67,25 @@ def scope(db, user) -> Scope:
         units[node.id] = node
         unit_body[node.id] = body
     return Scope(bodies, units, unit_body, frozenset(b for b in bodies if grants[b]))
+
+
+def assignment_people(db, project, ids=None):
+    """Eligible named assignees are members of this unit with an exact capture mandate."""
+    if ids is not None and not ids:
+        return {}
+    query = select(User.id, User.name).join(
+        OrgMembership, OrgMembership.user_id == User.id
+    ).join(OrgRoleGrant, OrgRoleGrant.user_id == User.id).where(
+        User.active.is_(True), User.password_set.is_(True),
+        OrgMembership.org_id == project.unit_id,
+        OrgRoleGrant.org_id == project.applicant_id,
+        OrgRoleGrant.role == CAPTURE,
+        OrgRoleGrant.group_id.is_(None),
+        OrgRoleGrant.include_children.is_(False),
+    )
+    if ids is not None:
+        query = query.where(User.id.in_(ids))
+    return dict(db.execute(query.order_by(User.name, User.id)).all())
 
 
 def has_access(db, user) -> bool:
