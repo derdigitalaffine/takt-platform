@@ -2,7 +2,7 @@
 from datetime import date, datetime
 from uuid import uuid4
 
-from sqlalchemy import Date, DateTime, ForeignKey, Integer, String
+from sqlalchemy import Date, DateTime, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base, utcnow
@@ -36,6 +36,27 @@ class FundingProcedure(Base):
     status: Mapped[str] = mapped_column(String(24), default="unclassified", server_default="unclassified")
     program_source_url: Mapped[str | None] = mapped_column(String(1000))
     program_source_checked: Mapped[date | None] = mapped_column(Date)
+
+
+class FundingEvidenceDraft(Base):
+    """Reference to one exact ordinary DMS file, never a copy or a deadline."""
+    __tablename__ = "funding_evidence_drafts"
+    __table_args__ = (
+        UniqueConstraint("procedure_id", "record_id", "file_id", "source_digest", "source_key",
+                         "kind", "citation", name="uq_funding_draft_source"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    procedure_id: Mapped[str] = mapped_column(ForeignKey("funding_procedures.id", ondelete="CASCADE"), index=True)
+    record_id: Mapped[int] = mapped_column(Integer)
+    file_id: Mapped[int] = mapped_column(Integer)
+    source_digest: Mapped[str] = mapped_column(String(64))
+    source_key: Mapped[str] = mapped_column(String(80))
+    kind: Mapped[str] = mapped_column(String(24))
+    citation: Mapped[str] = mapped_column(String(160), default="")
+    issued_on: Mapped[date | None] = mapped_column(Date)
+    received_on: Mapped[date | None] = mapped_column(Date)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
 
 
 class FundingEvent(Base):

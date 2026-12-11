@@ -46,6 +46,13 @@ Rechte auch in einer bereits angemeldeten Sitzung: Leserecht erlaubt weiterhin
 das Lesen, aber keine Erfassung oder Prüfung.
 
 Interne Prüfvermerke sind keine Bestätigung eines Bescheids und keine
-rechtliche Fristfeststellung. Bescheidbelege, Fristen, DMS- und
-Aufgabenverknüpfungen sowie Nachweise und Pilotabnahme folgen separat. Der
-Verlauf ersetzt kein förmliches Aktenjournal.
+rechtliche Fristfeststellung. Ein Belegentwurf verbindet ein konkretes
+Verfahren mit einer vorhandenen DMS-Datei, ohne sie zu kopieren. Der Bezug
+speichert Eintrags- und Datei-ID, gespeicherte Prüfsumme und Dateischlüssel:
+Eine gelöschte oder ersetzte Datei liefert keine Metadaten oder Downloads.
+Bei Wiederherstellung derselben Datei gelten erneut die aktuellen DMS-Rechte.
+Die Darstellung und der Download erfordern zusätzlich das Fördermandat.
+Belegentwürfe ändern weder die Vorhabenversion noch den Prüfvermerk und
+erscheinen nicht im allgemeinen Änderungsverlauf. Fristen, bestätigte
+Bescheidrevisionen, Aufgabenverknüpfungen, Nachweise und Pilotabnahme folgen
+separat. Der Verlauf ersetzt kein förmliches Aktenjournal.

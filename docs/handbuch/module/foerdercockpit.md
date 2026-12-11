@@ -52,3 +52,13 @@ Mit Erfassungsmandat können Sie im Vorhaben eine Federführung und optional ein
 Das persönliche Prüfmandat gilt nur in der zugewiesenen Körperschaft. Mit **Prüfung intern vermerken** wird der gelesene Vorhabenstand im Verlauf dokumentiert. Wer in derselben Körperschaft auch ein Erfassungsmandat hat, kann dort keinen Prüfvermerk setzen. Änderungen am Vorhaben lassen den alten Vermerk im Verlauf, der neue Stand ist erneut zu prüfen. Das ist weder eine Bewilligung noch eine Einreichung oder Bestätigung einer rechtlichen Frist.
 
 Wenn Ihr Mandat geändert wird, gelten die neuen Rechte auch ohne erneute Anmeldung. Ein verbleibendes Lesemandat erlaubt keine Erfassung oder Prüfung.
+
+
+### DMS-Datei als Belegentwurf verknüpfen
+
+Kopieren Sie in der Dokumentenablage den Link des Dateinamens und öffnen Sie
+am betreffenden Förderverfahren **DMS-Datei als Belegentwurf verknüpfen**.
+Wählen Sie die Belegart und geben Sie bei Bedarf eine Fundstelle sowie das
+Ausstellungs- und Eingangsdatum getrennt an. Es wird keine Kopie gespeichert.
+Der Entwurf ist nur mit Fördermandat und Leserecht für genau diese DMS-Datei
+sichtbar. Er bestätigt keinen Bescheid und setzt keine Frist.

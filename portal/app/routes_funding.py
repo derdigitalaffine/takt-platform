@@ -1,22 +1,32 @@
 """Authenticated, opt-in and municipality-scoped funding workspace."""
 import json
-from datetime import datetime
+import re
+from datetime import date, datetime
 from hashlib import sha256
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request
-from sqlalchemy import func, select, tuple_
+from sqlalchemy import func, select, tuple_, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
 from . import funding
 from .db import LOCAL_TZ, User
-from .funding_models import FundingEvent, FundingProcedure, FundingProject
+from .funding_models import FundingEvidenceDraft, FundingEvent, FundingProcedure, FundingProject
 from .main import app, check_csrf, current_user, enabled_modules, flash, get_db, redirect, render
+
+from .routes_dms import _send, read_stored_dms_file
 
 ROOT = "/foerdercockpit"
 LIST_PAGE_SIZE = 50
+DRAFT_TYPES = {"application": "Antrag", "notice": "Bescheid",
+               "amendment": "Änderungsbescheid", "receipt": "Eingangsnachweis"}
+DMS_FILE_PATH = re.compile(r"/dms/r/([1-9][0-9]{0,17})/files/([1-9][0-9]{0,17})")
+DMS_DIGEST = re.compile(r"[0-9a-f]{64}")
+EVIDENCE_PATH = ROOT + "/{project_id}/verfahren/{procedure_id}/belege"
+
 
 
 def access(db, user):
@@ -56,6 +66,8 @@ def detail(request, user, db, scope, project, **values):
     return page(request, user, scope, project=project, procedures=procedures, events=events, assignees=assignees,
                 review_current=review_current,
                 procedure_names={p.id: p.program for p in procedures}, status_labels=funding.PROCEDURE_STATUSES,
+                evidence=visible_evidence(db, user, procedures), evidence_kinds=DRAFT_TYPES,
+                evidence_enabled="dms" in enabled_modules(),
                 **values)
 
 
@@ -424,3 +436,127 @@ async def funding_status_update(project_id: UUID, procedure_id: UUID, request: R
                                          status=409, choice=choice, error=conflict)
         flash(request, "Interner Status gespeichert. Es wurde nichts an den Fördergeber übermittelt.")
     return redirect(f"{ROOT}/{project.id}#procedure-{procedure.id}")
+
+def evidence_file(db, user, row):
+    file, path = read_stored_dms_file(db, user, row.record_id, row.file_id)
+    if not DMS_DIGEST.fullmatch(row.source_digest) or (file.sha256, file.file) != (row.source_digest, row.source_key):
+        raise HTTPException(404)
+    return file, path
+
+
+def visible_evidence(db, user, procedures):
+    if not procedures or "dms" not in enabled_modules():
+        return {}
+    rows = db.scalars(select(FundingEvidenceDraft).where(
+        FundingEvidenceDraft.procedure_id.in_([p.id for p in procedures])
+    ).order_by(FundingEvidenceDraft.id))
+    visible = {}
+    for row in rows:
+        try:
+            file, _ = evidence_file(db, user, row)
+        except HTTPException as exc:
+            if exc.status_code not in (403, 404):
+                raise
+            continue
+        visible.setdefault(row.procedure_id, []).append((row, file.name))
+    return visible
+
+
+def _evidence_target(value, origin):
+    parts = urlsplit(value)
+    if parts.query or parts.fragment or (parts.scheme, parts.netloc) not in (
+        ("", ""), (origin.scheme, origin.netloc),
+    ):
+        raise ValueError
+    match = DMS_FILE_PATH.fullmatch(parts.path)
+    if not match:
+        raise ValueError
+    return tuple(map(int, match.groups()))
+
+
+def _draft_date(value):
+    if not value:
+        return None
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        raise ValueError
+    return date.fromisoformat(value)
+
+
+@app.post(EVIDENCE_PATH, dependencies=[Depends(check_csrf)])
+async def funding_evidence_create(project_id: UUID, procedure_id: UUID, request: Request,
+                                  user: User = Depends(current_user), db: Session = Depends(get_db)):
+    scope, project = editable_project(db, user, project_id)
+    procedure = procedure_in_project(db, project, procedure_id)
+    form = await request.form()
+    keys = ("version", "file_link", "kind", "citation", "issued", "received")
+    context = {k: bounded(form, k, n)[:n] for k, n in (
+        ("kind", 24), ("citation", 160), ("issued", 10), ("received", 10)
+    )}
+    # Do not echo an unverified URL or a file reference without current permission.
+    def invalid(status, message):
+        return detail(request, user, db, scope, project, status=status,
+                      fields={}, evidence_retry=procedure.id, evidence_fields=context, evidence_error=message)
+
+    if any(len(form.getlist(key)) != 1 or not isinstance(form[key], str) for key in keys):
+        return invalid(422, "Belegangaben eindeutig übermitteln.")
+    version = allowed_int(form["version"])
+    if version != project.version:
+        return invalid(409, "Vorhabenstand geändert. Angaben prüfen und erneut speichern.")
+    link, kind, citation = (bounded(form, name, size) for name, size in (
+        ("file_link", 1024), ("kind", 24), ("citation", 160)))
+    if len(link) > 1024 or kind not in DRAFT_TYPES or len(citation) > 160:
+        return invalid(422, "Belegart, Dateilink und Fundstelle prüfen.")
+    try:
+        record_id, file_id = _evidence_target(link, request.url)
+        issued_on = _draft_date(bounded(form, "issued", 10))
+        received_on = _draft_date(bounded(form, "received", 10))
+    except ValueError:
+        return invalid(422, "Nur einen internen DMS-Dateilink und gültige Datumsangaben verwenden.")
+    try:
+        file, _ = read_stored_dms_file(db, user, record_id, file_id)
+    except HTTPException as exc:
+        if exc.status_code not in (403, 404):
+            raise
+        return invalid(404, "DMS-Datei nicht verfügbar. Dateilink erneut aus der Ablage kopieren.")
+    if not DMS_DIGEST.fullmatch(file.sha256) or not file.file:
+        return invalid(422, "Für diese Datei fehlt eine eindeutig gespeicherte Prüfsumme.")
+
+    # Lock/check the existing project without changing its review state or signaling
+    # a restricted draft through project version or the visible activity history.
+    guard = db.execute(update(FundingProject).where(
+        FundingProject.id == project.id, FundingProject.version == version
+    ).values(version=version).execution_options(synchronize_session=False))
+    if guard.rowcount != 1:
+        db.rollback()
+        raise HTTPException(409, "Vorhabenstand geändert. Bitte neu laden und erneut prüfen.")
+    scope = access(db, user)
+    if project.applicant_id not in scope.capture or scope.unit_body.get(project.unit_id) != project.applicant_id:
+        db.rollback()
+        raise HTTPException(404)
+    db.add(FundingEvidenceDraft(procedure_id=procedure.id, record_id=record_id, file_id=file_id,
+                               source_digest=file.sha256, source_key=file.file, kind=kind, citation=citation,
+                               issued_on=issued_on, received_on=received_on, created_by_id=user.id))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Belegentwurf nicht gespeichert. Bitte den aktuellen Stand prüfen.") from None
+    flash(request, "Belegentwurf gespeichert. Fristen und Verfahrensstatus bleiben unverändert.")
+    return redirect(f"{ROOT}/{project.id}#procedure-{procedure.id}")
+
+
+@app.get(EVIDENCE_PATH + "/{draft_id}/datei")
+def funding_evidence_download(project_id: UUID, procedure_id: UUID, draft_id: UUID,
+                              user: User = Depends(current_user), db: Session = Depends(get_db)):
+    project = project_for(db, access(db, user), project_id)
+    procedure = procedure_in_project(db, project, procedure_id)
+    row = db.get(FundingEvidenceDraft, draft_id.hex)
+    if row is None or row.procedure_id != procedure.id:
+        raise HTTPException(404)
+    try:
+        file, path = evidence_file(db, user, row)
+    except HTTPException as exc:
+        if exc.status_code not in (403, 404):
+            raise
+        raise HTTPException(404) from None
+    return _send(path, file.name, file.mime)
