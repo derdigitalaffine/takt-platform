@@ -19,6 +19,7 @@ from datetime import date
 from markupsafe import Markup, escape
 from markdown_it import MarkdownIt
 from sqlalchemy import func, or_, select
+from sqlalchemy.orm import contains_eager
 
 from .db import LawLevel, LawSection, LawText, LawVersion
 
@@ -510,8 +511,12 @@ def law_counts(db, published_only: bool) -> dict[int, int]:
 
 # --- Suche -------------------------------------------------------------------
 
+_CITATION = r"(?:§{1,2}|(?i:Art\.?|Artikel))\s*\d+[a-zA-Z]?(?!\w|\.\d)"
+_CITATION_RE = re.compile(_CITATION)
+
+
 def terms(query: str) -> list[str]:
-    words = re.findall(r"(?:§+|Art\.|Ziffer|Ziff\.|Nr\.|Nummer|Punkt|Regel|Klausel)\s*\d+(?:\.\d+)*[a-z]?\b"
+    words = re.findall(_CITATION + r"|(?:Ziffer|Ziff\.|Nr\.|Nummer|Punkt|Regel|Klausel)\s*\d+(?:\.\d+)*[a-z]?\b"
                        r"|\d+(?:\.\d+)+|[\wÄÖÜäöüß-]+", query or "")
     return [w.strip() for w in words if len(w.strip()) >= 2 or w.strip().isdigit()][:8]
 
@@ -543,7 +548,7 @@ def search(db, query: str, published_only: bool = True, level: LawLevel | None =
     if not words:
         return [], []
     law_q = select(LawText)
-    sec_q = select(LawSection).join(LawText)
+    sec_q = select(LawSection).join(LawText).options(contains_eager(LawSection.law))
     if not include_internal:
         law_q = law_q.where(LawText.internal.is_(False))
         sec_q = sec_q.where(LawText.internal.is_(False))
@@ -564,14 +569,24 @@ def search(db, query: str, published_only: bool = True, level: LawLevel | None =
     if law is not None:
         law_q = law_q.where(LawText.id == law.id)
         sec_q = sec_q.where(LawText.id == law.id)
+    cited = [w for w in words if _CITATION_RE.fullmatch(w)]
+    exact = cited[0] if len(cited) == 1 else None
+    if exact:
+        # Match the numbered provision itself, not another provision that cites it.
+        number = re.search(r"\d+[a-zA-Z]?$", exact).group().lower()
+        numbers = ("§" + number, "§§" + number) if exact.startswith("§") else ("art." + number, "artikel" + number)
+        sec_q = sec_q.where(LawSection.kind == "norm",
+                            func.lower(func.replace(LawSection.number, " ", "")).in_(numbers))
     for w in words:
+        if w == exact:
+            continue
         like = f"%{w}%"
         law_q = law_q.where(or_(LawText.title.ilike(like), LawText.short_title.ilike(like)))
         compact = re.sub(r"\s+", "", w)
         sec_q = sec_q.where(or_(LawSection.plain.ilike(like), func.replace(LawSection.number, " ", "").ilike(f"%{compact}%"),
                                 LawText.title.ilike(like), LawText.short_title.ilike(like)))
-    laws = list(db.scalars(law_q.order_by(LawText.title).limit(50)))
-    sections = list(db.scalars(sec_q.where(LawSection.kind != "group").order_by(LawText.title, LawSection.position)
+    laws = [] if exact else list(db.scalars(law_q.order_by(LawText.title, LawText.id).limit(50)))
+    sections = list(db.scalars(sec_q.where(LawSection.kind != "group").order_by(LawText.title, LawText.id, LawSection.position)
                                .limit(limit)))
     return laws, [(s, snippet(s.plain, words)) for s in sections]
 
@@ -980,7 +995,7 @@ def did_you_mean(db, query: str) -> str:
     known = set(vocab)
     changed, out = False, []
     for w in terms(query):
-        if re.match(r"(?:§|Art\.)", w) or w.isdigit() or w.lower() in known:
+        if _CITATION_RE.fullmatch(w) or w.isdigit() or w.lower() in known:
             out.append(w)
             continue
         close = difflib.get_close_matches(w.lower(), vocab, n=1, cutoff=0.75)
