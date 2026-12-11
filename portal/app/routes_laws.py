@@ -178,12 +178,17 @@ def _law_page(request: Request, db: Session, embed: bool, slug: str, anchor: str
     user, ctx = _ctx(db, request, embed)
     law = _visible_law(db, slug, user)
     day = request.query_params.get("am")
+    number = request.query_params.get("nr")
     if version is None and day is not None:
         edition = lx.resolve_dated_edition(law, day, include_internal=user is not None)
         if edition.status == "historical":
             target = f"{ctx['R']}/{law.slug}/fassung/{edition.version.id}"
             if request.query_params.get("format") == "json":
                 target += (f"/{anchor}" if anchor else "") + "?format=json"
+            elif number is not None:
+                if anchor:
+                    target += f"/{anchor}"
+                target += "?" + urlencode({"nr": number[:65]})
             elif anchor:
                 target += f"#{anchor}"  # Existing reader links jump inside the historic full text.
             return _cookieless(request, redirect(target))
@@ -221,6 +226,29 @@ def _law_page(request: Request, db: Session, embed: bool, slug: str, anchor: str
             "title": title, "short_title": short_title, "label": current.label if current else (short_title or title),
             "html": html, "url": base + (f"/{current.section.anchor}" if current else ""),
         }, headers={"Cache-Control": "no-store"}))
+    norms = [v for v in flat if v.section.kind == "norm"]
+    jump_error = ""
+    if number is not None:
+        key = lx.norm_jump_key(number)
+        if key is None:
+            jump_error = "Gib nur die Nummer einer Einzelvorschrift ein, z. B. § 5, Art. 2 oder 3.2."
+        else:
+            prefix, digits = key
+            matches = []
+            for view in norms:
+                label = lx.norm_jump_key(view.section.number)
+                if label and label[1] == digits and (not prefix or prefix == label[0]):
+                    matches.append(view.section.anchor)
+            if len(matches) == 1:
+                reading_params = {}
+                if not historical:
+                    reading_params = {k: request.query_params[k] for k in ("am", "q")
+                                      if request.query_params.get(k)}
+                query = "?" + urlencode(reading_params) if reading_params else ""
+                target = f"{base}/{matches[0]}{query}" if current else f"{base}{query}#{matches[0]}"
+                return _cookieless(request, redirect(target))
+            jump_error = ("Mehrere passende Einzelvorschriften. Wähle die richtige im Inhaltsverzeichnis."
+                          if matches else "Keine passende Einzelvorschrift in dieser Fassung gefunden.")
     anchors = {v.section.anchor for v in flat}
     idx = flat.index(current) if current else -1
     versions = lx.public_versions(law, include_internal=user is not None)
@@ -245,8 +273,7 @@ def _law_page(request: Request, db: Session, embed: bool, slug: str, anchor: str
                   resources=[] if embed or historical else related_resources(db, law),
                   base=base, copy_base=str(request.base_url).rstrip("/") + (base if historical else f"/recht/{law.slug}"),
                   markdown_url=f"{base}.md",
-                  unit_prefix=lx.jump_prefix([v.section for v in flat]),
-                  norm_anchors=" ".join(v.section.anchor for v in flat if v.section.kind == "norm"),
+                  has_norms=bool(norms), jump_error=jump_error, jump_input=(number or "")[:64],
                   link=lambda v: lx.link_refs(v.section.html, law.slug, anchors, ctx["R"]) if version is None else v.html,
                   requested_day=(day or '') if version is None else '',
                   **ctx))

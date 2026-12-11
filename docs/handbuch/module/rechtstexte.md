@@ -17,6 +17,7 @@
 ## Schnellstart: Eine Fassung finden oder einen Entwurf anlegen
 
 - **Lesen:** Unter **Ortsrecht** nach Titel, Stichwort oder Vorschrift suchen; die gewünschte Fassung öffnen und den Stand sowie den Geltungsbereich prüfen. Entwürfe sind keine veröffentlichte Rechtsgrundlage.
+- **Vorschrift direkt öffnen:** Im geöffneten Rechtstext kannst du eine genaue Nummer wie `§ 5`, `Art. 2` oder `3.2` eingeben. Der Sprung bleibt in der angezeigten Fassung und funktioniert ohne JavaScript. Bei mehreren Treffern wähle den richtigen Eintrag im Inhaltsverzeichnis.
 - **Redigieren:** In der Verwaltung **Neuer Rechtstext** für einen manuellen Entwurf wählen oder einen vorhandenen Eintrag öffnen. Bei einem importierten Original den **Ortsrecht-Assistenten** nutzen. Veröffentlichung und Beginn der Geltung sind getrennt zu prüfen.
 
 ## Satzungen mit dem Ortsrecht-Assistenten vorbereiten

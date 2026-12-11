@@ -413,7 +413,10 @@ def test_archive_reading_sharing_and_exports_use_the_same_frozen_edition():
         assert f'href="{section}">Link zu dieser Fassung' in html.text
         assert f'data-copy-text="https://portal.example.org{section}"' in html.text
         assert f'href="{edition}/p2"' in html.text and f'href="{edition}#p1"' in html.text
-        assert 'data-anchors="p1 p2"' in html.text  # Current outline would also mark "Abschnitt 3" as a norm.
+        assert pub.get(section, params={"nr":"§ 2"}).headers["location"] == edition + "/p2"
+        # Current outline would mark "Abschnitt 3" as a norm; the archived outline must not.
+        no_target = pub.get(section, params={"nr":"Abschnitt 3"})
+        assert no_target.status_code == 200 and "Keine passende Einzelvorschrift" in no_target.text
         assert f'href="{edition}.md"' in html.text and f'href="{current}.md"' not in html.text
         assert f'action="{prefix}/suche"' not in html.text
         assert "Volltextsuche ist für Archivfassungen nicht verfügbar" in html.text
@@ -460,6 +463,7 @@ def test_archive_never_fills_missing_title_or_shows_current_links_or_private_exp
         for vid in (hidden_id, private_id):
             denied = pub.get(f"{current}/fassung/{vid}.md")
             assert denied.status_code == 404 and "Historischer Inhalt" not in denied.text
+            assert pub.get(f"{current}/fassung/{vid}?nr=1").status_code == 404
         assert pub.get(f"{prefix}/{other_slug}/fassung/{public_id}.md").status_code == 404
     assert "Neu verknüpfter Antrag" in pub.get(f"/recht/{slug}").text
     assert "Neu verknüpfter Platz" in pub.get(f"/recht/{slug}").text
@@ -511,3 +515,33 @@ Verweist auf Artikel 2.
     missing = pub.get("/recht/suche", params={"q": "§ 12 Testrecht"})
     assert "0 Fundstellen" in missing.text
     assert "testrecht-normsuche/" not in missing.text
+
+
+def test_norm_jump_works_without_javascript_and_preserves_edition():
+    slug = "normsprung-muster"
+    lid = make_law(slug, HS + "\n### § 10 Gebühren\n\nZehn.\n\n### Art. 2 Aufbau\n\nArtikel.\n",
+                   valid_from="2020-01-01")
+    path = f"/recht/{slug}"
+    pub = client()
+    r = pub.get(path, params={"nr": "§ 1"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == f"{path}#p1"
+    assert pub.get(path, params={"nr":"1","am":"2026-03-01","q":"Name"}).headers["location"] == f"{path}?am=2026-03-01&q=Name#p1"
+    r = pub.get(path + "/p1", params={"nr": "Art 2"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == f"{path}/art2"
+    for nr, message in (("9", "Keine passende Einzelvorschrift"), ("2", "Mehrere passende Einzelvorschriften"),
+                        ("§ 1 Abs. 2", "Gib nur die Nummer einer Einzelvorschrift ein")):
+        r = pub.get(path, params={"nr": nr}, follow_redirects=False)
+        assert r.status_code == 200 and message in r.text and "location" not in r.headers
+    current = HS.replace("### § 1 Name", "### § 3 Name")
+    assert save(editor(), lid, current, valid_from="2026-01-01", new_version="1").status_code == 303
+    with SessionLocal() as db:
+        vid = db.scalar(select(LawVersion.id).where(LawVersion.law_id == lid))
+    old = f"{path}/fassung/{vid}"
+    assert pub.get(old + "?nr=1", follow_redirects=False).headers["location"] == old + "#p1"
+    dated = pub.get(path, params={"am":"2024-01-02", "nr":"10"}, follow_redirects=False)
+    assert dated.status_code == 303 and dated.headers["location"] == old + "?nr=10"
+    assert pub.get(dated.headers["location"], follow_redirects=False).headers["location"] == old + "#p10"
+    assert pub.get(path + "?nr=10").status_code == 200
+    assert "Keine passende Einzelvorschrift" in pub.get(path + "?nr=10").text
+    response = pub.get(old + "/p1", params={"format":"json", "nr":"10"}, follow_redirects=False)
+    assert response.status_code == 200 and response.json()["url"] == old + "/p1"

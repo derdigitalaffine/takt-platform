@@ -347,6 +347,25 @@ def jump_prefix(items) -> str:
     return "§" if unit_name(items) == "§§ / Artikel" else "Nr."
 
 
+_JUMP_RE = re.compile(
+    r"(?:(§{1,2}|art(?:ikel)?|ziff(?:er)?|nr|nummer|punkt|regel|klausel|abschnitt|anlage|anhang|teil|kapitel|buch|titel)\.?\s*)?"
+    r"(\d+(?:\s*\.\s*\d+)*\s*[a-z]?)\.?", re.I | re.ASCII,
+)
+
+
+def norm_jump_key(value: str) -> tuple[str, str] | None:
+    """Compare only complete provision labels, not arbitrary headings or excerpts."""
+    match = _JUMP_RE.fullmatch(value.strip()) if len(value) <= 64 else None
+    if not match:
+        return None
+    prefix, number = match.groups()
+    prefix = (prefix or "").lower()
+    if prefix:
+        prefix = ("paragraf" if prefix.startswith("§") else
+                  "artikel" if prefix in {"art", "artikel"} else UNIT_CANON[prefix])
+    return prefix, re.sub(r"\s+", "", number.lower())
+
+
 def _lowest_level(nodes: list[Node], mode: str) -> None:
     """Welche Überschriften sind Einzelvorschriften (wie Paragrafen dargestellt, verlinkbar)?"""
     heads = [n for n in nodes if n.kind != "intro"]

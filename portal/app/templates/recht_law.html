@@ -31,7 +31,7 @@
 {% macro unit(v, depth) -%}
 {%- set s = v.section -%}
 {%- set tag = 'h' ~ ([depth + 2, 6] | min) -%}
-<section class="lex-unit lex-{{ s.kind }} lex-d{{ [depth, 3] | min }}" id="{{ s.anchor }}">
+<section class="lex-unit lex-{{ s.kind }} lex-d{{ [depth, 3] | min }}" id="{{ s.anchor }}"{% if s.kind == 'norm' %} tabindex="-1"{% endif %}>
   {% if s.kind != 'intro' %}
   <{{ tag }} class="lex-head">
     {% if s.number %}<span class="lex-nr">{{ s.number }}</span>{% endif %}
@@ -103,9 +103,19 @@
     <button class="btn btn-sm btn-outline-secondary" type="submit" aria-label="Suchen"><i class="fa-solid fa-magnifying-glass"></i></button>
   </form>
   {% endif %}
-  <form class="d-flex gap-1 js-jump" data-base="{{ base }}" data-full="{{ '0' if current else '1' }}" data-anchors="{{ norm_anchors }}" role="search" aria-label="Zu einer Einzelvorschrift springen">
-    <div class="input-group input-group-sm" style="width: 8.5rem"><span class="input-group-text">{{ unit_prefix }}</span><input class="form-control" name="nr" inputmode="text" placeholder="{{ 'Nr.' if unit_prefix == '§' else 'z. B. 3.2' }}" aria-label="{{ 'Paragraf oder Artikel' if unit_prefix == '§' else 'Nummer der Einzelvorschrift' }}"><button class="btn btn-outline-secondary" type="submit" aria-label="Springen"><i class="fa-solid fa-arrow-right"></i></button></div>
+  {% if has_norms %}
+  <form class="d-flex flex-wrap gap-1" role="search" aria-label="Zu einer Einzelvorschrift springen">
+    {% if requested_day %}<input type="hidden" name="am" value="{{ requested_day }}">{% endif %}
+    {% if q and not version %}<input type="hidden" name="q" value="{{ q }}">{% endif %}
+    <div class="input-group input-group-sm" style="max-width: 13rem">
+      <input class="form-control" name="nr" value="{{ jump_input }}" maxlength="64" required
+        placeholder="z. B. § 5 oder Art. 2" aria-label="Nummer der Einzelvorschrift"
+        {% if jump_error %}aria-invalid="true" aria-describedby="lex-jump-error"{% endif %}>
+      <button class="btn btn-outline-secondary" type="submit" aria-label="Zur Einzelvorschrift springen"><i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
+    </div>
+    {% if jump_error %}<p id="lex-jump-error" class="text-danger small w-100 mb-0">{{ jump_error }}</p>{% endif %}
   </form>
+  {% endif %}
   <div class="ms-auto d-flex flex-wrap gap-2">
     <div class="btn-group btn-group-sm" role="group" aria-label="Schriftgröße"><button class="btn btn-outline-secondary js-font" data-step="-1" type="button" aria-label="Schrift kleiner">A−</button><button class="btn btn-outline-secondary js-font" data-step="1" type="button" aria-label="Schrift größer">A+</button></div>
     <button class="btn btn-sm btn-outline-secondary" type="button" onclick="window.print()"><i class="fa-solid fa-print me-1"></i>Drucken / PDF</button>
