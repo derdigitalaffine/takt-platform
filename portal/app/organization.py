@@ -9,6 +9,7 @@ from .org_models import OrgKind, OrgState, OrgMembership, OrgRoleGrant, OrgAudit
 STAFF_PROFILE_ROLE = "staff_profile"
 
 EXACT_FUNDING_ROLES = {
+    "funding_review": ("Fördercockpit: prüfen", set(), "Interne Vorhaben dieser Körperschaft lesen und Prüfung dokumentieren; keine Erfassung, keine Bewilligung, nur Einzelpersonen."),
     "funding_read": ("Fördercockpit: lesen", set(), "Interne Fördervorhaben nur dieser Körperschaft lesen. Einzelpersonen, keine Vererbung."),
     "funding_capture": ("Fördercockpit: erfassen", set(), "Fördervorhaben und Verfahren nur dieser Körperschaft lesen und erfassen. Einzelpersonen, keine Vererbung."),
 }

@@ -46,3 +46,7 @@ Mit **Status ändern** dokumentieren Erfassungsberechtigte den Stand eines Verfa
 ### Federführung und Vertretung
 
 Mit Erfassungsmandat können Sie im Vorhaben eine Federführung und optional eine andere Person als Vertretung hinterlegen. Zur Auswahl stehen aktive Konten der zuständigen Einheit mit Erfassungsmandat für die antragstellende Körperschaft. Die Eintragung vergibt keine Rechte, erzeugt keine Aufgabe und verschickt keine Nachricht. Wird die zuständige Einheit geändert, hebt TAKT die alten Personenzuordnungen auf. Ist eine hinterlegte Person nicht mehr berechtigt, zeigt TAKT auf der Detailseite „Zuordnung prüfen“. Änderungen erscheinen im Verlauf.
+
+### Vorhabenstand prüfen
+
+Das persönliche Prüfmandat gilt nur in der zugewiesenen Körperschaft. Mit **Prüfung intern vermerken** wird der gelesene Vorhabenstand im Verlauf dokumentiert. Wer in derselben Körperschaft auch ein Erfassungsmandat hat, kann dort keinen Prüfvermerk setzen. Änderungen am Vorhaben lassen den alten Vermerk im Verlauf, der neue Stand ist erneut zu prüfen. Das ist weder eine Bewilligung noch eine Einreichung oder Bestätigung einer rechtlichen Frist.

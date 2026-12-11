@@ -3092,6 +3092,7 @@ _NEW_COLUMNS = {
         "status": "VARCHAR(24) NOT NULL DEFAULT 'unclassified'",
     },
     "funding_events": {
+        "reviewed_version": "INTEGER",
         "previous_unit_id": "INTEGER REFERENCES organizations(id) ON DELETE SET NULL",
         "next_unit_id": "INTEGER REFERENCES organizations(id) ON DELETE SET NULL",
         "procedure_id": "VARCHAR(32) REFERENCES funding_procedures(id) ON DELETE SET NULL",

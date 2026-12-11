@@ -13,6 +13,7 @@ from .organization import EXACT_FUNDING_ROLES, active_path
 from .orgs import BODY_KINDS
 
 CAPTURE = "funding_capture"
+REVIEW = "funding_review"
 PROCEDURE_STATUSES = {
     "unclassified": "Noch nicht eingestuft",
     "preparing": "In Vorbereitung",
@@ -28,6 +29,7 @@ class Scope:
     units: dict[int, Organization]
     unit_body: dict[int, int]
     capture: frozenset[int]
+    review: frozenset[int]
 
     @property
     def pairs(self) -> tuple[tuple[int, int], ...]:
@@ -43,16 +45,16 @@ def granted(db, user):
         OrgRoleGrant.include_children.is_(False),
         OrgRoleGrant.role.in_(EXACT_FUNDING_ROLES),
     ))
-    result: dict[int, bool] = {}
+    result: dict[int, set[str]] = {}
     for body, role in rows:
-        result[body] = result.get(body, False) or role == CAPTURE
+        result.setdefault(body, set()).add(role)
     return result
 
 
 def scope(db, user) -> Scope:
     grants = granted(db, user)
     if not grants:
-        return Scope({}, {}, {}, frozenset())
+        return Scope({}, {}, {}, frozenset(), frozenset())
     nodes = {o.id: o for o in db.scalars(select(Organization).order_by(Organization.name, Organization.id))}
     bodies = {}
     units = {}
@@ -66,7 +68,9 @@ def scope(db, user) -> Scope:
             bodies[body] = node
         units[node.id] = node
         unit_body[node.id] = body
-    return Scope(bodies, units, unit_body, frozenset(b for b in bodies if grants[b]))
+    return Scope(bodies, units, unit_body,
+                 frozenset(b for b in bodies if CAPTURE in grants[b]),
+                 frozenset(b for b in bodies if REVIEW in grants[b] and CAPTURE not in grants[b]))
 
 
 def assignment_people(db, project, ids=None):

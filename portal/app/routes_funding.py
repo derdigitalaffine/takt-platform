@@ -50,13 +50,44 @@ def detail(request, user, db, scope, project, **values):
     ).where(FundingEvent.project_id == project.id).order_by(FundingEvent.id.desc()).limit(30)).all()
     assignment_ids = {x for x in (project.lead_id, project.deputy_id) if x is not None}
     assignees = funding.assignment_people(db, project, assignment_ids)
+    review_current = any(e.action == "project_reviewed" and e.reviewed_version == project.version for e, _ in events)
     return page(request, user, scope, project=project, procedures=procedures, events=events, assignees=assignees,
+                review_current=review_current,
                 procedure_names={p.id: p.program for p in procedures}, status_labels=funding.PROCEDURE_STATUSES,
                 **values)
 
 
 def audit(db, project, user, action, **changes):
     db.add(FundingEvent(project_id=project.id, actor_id=user.id, action=action, **changes))
+
+
+@app.post(ROOT + "/{project_id}/pruefung", dependencies=[Depends(check_csrf)])
+async def funding_review(project_id: UUID, request: Request,
+                         user: User = Depends(current_user), db: Session = Depends(get_db)):
+    scope = access(db, user)
+    project = project_for(db, scope, project_id)
+    if project.applicant_id not in scope.review:
+        raise HTTPException(403)
+    form = await request.form()
+    if str(form.get("version", "")) != str(project.version):
+        return detail(request, user, db, scope, project, status=409,
+                      error="Der Vorhabenstand wurde geändert. Bitte erneut prüfen.")
+    existing = db.scalar(select(FundingEvent.id).where(
+        FundingEvent.project_id == project.id,
+        FundingEvent.action == "project_reviewed",
+        FundingEvent.reviewed_version == project.version,
+    ).limit(1))
+    if existing is None:
+        project.version += 1
+        audit(db, project, user, "project_reviewed", reviewed_version=project.version)
+        try:
+            db.commit()
+        except StaleDataError:
+            db.rollback()
+            current = project_for(db, scope, project_id)
+            return detail(request, user, db, scope, current, status=409,
+                          error="Der Vorhabenstand wurde geändert. Bitte erneut prüfen.")
+    return redirect(ROOT + "/" + project.id)
 
 
 def editable_project(db, user, project_id):
