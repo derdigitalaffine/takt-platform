@@ -151,7 +151,9 @@ def test_public_view_links_and_styles():
     assert 'href="/recht/dgh-vertrag/n3"' in page.text          # [[Ziffer 3]] verlinkt
     assert 'class="lex-unit lex-norm lex-d1" id="n2-1"' in page.text
     assert 'class="lex-unit lex-group lex-d0" id="' in page.text
-    assert 'data-anchors="n1 n2-1 n2-2 n3"' in page.text and '<span class="input-group-text">Nr.</span>' in page.text
+    for nr, anchor in (("1", "n1"), ("2.1", "n2-1"), ("2.2", "n2-2"), ("3", "n3")):
+        r = client().get("/recht/dgh-vertrag", params={"nr":nr}, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == f"/recht/dgh-vertrag#{anchor}"
     single = client().get("/recht/dgh-vertrag/n2-2")
     assert single.status_code == 200 and "Schlüssel" in single.text
     hits = client().get("/recht/suche", params={"q": "2.1 Reinigung"})
