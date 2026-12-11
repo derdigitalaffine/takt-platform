@@ -597,3 +597,52 @@ def test_funding_pagination_preserves_filters_and_mandate_counts(db, funding_fix
     assert "0 Vorhaben" in denied.text and 'rel="next"' not in denied.text
     invalid = reader.get(ROOT, params={"q": query, "body": vg.id, "seite": "-1"})
     assert invalid.status_code == 200 and "Seite 1 von 3" in invalid.text
+
+
+def test_revoking_funding_mandates_applies_to_already_open_forms(db, funding_fixture):
+    vg, _, _, unit, _, (owner, reviewer, _, _) = funding_fixture
+    settings(module_funding="1")
+    capture, review = map(connect, [owner, reviewer])
+    db.add_all([
+        OrgRoleGrant(org_id=vg.id, user_id=owner.id, role="funding_read", include_children=False),
+        OrgRoleGrant(org_id=vg.id, user_id=reviewer.id, role="funding_review", include_children=False),
+    ])
+    db.commit()
+
+    project = post_project(capture, vg.id, unit.id, "Vorhaben mit Mandatswechsel").headers["location"]
+    capture_page = capture.get(project)
+    review_page = review.get(project)
+    assert capture_page.status_code == review_page.status_code == 200
+    assert "Zuständige Einheit ändern" in capture_page.text
+    assert "Prüfung intern vermerken" in review_page.text
+    capture_token = csrf_of(capture_page.text)
+    review_token = csrf_of(review_page.text)
+    project_id = project.rsplit("/", 1)[1]
+
+    db.execute(delete(OrgRoleGrant).where(
+        OrgRoleGrant.org_id == vg.id,
+        OrgRoleGrant.user_id == owner.id,
+        OrgRoleGrant.role == "funding_capture",
+    ))
+    db.execute(delete(OrgRoleGrant).where(
+        OrgRoleGrant.org_id == vg.id,
+        OrgRoleGrant.user_id == reviewer.id,
+        OrgRoleGrant.role == "funding_review",
+    ))
+    db.commit()
+
+    assert capture.post(project + "/verfahren", data={
+        "csrf": capture_token, "version": "1", "program": "Verspätet", "authority": "Muster",
+    }).status_code == 403
+    assert review.post(project + "/pruefung", data={"csrf": review_token, "version": "1"}).status_code == 403
+    after_capture = capture.get(project)
+    after_review = review.get(project)
+    assert after_capture.status_code == after_review.status_code == 200
+    assert "Zuständige Einheit ändern" not in after_capture.text
+    assert "Prüfung intern vermerken" not in after_review.text
+    assert "1 Vorhaben" in capture.get(ROOT).text and "1 Vorhaben" in review.get(ROOT).text
+
+    db.expire_all()
+    assert db.get(FundingProject, project_id).version == 1
+    assert db.scalar(select(FundingProcedure).where(FundingProcedure.project_id == project_id)) is None
+    assert list(db.scalars(select(FundingEvent.action).where(FundingEvent.project_id == project_id))) == ["created"]
