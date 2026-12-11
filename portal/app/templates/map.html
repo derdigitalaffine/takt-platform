@@ -1,5 +1,5 @@
 {% extends layout %}
-{% block title %}{{ saved.title if saved else 'Kartenbrowser' }}{% endblock %}
+{% block title %}{{ bundle.plan.title if bundle.plan else saved.title if saved else 'Kartenbrowser' }}{% endblock %}
 {% block main_class %}p-0{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="/static/vendor/maplibre/maplibre-gl.css">
@@ -16,13 +16,28 @@
         <span class="map-panel-icon" aria-hidden="true"><i class="fa-solid fa-map-location-dot"></i></span>
         <div class="min-w-0"><div class="map-panel-kicker">{{ 'Planansicht' if bundle.plan else 'Karten' }}</div>
         <h1 class="map-panel-title">{{ bundle.plan.title if bundle.plan else saved.title if saved else 'Kartenbrowser' }}</h1>
-        {% if saved and saved.description %}<div class="small text-secondary">{{ saved.description }}</div>{% endif %}</div>
+        {% if saved and saved.description and not (bundle.plan and bundle.plan.historical) %}<div class="small text-secondary">{{ saved.description }}</div>{% endif %}</div>
       </div>
       <button class="btn btn-sm btn-link text-secondary ms-auto" id="panel-expand" type="button" aria-label="Seitenleiste vergrößern"><i class="fa-solid fa-expand"></i></button><button class="btn btn-sm btn-link text-secondary" type="button" id="panel-close" aria-label="Seitenleiste schließen"><i class="fa-solid fa-angles-left"></i></button>
     </div>
-    <div class="map-panel-body"><div id="map-workbench"><div id="map-workbench-nav"></div><div id="map-info" class="map-info mb-3" aria-live="polite" hidden><div class="d-flex align-items-center gap-2"><h2 class="h6 mb-0">Auskunft</h2><button type="button" class="btn btn-sm btn-link ms-auto" id="map-info-close" aria-label="Auskunft schließen"><i class="fa-solid fa-xmark"></i></button></div><div id="map-info-parcel"></div><div id="map-info-other"></div></div><div id="map-service-status" role="status" class="small text-danger mb-2"></div>
+    <div class="map-panel-body">
+      {% if bundle.plan %}
+      <section id="map-plan-document" class="border rounded-3 p-3 mb-3" aria-labelledby="map-plan-edition">
+        <h2 class="h6 mb-1" id="map-plan-edition">{{ bundle.plan.edition }}</h2>
+        {% if bundle.plan.version %}<p class="small mb-1">{{ bundle.plan.version }}</p>{% endif %}
+        <p class="small text-secondary mb-2">
+          {% if bundle.plan.valid_from %}Geltungsbeginn: {{ bundle.plan.valid_from_label }}{% endif %}
+          {% if bundle.plan.valid_until %}{{ ' · ' if bundle.plan.valid_from }}Geltungsende ab {{ bundle.plan.valid_until_label }}{% endif %}
+          {% if not (bundle.plan.valid_from or bundle.plan.valid_until) %}Kein Geltungszeitraum hinterlegt{% endif %}
+        </p>
+        <a id="map-plan-law" class="btn btn-primary d-inline-flex align-items-center" href="{{ bundle.plan.url }}">Rechtstext dieser Fassung lesen</a>
+        {% if bundle.plan.geometry %}<p class="small text-secondary mt-2 mb-0">Die eingezeichnete Fläche zeigt den hinterlegten Geltungsbereich. Die Karte ersetzt keine Prüfung für ein konkretes Grundstück.</p>{% endif %}
+        {% if bundle.plan.historical and saved %}<p class="small text-secondary mt-2 mb-0">Die verknüpfte Karte kann sich seit der Archivierung geändert haben.</p>{% endif %}
+      </section>
+      {% endif %}
+      <div id="map-workbench"><div id="map-workbench-nav"></div><div id="map-info" class="map-info mb-3" aria-live="polite" hidden><div class="d-flex align-items-center gap-2"><h2 class="h6 mb-0">Auskunft</h2><button type="button" class="btn btn-sm btn-link ms-auto" id="map-info-close" aria-label="Auskunft schließen"><i class="fa-solid fa-xmark"></i></button></div><div id="map-info-parcel"></div><div id="map-info-other"></div></div><div id="map-service-status" role="status" class="small text-danger mb-2"></div>
       <div id="map-layer-pane"><label class="map-search-label" for="coord-input">Ort oder Koordinate finden</label><form class="input-group input-group-sm mb-1" id="coord-search" role="search">
-        <input class="form-control" id="coord-input" type="search" placeholder="Ort, Adresse oder Koordinate" aria-label="Ort, Adresse oder Koordinate suchen" title="z. B. „Rathaus Otterberg“, „Hauptstraße 1, Otterbach“, „49.49, 7.77“ oder „UTM 32 412345 5483210“">
+        <input class="form-control" id="coord-input" type="search" placeholder="Ort, Adresse oder Koordinate" aria-label="Ort, Adresse oder Koordinate suchen" title="z. B. „Rathaus [Ort]“, „Hauptstraße 1, [Ort]“, „50.00, 10.00“ oder „UTM 32 412345 5483210“">
         <button class="btn btn-outline-secondary" type="submit" aria-label="Suchen"><i class="fa-solid fa-magnifying-glass"></i></button>
       </form>
       <div id="place-results" class="mb-2" aria-live="polite"></div>

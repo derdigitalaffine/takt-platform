@@ -93,7 +93,7 @@ def _browser(request: Request, db: Session, embed: bool, saved: UserMap | None =
 def law_map_browser(request: Request, law_id: int, version: int | None = None, db: Session = Depends(get_db)):
     from . import law_maps
     from .db import LawText
-    from .routes_laws import _visible_law, _version
+    from .routes_laws import _fmt_date, _historical_title, _visible_law, _version
     if 'maps' not in enabled_modules() or 'laws' not in enabled_modules():
         raise HTTPException(404)
     user = session_user(request, db)
@@ -107,8 +107,13 @@ def law_map_browser(request: Request, law_id: int, version: int | None = None, d
     attachment = law_maps.available_attachment(db, law, data, user)
     if not data or (not saved and not data.get('geometry')):
         raise HTTPException(404, 'Für diese Fassung ist keine zugängliche Karte hinterlegt.')
-    plan = dict(title=item.title or law.title, url=f'/recht/{law.slug}'+(f'/fassung/{version}' if version else ''),
+    plan = dict(title=_historical_title(item) if version is not None else law.title,
+                url=f'/recht/{law.slug}' + (f'/fassung/{item.id}' if version is not None else ''),
+                edition=('Frühere Fassung' if item.public else 'Nicht veröffentlichter Archivstand')
+                if version is not None else 'Aktueller Bestand',
+                historical=version is not None,
                 version=item.version_note, valid_from=item.valid_from, valid_until=item.valid_until,
+                valid_from_label=_fmt_date(item.valid_from), valid_until_label=_fmt_date(item.valid_until),
                 geometry=data.get('geometry'), pdf=f'/recht/{law.slug}/anlage/{attachment.id}' if attachment else '',
                 pdf_label=attachment.name if attachment else '')
     response = _browser(request, db, False, saved, plan)
