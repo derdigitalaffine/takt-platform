@@ -261,6 +261,9 @@ async def answer_interview(request: Request, interview_id: int, version: int = F
         return _answer_conflict(request, db, user, row, space, answer)
     state = json.loads(row.state_json)
     question = interview.next_question(state)
+    if command == "ai_question" and state.get("answer_mode") == "manual" and answer.strip():
+        return _page(request, db, user, row, space, answer=answer[:interview.MAX_ANSWER], code=409,
+                     error="Deine Antwort ist noch nicht gespeichert. Speichere sie ohne KI oder leere das Feld vor dem Wechsel. Es wurde nichts an die KI gesendet.")
     if command in {"add_step", "close_steps"}:
         if not question or question["id"] != "steps_closed":
             raise HTTPException(409, "Bitte beantworte zuerst die aktuelle Frage.")

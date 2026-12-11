@@ -41,3 +41,5 @@
 - Verneinte, unsichere, hypothetische oder nur für einen Sonderfall genannte Rollen übernimmt der Interviewer nicht als feste Zuständigkeit. Frühere oder erst geplante Zuständigkeiten werden dabei weder als heutige Rolle noch als Widerspruch übernommen. Beschreibe, wer heute im Normalfall zuständig ist. Vertretungen und Ausnahmen kannst du mit ihrem vollständigen Zusammenhang manuell festhalten.
 
 [Zum TAKT Agent](takt-agent.md)
+
+Beim Wechsel von einem manuellen Interview zur KI bleibt eine offene Eingabe im Antwortfeld. TAKT wechselt erst, wenn du den Text ohne KI gespeichert oder das Feld bewusst geleert hast. Beim ersten Versuch wird nichts an das Modell gesendet.

@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app import ai_provider, knowledge_interview as flow, main, profiles
 from app.ai_models import AIProvider, AITaskProfile
@@ -627,3 +627,55 @@ def test_only_interview_callers_request_reasoning_and_only_final_text_is_returne
     assert asyncio.run(ai_provider.complete(provider, [], **flow.request_options(provider.model_id))) == "{}"
     assert asyncio.run(ai_provider.complete(provider, [])) == "{}"
     assert sent[0]["reasoning_effort"] == "low" and "reasoning_effort" not in sent[1]
+
+
+def test_switch_to_ai_keeps_unsaved_manual_text_without_model_request(sample, monkeypatch):
+    _, space_id, _, user_id, _, _ = sample
+    settings(module_ai="1")
+    with SessionLocal() as db:
+        user = db.get(User, user_id)
+        user.permissions += ",knowledge_ai,ai_chat"
+        provider = AIProvider(name="Testprofil", model_id="gemma4:e4b", base_url="https://example.org/v1",
+                              text_key_enc="fixture-mocked", active=True)
+        db.add_all([provider, KnowledgeGrant(resource_kind="space", resource_id=space_id, principal_kind="user",
+                                             principal_id=user_id, capability="ai", effect="allow")])
+        db.flush()
+        db.add(AITaskProfile(task="knowledge_interview", provider_id=provider.id, model_id="gemma4:e4b"))
+        db.commit()
+        provider_id = provider.id
+    row_id = None
+    calls = []
+
+    async def complete(provider, messages, **options):
+        calls.append(json.loads(messages[1]["content"]))
+        return json.dumps({"next": {"field":"general.trigger", "question":"Was startet den Vorgang?"}})
+
+    monkeypatch.setattr("app.ai_provider.complete", complete)
+    try:
+        c, token, path = start(space_id)
+        row_id = int(path.rsplit("/", 1)[1])
+        endpoint = path + "/antwort"
+        assert c.post(endpoint, data={"csrf":token,"version":1,"command":"manual_mode"}).status_code == 303
+        page = c.get(path).text
+        fields = {key: re.search(r'name="' + key + r'" value="([a-f0-9]{64})"', page)[1]
+                  for key in ("provider_scope","role_scope")}
+        data = {"csrf":token,"version":2,"command":"ai_question", **fields}
+        text = "  Der Eingang eines Antrags löst die Prüfung aus.  "
+        refused = c.post(endpoint, data={**data,"answer":text})
+        assert refused.status_code == 409 and text in refused.text
+        assert "Es wurde nichts an die KI gesendet" in refused.text
+        assert not calls
+        with SessionLocal() as db:
+            row = db.get(KnowledgeInterview, row_id)
+            assert row.version == 2 and not json.loads(row.state_json)["facts"]
+        assert c.post(endpoint, data={**data,"answer":""}).status_code == 303
+        assert len(calls) == 1 and calls[0]["antwort"] == ""
+        assert "Was startet den Vorgang?" in c.get(path).text
+    finally:
+        with SessionLocal() as db:
+            if row_id is not None and (row := db.get(KnowledgeInterview,row_id)):
+                db.delete(row)
+            db.execute(delete(AITaskProfile).where(AITaskProfile.provider_id == provider_id))
+            db.delete(db.get(AIProvider,provider_id))
+            db.commit()
+        settings(module_ai="0")
