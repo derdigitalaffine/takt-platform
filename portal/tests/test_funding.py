@@ -185,3 +185,97 @@ def test_existing_org_role_admin_issues_and_revokes_exact_mandates(db, funding_f
     ])
     db.commit()
     assert manager.get(ROOT).status_code == 403
+
+
+def test_unit_change_retains_applicant_rights_and_records_only_real_changes(db, funding_fixture):
+    vg, og, _, unit, subunit, users = funding_fixture
+    settings(module_funding="1")
+    c, reader, neighbor, _ = map(connect, users)
+    link = post_project(c, vg.id, unit.id, "Interner Zuständigkeitswechsel").headers["location"]
+    edit_link = link + "/zustaendigkeit"
+    org_page = c.get(edit_link)
+    assert org_page.status_code == 200 and subunit.name not in org_page.text
+    data = {"csrf": csrf_of(org_page.text), "version": 1, "unit": vg.id}
+    assert c.post(edit_link, data=dict(data, csrf="")).status_code == 400
+    assert reader.get(edit_link).status_code == 403
+    assert reader.post(edit_link, data=dict(data, csrf=csrf_of(reader.get(link).text))).status_code == 403
+    assert neighbor.get(edit_link).status_code == 404
+    assert neighbor.post(edit_link, data=dict(data, csrf=csrf_of(neighbor.get(ROOT).text))).status_code == 404
+    invalid = c.post(edit_link, data=dict(data, unit=subunit.id))
+    assert invalid.status_code == 422 and subunit.name not in invalid.text
+    assert c.post(edit_link, data=dict(data, unit=unit.id)).status_code == 303
+    assert c.post(edit_link, data=data).status_code == 303
+    stale = c.post(edit_link, data=dict(data, unit=unit.id))
+    assert stale.status_code == 409 and "Nach Prüfung Einheit speichern" in stale.text
+    assert f'value="{unit.id}" selected' in stale.text
+    pid = link.rsplit("/", 1)[-1]
+    db.expire_all()
+    project = db.get(FundingProject, pid)
+    assert (project.applicant_id, project.unit_id, project.version) == (vg.id, vg.id, 2)
+    events = list(db.scalars(select(FundingEvent).where(FundingEvent.project_id == pid).order_by(FundingEvent.id)))
+    assert [e.action for e in events] == ["created", "unit_changed"]
+    assert (events[1].previous_unit_id, events[1].next_unit_id, events[1].actor_id) == (unit.id, vg.id, users[0].id)
+    assert f"von {unit.name} zu {vg.name}" in reader.get(link).text
+    unit.parent_id = og.id
+    db.commit()
+    assert unit.name not in reader.get(link).text
+    assert "Zuständige Einheit geändert" in reader.get(link).text
+
+
+def test_new_unit_history_columns_are_nullable_for_legacy_rows(tmp_path, monkeypatch):
+    from sqlalchemy import create_engine
+    from app import db as database
+
+    scratch = create_engine(f"sqlite:///{tmp_path / 'old.sqlite3'}")
+    try:
+        database.Base.metadata.create_all(scratch)
+        with scratch.begin() as conn:
+            conn.exec_driver_sql("DROP TABLE funding_events")
+            conn.exec_driver_sql("""CREATE TABLE funding_events (
+                id INTEGER NOT NULL PRIMARY KEY,
+                project_id VARCHAR(32) NOT NULL REFERENCES funding_projects(id) ON DELETE RESTRICT,
+                actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+                action VARCHAR(32) NOT NULL,
+                at DATETIME NOT NULL
+            )""")
+            conn.exec_driver_sql("INSERT INTO funding_events (id, project_id, action, at) VALUES (1, 'fixture', 'created', '2026-01-01')")
+        monkeypatch.setattr(database, "engine", scratch)
+        database._migrate()
+        database._migrate()
+        with scratch.connect() as conn:
+            assert conn.exec_driver_sql(
+                "SELECT action, previous_unit_id, next_unit_id FROM funding_events"
+            ).one() == ("created", None, None)
+            targets = {row[3]: (row[2], row[6]) for row in conn.exec_driver_sql(
+                "PRAGMA foreign_key_list(funding_events)"
+            ) if row[3] in ("previous_unit_id", "next_unit_id")}
+        assert targets == {"previous_unit_id": ("organizations", "SET NULL"),
+                           "next_unit_id": ("organizations", "SET NULL")}
+    finally:
+        scratch.dispose()
+
+
+def test_unit_change_rolls_back_audit_if_version_changes_during_request(db, funding_fixture, monkeypatch):
+    from app import routes_funding
+    from app.db import SessionLocal
+
+    vg, _, _, unit, _, users = funding_fixture
+    settings(module_funding="1")
+    c = connect(users[0])
+    link = post_project(c, vg.id, unit.id, "Test vor paralleler Änderung").headers["location"]
+    pid = link.rsplit("/", 1)[-1]
+    original_audit = routes_funding.audit
+
+    def audit_after_parallel_edit(session, project, user, action, **changes):
+        with SessionLocal() as parallel:
+            parallel.get(FundingProject, pid).title = "Parallel gespeichert"
+            parallel.commit()
+        original_audit(session, project, user, action, **changes)
+
+    monkeypatch.setattr(routes_funding, "audit", audit_after_parallel_edit)
+    csrf = csrf_of(c.get(link).text)
+    response = c.post(link + "/zustaendigkeit", data=dict(csrf=csrf, version=1, unit=vg.id))
+    assert response.status_code == 409 and "Parallel gespeichert" in response.text
+    project = db.get(FundingProject, pid)
+    assert project.unit_id == unit.id and project.version == 2
+    assert list(db.scalars(select(FundingEvent.action).where(FundingEvent.project_id == pid))) == ["created"]

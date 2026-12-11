@@ -44,6 +44,28 @@
     <dt>Antragstellende Körperschaft</dt><dd>{{ scope.bodies[project.applicant_id].name }}</dd>
     <dt>Zuständige Einheit</dt><dd class="mb-0">{{ scope.units[project.unit_id].name }}</dd>
   </dl>
+  {% if edit_unit %}
+  <section class="card card-body mb-3" aria-labelledby="funding-unit-heading">
+    <h2 class="h5" id="funding-unit-heading">Zuständige Einheit ändern</h2>
+    <p id="funding-unit-help" class="text-body-secondary">Die antragstellende Körperschaft bleibt gleich. Der Wechsel wird im Änderungsverlauf festgehalten.</p>
+    <form method="post" class="d-grid gap-3">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="version" value="{{ project.version }}">
+      <div><label class="form-label" for="funding-edit-unit">Neue zuständige Einheit</label>
+        <select class="form-select" id="funding-edit-unit" name="unit" aria-describedby="funding-unit-help" required>
+          {% for id, unit in scope.units.items() if scope.unit_body[id] == project.applicant_id %}
+          <option value="{{ id }}" {% if id == unit_choice %}selected{% endif %}>{{ unit.name }}</option>
+          {% endfor %}
+        </select></div>
+      <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-primary" type="submit">{{ "Nach Prüfung Einheit speichern" if unit_stale else "Zuständige Einheit speichern" }}</button>
+        <a class="btn btn-outline-secondary" href="{{ root }}/{{ project.id }}">Abbrechen</a>
+      </div>
+    </form>
+  </section>
+  {% elif project.applicant_id in scope.capture %}
+  <p><a class="btn btn-outline-secondary" href="{{ root }}/{{ project.id }}/zustaendigkeit">Zuständige Einheit ändern</a></p>
+  {% endif %}
   <section class="card card-body mb-3 text-break" aria-labelledby="procedure-heading">
     <h2 class="h5" id="procedure-heading">Förderverfahren</h2>
     {% if procedures %}
@@ -56,7 +78,7 @@
       {% endfor %}
     </ul>
     {% else %}<p class="text-body-secondary mb-0">Noch kein Förderverfahren erfasst.</p>{% endif %}
-    {% if project.applicant_id in scope.capture %}
+    {% if project.applicant_id in scope.capture and not edit_unit %}
     <details class="mt-3" {% if error %}open{% endif %}>
       <summary class="py-2 fw-semibold">Förderverfahren hinzufügen</summary>
       <form method="post" action="{{ root }}/{{ project.id }}/verfahren" class="d-grid gap-3 mt-2">
@@ -78,7 +100,14 @@
     <h2 class="h5" id="funding-history">Änderungsverlauf <small class="text-body-secondary">(letzte 30 Einträge)</small></h2>
     <ul class="list-group list-group-flush">
       {% for event, actor in events %}<li class="list-group-item px-0">{{ event.at|local }} ·
-        {{ "Vorhaben angelegt" if event.action == "created" else "Förderverfahren erfasst" }}{% if actor %} · {{ actor }}{% endif %}
+        {% if event.action == "unit_changed" %}
+          Zuständige Einheit geändert
+          {% if scope.unit_body.get(event.previous_unit_id) == project.applicant_id and scope.unit_body.get(event.next_unit_id) == project.applicant_id %}
+          (von {{ scope.units[event.previous_unit_id].name }} zu {{ scope.units[event.next_unit_id].name }})
+          {% endif %}
+        {% elif event.action == "created" %}Vorhaben angelegt
+        {% elif event.action == "procedure_added" %}Förderverfahren erfasst
+        {% else %}Weitere Änderung{% endif %}{% if actor %} · {{ actor }}{% endif %}
       </li>{% endfor %}
     </ul>
   </section>
