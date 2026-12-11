@@ -62,3 +62,13 @@ Wählen Sie die Belegart und geben Sie bei Bedarf eine Fundstelle sowie das
 Ausstellungs- und Eingangsdatum getrennt an. Es wird keine Kopie gespeichert.
 Der Entwurf ist nur mit Fördermandat und Leserecht für genau diese DMS-Datei
 sichtbar. Er bestätigt keinen Bescheid und setzt keine Frist.
+
+
+### Datum aus einem Bescheid vormerken
+
+Öffnen Sie beim verknüpften Bescheid oder Änderungsbescheid **Datum aus diesem Bescheid vormerken**.
+Tragen Sie ein dort ausdrücklich genanntes Kalenderdatum und seine eigene Fundstelle ein. Das Datum
+bleibt ein **unbestätigter Fristentwurf** und ist nur mit aktuellen Leserechten auf die verknüpfte
+DMS-Datei sichtbar. Ausstellungs- und Eingangsdatum sind keine Vorbelegungen. Ein weiterer Bescheid
+ersetzt keinen vorhandenen Eintrag. Relative Fristen werden hier nicht berechnet; die Vormerkung
+ändert weder Prüfvermerk noch Verfahrensstatus und legt keine Aufgabe oder Erinnerung an.
