@@ -65,13 +65,15 @@ class SignageRoom(Base):
 
 
 class SignageOffice(Base):
-    """Opt-in public staff directory; never expose encrypted voluntary profiles."""
+    """Canonical workplace assignment; visibility never implies profile-data access."""
     __tablename__ = "signage_offices"
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     room_id: Mapped[int] = mapped_column(ForeignKey("signage_rooms.id", ondelete="CASCADE"), index=True)
     is_primary: Mapped[bool] = mapped_column(Boolean, default=True)
     public: Mapped[bool] = mapped_column(Boolean, default=False)
+    # NULL preserves the legacy public decision; new assignments default on.
+    display_visible: Mapped[bool | None] = mapped_column(Boolean, default=True, nullable=True)
     __table_args__ = (UniqueConstraint("user_id", "room_id"),)
 
 

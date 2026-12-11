@@ -4,7 +4,7 @@
 {% block head %}<link rel="stylesheet" href="/static/workspace-heading.css"><link rel="stylesheet" href="/static/signage.css"><link rel="stylesheet" href="/static/signage-workspace.css"><link rel="stylesheet" href="/static/signage-rooms.css">{% endblock %}
 {% block content %}
 <main class="sg-workspace sg-room-directory">
-  {{ m.workspace_header("Alle Räume & Personen", "Wähle links ein Zimmer und ordne rechts mehrere Mitarbeitende in einem Schritt zu. Die öffentliche Sichtbarkeit entscheidet jede Person selbst in ihrem Profil.", "fa-door-open", title_id="sg-workspace-title", section="TAKT · DIGITAL SIGNAGE") }}
+  {{ m.workspace_header("Alle Räume & Personen", "Wähle links ein Zimmer und ordne rechts mehrere Mitarbeitende in einem Schritt zu. Mitarbeitende können ihren Namen auf Anzeigen im eigenen Profil ausblenden.", "fa-door-open", title_id="sg-workspace-title", section="TAKT · DIGITAL SIGNAGE") }}
   {% set section = 'rooms' %}{% include "_signage_nav.html" %}
   <div class="sg-room-layout">
     <section class="sg-panel sg-room-list" aria-labelledby="sg-rooms-title">
@@ -51,7 +51,7 @@
       <section class="sg-panel sg-room-assignment" aria-labelledby="sg-selected-room">
         <div class="sg-panel-head"><div><span class="sg-eyebrow">{{ building.name }} · {{ floor.name }}</span>
           <h2 id="sg-selected-room">{{ room.number }} · {{ room.name or 'Raum' }}</h2>
-          <p>{{ assigned|length }} Personen zugeordnet · öffentlicher Eintrag nur nach persönlicher Freigabe</p>
+          <p>{{ assigned|length }} Personen zugeordnet · Raum und Namen haben getrennte Sichtbarkeit</p>
         </div>
           <a class="btn btn-sm btn-outline-secondary" href="/signage/buildings?select=room:{{ room.id }}">Raum bearbeiten</a>
         </div>
@@ -82,7 +82,7 @@
                 <strong>{{ person.name }}</strong><small>{{ person.email }}</small>
                 <div class="sg-occupant-badges">
                   {% if office.is_primary %}<span class="sg-pill sg-pill-neutral">Hauptbüro</span>{% endif %}
-                  <span class="sg-pill {{ 'sg-pill-success' if office.public else 'sg-pill-neutral' }}">{{ 'Öffentlich freigegeben' if office.public else 'Nur intern' }}</span>
+                  <span class="sg-pill {{ 'sg-pill-success' if office.public else 'sg-pill-neutral' }}">{{ 'Zusatzfreigabe für Link/Gerät' if office.public else 'Keine Zusatzfreigabe' }}</span>
                 </div>
               </div>
               <div class="sg-occupant-actions">
@@ -105,7 +105,7 @@
           {% endif %}
         </div>
       </section>
-      <p class="sg-room-privacy"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i>Zuordnen ist nicht Veröffentlichen: Ein Mitarbeitendenname erscheint auf einem öffentlichen Wegweiser erst nach ausdrücklicher Freigabe im persönlichen Profil. Diese Freigabe kann jederzeit widerrufen werden.</p>
+      <p class="sg-room-privacy"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i>Neue Zuordnungen können auf bereits öffentlich freigegebenen Anzeigen für veröffentlichte Räume erscheinen. Die Zugeordneten können ihren Namen selbst ausblenden. Die Raumfreigabe bleibt davon unberührt.</p>
     {% else %}
       <section class="sg-panel"><h2>Raum auswählen</h2><p>Wähle links ein Zimmer, um Personen zuzuordnen oder bestehende Belegungen zu bearbeiten.</p></section>
     {% endif %}

@@ -24,7 +24,7 @@
 {% macro target_details(point, location_shown=false) %}
     <strong class="sd-target-name">{{ point.label }}</strong>
     {% if point.people %}
-    <ul class="sd-target-people" aria-label="Öffentlich freigegebene Ansprechpersonen">
+    <ul class="sd-target-people" aria-label="Auf dieser Anzeige sichtbare Ansprechpersonen">
       {% for person in point.people %}<li>{{ person }}</li>{% endfor %}
     </ul>
     {% endif %}

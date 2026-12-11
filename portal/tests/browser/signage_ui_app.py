@@ -43,8 +43,9 @@ with SessionLocal() as db:
     db.add_all([start, destination])
     db.flush()
     db.add(SignageWayEdge(from_node_id=start.id, to_node_id=destination.id))
-    # Public names are independently consented; private assignments are
-    # created in the browser test and must remain absent on the kiosk.
+    # A legacy explicit public name still appears in the directory even
+    # before the destination is released. Browser-created assignments are
+    # eligible only after the separate room publication.
     public_user = db.scalar(select(User).where(User.email == "anja-sg@example.org"))
     db.add(SignageOffice(user_id=public_user.id, room_id=room.id,
                          public=True, is_primary=True))
@@ -93,4 +94,6 @@ with SessionLocal() as db:
                                       ends_at=now+timedelta(hours=1), published=True, mode="overlay"))
     db.add(SignageScreen(id=107, name="Deaktivierte Testanzeige", kind="info",
                          visibility="public", enabled=False))
+    db.add(SignageScreen(id=108, name="Besucherverzeichnis Test", kind="directory",
+                         visibility="public", layout_json='["directory"]'))
     db.commit()

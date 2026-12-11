@@ -198,7 +198,7 @@ def test_room_rename_updates_live_projection_without_republishing(place):
     assert "Bürgerbüro Passiv" not in page
 
 
-def test_passive_building_floor_and_corridor_render_only_opted_in_people(place):
+def test_passive_building_floor_and_corridor_honor_exclusions(place):
     """Root cause: passive room projection previously ignored consented offices."""
     from app.signage_models import SignageOffice
     from test_signage_rooms_picker import _person
@@ -215,7 +215,7 @@ def test_passive_building_floor_and_corridor_render_only_opted_in_people(place):
         db.add_all([
             SignageOffice(user_id=acker, room_id=room, public=True, is_primary=True),
             SignageOffice(user_id=zander, room_id=room, public=True, is_primary=True),
-            SignageOffice(user_id=private, room_id=room, public=False, is_primary=True),
+            SignageOffice(user_id=private, room_id=room, public=False, display_visible=False, is_primary=True),
             SignageOffice(user_id=inactive, room_id=room, public=True, is_primary=True),
         ])
         db.get(User, inactive).active = False
@@ -240,11 +240,11 @@ def test_passive_building_floor_and_corridor_render_only_opted_in_people(place):
         assert "Berta Acker" in html and "Anton Zander" in html
         assert html.index("Berta Acker") < html.index("Anton Zander")
         assert "Clara Privat" not in html and "Emil Inaktiv" not in html
-        assert "Öffentlich freigegebene Ansprechpersonen" in html
+        assert "Auf dieser Anzeige sichtbare Ansprechpersonen" in html
 
     # Consent revoked: the *next request* must no longer contain the name.
     with SessionLocal() as db:
-        db.scalar(select(SignageOffice).where(SignageOffice.user_id == acker)).public = False
+        db.scalar(select(SignageOffice).where(SignageOffice.user_id == acker)).display_visible = False
         db.commit()
     html = client().get(f"/signage/view/{screen_id}").text
     assert "Berta Acker" not in html and "Anton Zander" in html
@@ -315,3 +315,132 @@ def test_room_first_display_omits_placeholder_direction(place, design):
     assert "sd-target-has-direction sd-target-has-room" in directed
     assert 'class="sd-target-arrow"' in directed and "Rechts" in directed
     assert '<th scope="col" class="sd-target-direction-cell">Richtung</th>' in directed
+
+
+
+def test_public_default_and_account_opt_out_survive_room_moves(place):
+    from sqlalchemy import null
+    from app import signage, signage_offices
+    from app.signage_models import SignageOffice, SignageDevice, SignageLink, SignagePublicDestination
+    from conftest import login
+    from test_signage_rooms_picker import _person
+
+    admin = _admin()
+    screen_id, _ = _setup(admin, place, "sign_building")
+    _, floor, room, _ = place
+    public_url = f"/signage/view/{screen_id}"
+    new = _person("Neuzugang Sichtbar", "display-optout-move")
+    legacy_hidden = _person("Alt Zurückgezogen", "display-legacy-hidden")
+    legacy_public = _person("Alt Freigegeben", "display-legacy-public")
+    token = "synthetic-test-token-for-display-00000"
+    with SessionLocal() as db:
+        signage_offices.assign(db, user_id=new, room_id=room)
+        db.add_all([
+            SignageOffice(user_id=legacy_hidden, room_id=room, public=False, display_visible=null()),
+            SignageOffice(user_id=legacy_public, room_id=room, public=True, display_visible=null()),
+        ])
+        device = SignageDevice(screen_id=screen_id, name="Testgerät", secret_hash=signage.digest(token))
+        moved_room = SignageRoom(floor_id=floor, number="P-MOVE", name="Raummarker nach Umzug")
+        db.add_all([device, moved_room]); db.flush()
+        device_id, moved_id = device.id, moved_room.id
+        db.add(SignagePublicDestination(room_id=moved_id, label="Raummarker nach Umzug"))
+        db.commit()
+
+    browser = client()
+    html = browser.get(public_url).text
+    assert "Neuzugang Sichtbar" in html and "Alt Freigegeben" in html
+    assert "Alt Zurückgezogen" not in html and "Bürgerbüro Passiv" in html
+    headers = {"Authorization": f"Bearer {token}"}
+    paths = [f"/signage/api/device/{device_id}/{suffix}" for suffix in ("display", "manifest")]
+    for path in paths:
+        assert browser.get(path).status_code == 403
+        response = browser.get(path, headers=headers)
+        assert response.status_code == 200 and "Neuzugang Sichtbar" in response.text
+
+    own = login("display-optout-move-sgpicker@example.org", "person-pass-123")
+    profile = own.get("/profile")
+    assert "Namen überall ausblenden" in profile.text
+    preference = "/profile/signage/name-visibility"
+    assert own.post(preference, data={"signage_names_visible": "0"}).status_code == 400
+    assert own.post(preference, data={"csrf": csrf_of(profile.text), "signage_names_visible": "0"}).status_code == 303
+
+    with SessionLocal() as db:
+        old = db.scalar(select(SignageOffice).where(SignageOffice.user_id == new))
+        signage_offices.remove(db, old)
+        signage_offices.assign(db, user_id=new, room_id=moved_id)
+        signage_offices.assign(db, user_id=new, room_id=room)
+        db.commit()
+    assert "Neuzugang Sichtbar" not in browser.get(public_url).text
+    assert "Raummarker nach Umzug" in browser.get(public_url).text
+    assert "Neuzugang Sichtbar" not in admin.get(f"/signage/{screen_id}/preview").text
+    assert "Neuzugang Sichtbar" not in browser.get(paths[1], headers=headers).text
+
+    assert own.post(preference, data={"csrf": csrf_of(own.get("/profile").text),
+                                      "signage_names_visible": "1"}).status_code == 303
+    assert "Neuzugang Sichtbar" in browser.get(public_url).text
+    with SessionLocal() as db:
+        screen = db.get(SignageScreen, screen_id)
+        screen.visibility = "private"
+        db.commit()
+    assert browser.get(public_url).status_code == 404
+    assert "Neuzugang Sichtbar" in admin.get(f"/signage/{screen_id}/preview").text
+    assert "Neuzugang Sichtbar" not in browser.get(paths[1], headers=headers).text
+
+    link_token = "synthetic-test-token-for-link-00000001"
+    with SessionLocal() as db:
+        db.get(SignageScreen, screen_id).visibility = "link"
+        db.add(SignageLink(screen_id=screen_id, token_hash=signage.digest(link_token),
+                           expires_at=utcnow() + timedelta(hours=1)))
+        db.commit()
+    link_browser = client()
+    assert link_browser.get(f"/signage/access/{screen_id}").status_code == 404
+    linked = link_browser.get(f"/signage/l/{screen_id}/{link_token}", follow_redirects=True)
+    assert linked.status_code == 200
+    assert "Alt Freigegeben" in linked.text and "Neuzugang Sichtbar" not in linked.text
+
+    with SessionLocal() as db:
+        screen = db.get(SignageScreen, screen_id)
+        screen.visibility = "public"
+        db.delete(db.get(SignagePublicDestination, room))
+        db.delete(db.get(SignagePublicDestination, moved_id))
+        db.commit()
+    html = browser.get(public_url).text
+    assert "Neuzugang Sichtbar" not in html and "Raummarker nach Umzug" not in html
+    assert "Raummarker nach Umzug" not in browser.get(paths[1], headers=headers).text
+
+    preview_url = f"/signage/{screen_id}/preview"
+    assert "Neuzugang Sichtbar" not in admin.get(preview_url).text
+    with SessionLocal() as db:
+        db.get(SignageScreen, screen_id).visibility = "private"
+        db.commit()
+    preview = admin.get(preview_url).text
+    assert "Neuzugang Sichtbar" in preview and "Raummarker nach Umzug" in preview
+    assert "Neuzugang Sichtbar" not in browser.get(preview_url, follow_redirects=False).text
+    assert "Neuzugang Sichtbar" not in browser.get(paths[1], headers=headers).text
+    assert own.post(preference, data={"csrf": csrf_of(own.get("/profile").text),
+                                      "signage_names_visible": "0"}).status_code == 303
+    preview = admin.get(preview_url).text
+    assert "Neuzugang Sichtbar" not in preview and "Raummarker nach Umzug" not in preview
+
+
+def test_signage_upgrade_does_not_promote_legacy_flags(tmp_path, monkeypatch):
+    from sqlalchemy import create_engine
+    from app import db as database
+
+    scratch = create_engine(f"sqlite:///{tmp_path / 'legacy.sqlite3'}")
+    try:
+        database.Base.metadata.create_all(scratch)
+        with scratch.begin() as conn:
+            conn.exec_driver_sql("ALTER TABLE signage_offices DROP COLUMN display_visible")
+            conn.exec_driver_sql("ALTER TABLE users DROP COLUMN signage_names_visible")
+            conn.exec_driver_sql("INSERT INTO signage_offices VALUES (1, 1, 1, 1, 0), (2, 2, 1, 1, 1)")
+        monkeypatch.setattr(database, "engine", scratch)
+        database._migrate()
+        database._migrate()
+        with scratch.connect() as conn:
+            rows = conn.exec_driver_sql("SELECT public, display_visible FROM signage_offices ORDER BY id").all()
+            columns = conn.exec_driver_sql("PRAGMA table_info(users)").all()
+        assert rows == [(0, None), (1, None)]
+        assert next(row for row in columns if row[1] == "signage_names_visible")[3:5] == (1, "1")
+    finally:
+        scratch.dispose()

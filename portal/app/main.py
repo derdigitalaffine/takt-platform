@@ -1963,7 +1963,7 @@ def _profile_page(request, user, db, details=None, profile_error=""):
             .order_by(SignageOffice.is_primary.desc(), SignageRoom.number)).all()
         signage_offices = [dict(id=office.id, room=room.number, room_name=room.name,
                                  floor=floor.name, building=building.name, public=office.public,
-                                 is_primary=office.is_primary)
+                                 display_visible=office.display_visible, is_primary=office.is_primary)
                            for office, room, floor, building in rows]
         from . import signage_offices as signage_workplaces
         signage_room_choices = signage_workplaces.available_room_choices(db, user)

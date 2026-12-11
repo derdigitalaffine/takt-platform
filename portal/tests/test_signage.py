@@ -391,14 +391,14 @@ def test_self_service_public_office_opt_in_and_revocation():
     view = c.get("/profile")
     assert view.status_code == 200
     assert "Profilbüro Rathaus" in view.text
-    assert "Nicht öffentlich" in view.text
+    assert "Namen überall ausblenden" in view.text
     csrf = csrf_of(view.text)
     response = c.post(f"/profile/signage/office/{office_id}/visibility",
                       data={"csrf": csrf, "public": "1"})
     assert response.status_code == 303
     with SessionLocal() as db:
         assert db.get(SignageOffice, office_id).public is True
-    assert "Im Besucherwegweiser sichtbar" in c.get("/profile").text
+    assert "Namensanzeige erlaubt" in c.get("/profile").text
     assert c.post(f"/profile/signage/office/{office_id}/visibility",
                   data={"csrf": csrf, "public": "0"}).status_code == 303
     with SessionLocal() as db:

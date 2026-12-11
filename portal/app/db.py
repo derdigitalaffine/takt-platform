@@ -86,6 +86,7 @@ class User(Base):
     email_code_expires: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # Krankmelder: eigene Meldungen unter „Meine Krankmeldungen“ führen (freiwillig, siehe krank.py)
     krank_history: Mapped[bool] = mapped_column(Boolean, default=False)
+    signage_names_visible: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"))
     sub_confirm: Mapped[bool] = mapped_column(Boolean, default=False)   # Vertretungen für mich erst nach Zustimmung
 
     meetings: Mapped[list["Meeting"]] = relationship(back_populates="owner")
@@ -3080,6 +3081,8 @@ DEFAULT_SETTINGS = {
 
 # Spalten, die in späteren Versionen dazukamen (SQLite: ALTER TABLE ADD COLUMN)
 _NEW_COLUMNS = {
+    # NULL means old data: "public = false" may be an explicit revocation.
+    "signage_offices": {"display_visible": "BOOLEAN"},
     "funding_events": {
         "previous_unit_id": "INTEGER REFERENCES organizations(id) ON DELETE SET NULL",
         "next_unit_id": "INTEGER REFERENCES organizations(id) ON DELETE SET NULL",
@@ -3184,6 +3187,7 @@ _NEW_COLUMNS = {
                         "cancel_rule": "VARCHAR(8) NOT NULL DEFAULT ''", "cancel_days": "INTEGER NOT NULL DEFAULT 0"},
     "resource_photos": {"thumb": "VARCHAR(80) NOT NULL DEFAULT ''", "caption": "VARCHAR(300) NOT NULL DEFAULT ''"},
     "users": {
+        "signage_names_visible": "BOOLEAN NOT NULL DEFAULT 1",
         "profile_data_enc": "TEXT",
         "email_signature_enc": "TEXT",
         "password_set": "BOOLEAN NOT NULL DEFAULT 1",
