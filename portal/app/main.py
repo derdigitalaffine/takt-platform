@@ -3311,6 +3311,7 @@ from . import routes_seminar_transfer  # noqa: E402,F401
 from . import routes_task_boards  # noqa: E402,F401
 
 from . import routes_organization  # noqa: E402,F401
+from . import routes_staff_profiles  # noqa: E402,F401
 
 from . import routes_leave  # noqa: E402,F401
 

@@ -34,6 +34,14 @@ Es gibt keine öffentliche Profilabfrage und kein neues personenbezogenes Benutz
 
 **Alle freiwilligen Angaben löschen** entfernt auch die Zustimmung zur Vorbelegung. Schon abgesendete Formularantworten und deren Nachweise bleiben erhalten. Sobald eine Person Profilangaben als Formularantwort absendet, gelten die Rechte und Aufbewahrungsregeln dieses Formulars/Vorgangs. Die Angaben sind Selbstauskünfte und vergeben weder Gruppenmitgliedschaften noch Freigabezuständigkeiten.
 
+## Dienstliche Angaben für andere Personen pflegen
+
+Die Portaladministration öffnet unter **Administration → Benutzer & Gruppen** bei einem aktiven Konto die Aktion **Dienstprofil**. Dort lassen sich Diensttelefon, Funktion und die Dienstanschrift bearbeiten. Private Angaben, Vorbelegefreigabe, Anmeldedaten und Kontorechte werden weder angezeigt noch überschrieben. Büro- und Raumzuordnungen werden weiterhin in **Anzeigen & Wegweiser → Standorte → Raumzuordnung** gepflegt, nicht im Dienstprofil dupliziert.
+
+Für die Delegation vergibt die Portaladministration unter **Organisation → Bereichsrollen** das Recht **Dienstliche Profile bearbeiten** direkt an eine Person. Ohne **Einschließlich Untereinheiten** gilt es nur für die gewählte Einheit; darunterliegende Körperschaften werden auch mit Untereinheiten nicht eingeschlossen. Berechtigte öffnen die Aktion **Dienstprofil** in der Personenliste ihrer Einheit. Es zählen nur aktive Konten mit Hauptzuordnung im Bereich; Zusatzzuordnungen reichen nicht. Führungskräfte mit der Rolle „Leitung“ erhalten das Recht nicht automatisch. Administrationskonten, Leitungen, Stellvertretungen und andere Personen mit diesem Bearbeitungsrecht können nur über die Portaladministration bearbeitet werden.
+
+Änderungen werden mit bearbeitender Person, betroffenem Konto und Feldnamen protokolliert, nicht mit Feldwerten. Bei zwischenzeitlich gespeichertem Profil ist erst neu zu laden; private Angaben und Zustimmungen werden beim Speichern erhalten. Eine konfigurierte OIDC-Synchronisierung kann Felder weiterhin wie bisher aktualisieren.
+
 ## OIDC-Anbindung und weitere Identitätsstandards
 
 **Die OIDC-Anmeldung über Nextcloud oder einen konfigurierten OIDC-Anbieter ist vorhanden.** Einrichtung und Grenzen stehen unter [Nextcloud / OIDC](NEXTCLOUD-OIDC.md). Die Administration kann ausgewählte Profilfelder aus Anbieter-Claims aktualisieren; andere freiwillige Angaben und die Zustimmung zur Formularvorbelegung bleiben erhalten. SCIM-Provisionierung ist nicht implementiert. Die Tabelle beschreibt mögliche Standardzuordnungen; sie bedeutet nicht, dass alle Felder automatisch synchronisiert werden.

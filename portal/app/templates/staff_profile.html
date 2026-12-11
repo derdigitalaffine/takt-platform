@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Dienstliche Angaben · {{brand}}{% endblock %}
+{% block content %}
+<div class="mb-4">
+  <a href="{{back_url}}" class="btn btn-outline-secondary mb-3">Zurück</a>
+  <h1 class="h3">Dienstliche Angaben: {{staff_name}}</h1>
+  <p class="text-secondary">Bearbeiten Sie hier nur arbeitsbezogene Kontakt- und Standortdaten. Konto, organisatorische Zuordnung, Signage-Räume, private Angaben und persönliche Freigaben bleiben unverändert.</p>
+</div>
+{% if error %}<p role="alert" class="alert alert-danger">{{error}}</p>{% endif %}
+<form method="post" action="/admin/staff-profile/{{staff_id}}">
+  <input type="hidden" name="csrf" value="{{csrf}}">
+  <input type="hidden" name="revision" value="{{revision}}">
+  {% for title, fields in field_groups %}
+  <fieldset class="card card-body mb-3">
+    <legend class="h5">{{title}}</legend>
+    <div class="row g-3">
+    {% for key, label, kind, limit, autocomplete in fields %}
+      <div class="col-md-6">
+        <label class="form-label" for="staff-profile-{{key}}">{{label}}</label>
+        <input id="staff-profile-{{key}}" class="form-control" name="{{key}}" type="{{kind}}" value="{{values[key]}}" maxlength="{{limit}}" autocomplete="off">
+      </div>
+    {% endfor %}
+    </div>
+  </fieldset>
+  {% endfor %}
+  <button class="btn btn-primary" type="submit">Dienstliche Angaben speichern</button>
+</form>
+{% endblock %}

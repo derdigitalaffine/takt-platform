@@ -58,7 +58,7 @@
             {% if entry.can_roles %}
               <p class="fw-semibold small mb-2">Bereichsrollen (Mehrfachauswahl)</p>
               <div class="org-role-picker">
-                {% for key,desc in org_roles.items() %}
+                {% for key,desc in org_roles.items() if key != "staff_profile" or (user.is_admin and not person.is_admin and user.id != person.id) %}
                   {% set grant=entry.grants.get(key) %}
                   <div class="org-role-choice">
                     <label class="form-check mb-1">
