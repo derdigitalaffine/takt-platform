@@ -87,6 +87,14 @@ def source_key(kind, key, due):
     return "kita_be:" + hashlib.sha256(f"{kind}:{key}:{due or ''}".encode()).hexdigest()
 
 
+def annual_matches(task,key,year):
+    """Year identity is the original source key, not the editable task deadline."""
+    from datetime import date
+    try: due=date(int(year),5,31)
+    except (ValueError,TypeError): return False
+    return task.source_key==source_key("anpassung",key,due)
+
+
 def sync_reminder(db, row):
     """Own only the reminder created for this source. Manual reminders are untouched."""
     link = db.get(KitaTaskLink, row.id)
@@ -128,7 +136,10 @@ def create(db, user, data, kind, key, now, values):
     kid, title, s, lead = item(data, kind, key, now, values.get("year"))
     due = s["due"]
     sk = source_key(kind, key, due)
-    existing = db.scalar(select(Task).join(KitaTaskLink, Task.id == KitaTaskLink.task_id).where(KitaTaskLink.collection == kind, KitaTaskLink.item_key == key, Task.status.not_in(["done", "cancelled"]), Task.archived_at.is_(None)).limit(1))
+    query=select(Task).join(KitaTaskLink, Task.id == KitaTaskLink.task_id).where(KitaTaskLink.collection == kind, KitaTaskLink.item_key == key, Task.status.not_in(["done", "cancelled"]), Task.archived_at.is_(None))
+    if kind=="anpassung":
+        query=query.where(Task.source_key==sk)
+    existing = db.scalar(query.limit(1))
     if not existing:
         existing = db.scalar(select(Task).where(Task.source_key == sk))
     if existing:
@@ -139,4 +150,6 @@ def create(db, user, data, kind, key, now, values):
         db.add(KitaTaskLink(task_id=row.id, collection=kind, item_key=key, lead_kind=lead))
         db.flush()
         sync_reminder(db, row)
+        from .kita_be_journal import record
+        record(db,user,"task_create",kind,key,kid,f"Aufgabe #{row.id} · {row.responsible_name}")
     return row, True

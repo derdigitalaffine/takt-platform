@@ -5,4 +5,4 @@
 {%- endmacro %}
 {% macro state_icon(tone,cls='') -%}{{ icon({'danger':'fa-circle-exclamation','warning':'fa-clock','info':'fa-hourglass-half','success':'fa-circle-check','secondary':'fa-circle-minus'}.get(tone,'fa-circle-info'),cls) }}{%- endmacro %}
 {% macro help(message) -%}<button type="button" class="kita-help" data-kita-tip title="{{ message }}" aria-label="{{ message }}">{{ icon('fa-circle-question') }}</button>{%- endmacro %}
-{% macro mail_action(url, label='E-Mail') -%}<a class="btn btn-sm btn-outline-secondary" href="{{ url }}" data-kita-tip title="E-Mail-Entwurf zur Anforderung oder Abstimmung öffnen; noch kein Versand" aria-label="E-Mail-Entwurf öffnen">{{ icon('fa-envelope','me-1') }}{{ label }}</a>{%- endmacro %}
+{% macro mail_action(url, label='E-Mail') -%}<a class="btn btn-sm btn-outline-secondary" href="{{ action_href(url, action_back) }}" data-kita-tip title="E-Mail-Entwurf zur Anforderung oder Abstimmung öffnen; noch kein Versand" aria-label="E-Mail-Entwurf öffnen">{{ icon('fa-envelope','me-1') }}{{ label }}</a>{%- endmacro %}
