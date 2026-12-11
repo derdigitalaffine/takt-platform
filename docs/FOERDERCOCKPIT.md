@@ -14,16 +14,24 @@ Versand an Fördergeber.
 1. Im bestehenden Modulmenü „Fördercockpit“ einschalten. Neuinstallationen und
    Updates lassen es aus. Die Daten bleiben beim Abschalten erhalten.
 2. Unter „Organisation“ als Portaladministrator einer **aktiven Person** an der
-   **antragstellenden Körperschaft** die Rolle „Fördercockpit: lesen“ oder
-   „Fördercockpit: erfassen“ geben. Das Mandat ist persönlich und wird nicht
-   vererbt: Ein Mandat der Verbandsgemeinde umfasst keine Ortsgemeinde. Ein
-   Amt kann nur als zuständige Einheit der jeweils nächsten Körperschaft
-   ausgewählt werden. Die Moduladministration allein darf keine Vorhaben lesen.
+   **antragstellenden Körperschaft** das passende Mandat geben: „Fördercockpit:
+   lesen“, „Fördercockpit: erfassen“ oder „Fördercockpit: prüfen“. Die Mandate
+   werden nicht vererbt: Ein Mandat der Verbandsgemeinde umfasst keine
+   Ortsgemeinde. Die Moduladministration allein darf keine Vorhaben lesen.
 3. Über „Formulare & Vorgänge“ das Fördercockpit öffnen. Mandatsträger filtern
-   nach Titel/Körperschaft. Mit Erfassungsmandat ein Vorhaben anlegen und im
-   Detail ein Förderverfahren mit Förderprogramm, Fördergeber und optionalem
-   Aktenzeichen hinzufügen. Prüfen Sie ähnliche vorhandene Einträge vorher
-   selbst; Ähnlichkeiten werden nicht automatisch zusammengeführt.
+   nach Titel/Körperschaft; beim Blättern bleiben die Filter erhalten. Mit
+   Erfassungsmandat ein Vorhaben und seine Förderverfahren anlegen. Ähnliche
+   Einträge werden nicht automatisch zusammengeführt. Pro Verfahren können
+   der interne Status und eine manuell geprüfte HTTPS-Programmquelle gepflegt
+   werden. TAKT ruft die Quelle nicht ab und leitet keine Frist daraus ab.
+4. Über „Federführung und Vertretung bearbeiten“ eine aktive Person der
+   zuständigen Einheit mit Erfassungsmandat für die Körperschaft hinterlegen.
+   Die optionale Vertretung muss eine andere berechtigte Person sein. Die
+   Eintragung ändert keine Berechtigung und löst keine Nachricht aus.
+5. Mit Prüfmandat den aktuellen Vorhabenstand im Detail über „Prüfung intern
+   vermerken“ dokumentieren. Wer in derselben Körperschaft auch erfassen
+   darf, kann dort keinen Prüfvermerk setzen. Spätere Änderungen lassen
+   frühere Vermerke im Verlauf; der neue Stand ist erneut zu prüfen.
 
 Die Entwicklung ist additiv und hat noch keine Freigabe für reale Bestände.
 Die zuständige Einheit kann mit Erfassungsmandat innerhalb derselben
@@ -31,6 +39,13 @@ Körperschaft geändert werden. Der Verlauf protokolliert Zeitpunkt, Person und
 beide Organisationsreferenzen. Namen werden nur aufgelöst, solange beide
 Einheiten weiterhin derselben Körperschaft zugeordnet und aktiv sind.
 
-Persönliche Federführung und Vertretung, gesonderte Prüfung und
-Bestätigung, Quellen und Fristen, Akten-/Aufgabenverknüpfungen, Nachweise und
-Pilotabnahme sind weitere Schritte. Der Verlauf ersetzt kein förmliches Aktenjournal.
+Beim Wechsel der zuständigen Einheit werden die personellen Zuordnungen
+aufgehoben. Verlieren hinterlegte Personen ihre aktiven Voraussetzungen,
+erscheint „Zuordnung prüfen“. Bei einem Mandatsentzug greifen die verbliebenen
+Rechte auch in einer bereits angemeldeten Sitzung: Leserecht erlaubt weiterhin
+das Lesen, aber keine Erfassung oder Prüfung.
+
+Interne Prüfvermerke sind keine Bestätigung eines Bescheids und keine
+rechtliche Fristfeststellung. Bescheidbelege, Fristen, DMS- und
+Aufgabenverknüpfungen sowie Nachweise und Pilotabnahme folgen separat. Der
+Verlauf ersetzt kein förmliches Aktenjournal.

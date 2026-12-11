@@ -8,14 +8,14 @@ haben. Die Erfassung in TAKT reicht keinen Antrag beim Fördergeber ein.
 
 1. Melden Sie sich im Portal an und öffnen Sie **Formulare & Vorgänge →
    Fördercockpit**. Die Liste zeigt nur Vorhaben der Körperschaften, für die Sie
-   ein Fördermandat haben. Sie können nach Titel und Körperschaft filtern.
+   ein Fördermandat haben. Titelsuche und Körperschaftsfilter bleiben beim
+   Blättern erhalten.
 2. Wählen Sie mit Erfassungsmandat **Fördervorhaben anlegen**. Geben Sie Titel,
    antragstellende Körperschaft und eine ihrer zuständigen Einheiten an.
 3. Öffnen Sie das gespeicherte Vorhaben. Über **Förderverfahren hinzufügen**
    erfassen Sie das Förderprogramm, den Fördergeber und bei Bedarf das
    Aktenzeichen. Vergleichen Sie vorher die vorhandenen Einträge; ähnliche
    Verfahren werden nicht automatisch zusammengeführt.
-
 4. Mit **Zuständige Einheit ändern** übergeben Sie das Vorhaben bei Bedarf
    an eine andere aktive Einheit derselben Körperschaft. Der Wechsel erscheint
    unter **Änderungsverlauf**. Wenn sich das Vorhaben zwischenzeitlich geändert
@@ -24,8 +24,8 @@ haben. Die Erfassung in TAKT reicht keinen Antrag beim Fördergeber ein.
 ## Wer sieht was?
 
 Das Modul ist zunächst ausgeschaltet und hat keine öffentliche Modul-Domain.
-Die Portaladministration kann es aktivieren und Lese- oder Erfassungsmandate
-für einzelne Beschäftigte an einer Körperschaft vergeben. Ein Mandat der VG
+Die Portaladministration kann es aktivieren und Lese-, Erfassungs- oder
+Prüfmandate für einzelne Beschäftigte an einer Körperschaft vergeben. Ein Mandat der VG
 gilt nicht automatisch für deren Ortsgemeinden. Die technische Administration
 allein berechtigt nicht zur Einsicht in die Vorhaben.
 
@@ -51,4 +51,4 @@ Mit Erfassungsmandat können Sie im Vorhaben eine Federführung und optional ein
 
 Das persönliche Prüfmandat gilt nur in der zugewiesenen Körperschaft. Mit **Prüfung intern vermerken** wird der gelesene Vorhabenstand im Verlauf dokumentiert. Wer in derselben Körperschaft auch ein Erfassungsmandat hat, kann dort keinen Prüfvermerk setzen. Änderungen am Vorhaben lassen den alten Vermerk im Verlauf, der neue Stand ist erneut zu prüfen. Das ist weder eine Bewilligung noch eine Einreichung oder Bestätigung einer rechtlichen Frist.
 
-Bei längeren Trefferlisten blätterst du unter den Vorhaben weiter. Titelsuche und ausgewählte Körperschaft bleiben beim Seitenwechsel erhalten.
+Wenn Ihr Mandat geändert wird, gelten die neuen Rechte auch ohne erneute Anmeldung. Ein verbleibendes Lesemandat erlaubt keine Erfassung oder Prüfung.
