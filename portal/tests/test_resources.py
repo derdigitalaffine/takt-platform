@@ -650,3 +650,69 @@ def test_public_quote_without_applicable_tariff_shows_no_fallback_price():
     admin_page = admin.get(f"/resources/{rid}/book")
     q = admin.post(path + "/quote?staff=1", data={**body, "csrf": csrf_of(admin_page.text)}).json()
     assert q["ok"] and q["total_cents"] == 19000
+
+
+def test_move_cannot_keep_a_total_below_the_new_deposit(monkeypatch):
+    rid = make_resource("Saal bisheriger Gesamtpreis", units="day", mode="instant", price_day=10000)
+    target = make_resource("Saal höhere Kaution", units="day", mode="instant", price_day=10000, deposit_cents=15000)
+    bid = _staff_booking(rid, day(24), email="")
+    calls = []
+    monkeypatch.setattr(rs, "_rebalance", lambda *args: calls.append("payment") or "")
+    monkeypatch.setattr(rs, "sync_dms", lambda *args, **kwargs: calls.append("dms"))
+    monkeypatch.setattr(res_wait, "offer_next", lambda *args: calls.append("waitlist"))
+    admin = login(*ADMIN)
+    csrf = csrf_of(admin.get("/resources/planner").text)
+    response = admin.post(f"/resources/bookings/{bid}/move", data={
+        "csrf": csrf, "date": day(30).isoformat(), "resource": str(target), "keep_price": "1",
+    })
+    assert response.status_code == 409 and "Kaution" in response.json()["error"]
+    assert calls == []
+    with SessionLocal() as db:
+        b = db.get(ResourceBooking, bid)
+        assert b.resource_id == rid and b.deposit_cents == 0 and b.total_cents == 10000
+        assert to_local(b.starts_at).date() == day(24) and b.payment.amount_cents == 10000
+
+
+@pytest.mark.parametrize(("price", "message"), [
+    ("49,99", "mindestens die Kaution"), ("0", "mindestens die Kaution"),
+    ("nicht lesbar", "gültigen Gesamtpreis"),
+    ("9" * 400, "gültigen Gesamtpreis"),
+])
+def test_edit_invalid_total_leaves_booking_and_payments_untouched(price, message, monkeypatch):
+    rid = make_resource("Saal geprüfter Gesamtpreis", units="day", mode="instant", price_day=10000, deposit_cents=5000)
+    bid = _staff_booking(rid, day(26), email="")
+    calls = []
+    monkeypatch.setattr(rs, "_rebalance", lambda *args: calls.append("payment") or "")
+    monkeypatch.setattr(rs, "sync_dms", lambda *args, **kwargs: calls.append("dms"))
+    monkeypatch.setattr(res_wait, "offer_next", lambda *args: calls.append("waitlist"))
+    admin = login(*ADMIN)
+    url = f"/resources/bookings/{bid}/edit"
+    csrf = csrf_of(admin.get(url).text)
+    d = day(32).isoformat()
+    response = admin.post(url, data={
+        "csrf": csrf, "mode": "day", "date_from": d, "date_to": d, "title": "Neuer Titel",
+        "name": "Neuer Name", "price": price, "notify": "1",
+    })
+    assert response.status_code == 303 and response.headers["location"] == f"{url}?resource={rid}"
+    assert message in admin.get(response.headers["location"]).text
+    assert calls == []
+    with SessionLocal() as db:
+        b = db.get(ResourceBooking, bid)
+        assert b.resource_id == rid and b.deposit_cents == 5000 and b.total_cents == 15000
+        assert b.title == "Feier" and to_local(b.starts_at).date() == day(26)
+        assert b.payment.amount_cents == 10000 and b.deposit_payment.amount_cents == 5000
+
+
+def test_edit_total_equal_to_deposit_is_valid():
+    rid = make_resource("Saal nur Kaution", units="day", mode="instant", price_day=10000, deposit_cents=5000)
+    bid = _staff_booking(rid, day(36), email="")
+    admin = login(*ADMIN)
+    url = f"/resources/bookings/{bid}/edit"
+    d = day(36).isoformat()
+    response = admin.post(url, data={"csrf": csrf_of(admin.get(url).text), "mode": "day", "date_from": d,
+                                     "date_to": d, "name": "Kunde", "title": "Feier", "price": "50,00"})
+    assert response.status_code == 303 and response.headers["location"] == f"/resources/bookings/{bid}"
+    with SessionLocal() as db:
+        b = db.get(ResourceBooking, bid)
+        assert b.total_cents == b.deposit_cents == 5000 and b.deposit_payment.amount_cents == 5000
+        assert [x["cents"] for x in rs.lines_of(b) if x["kind"] == "rent"] == [0]

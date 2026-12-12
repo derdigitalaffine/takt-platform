@@ -121,7 +121,7 @@
       </div></div>
       {% elif edit %}
       <div class="col-12"><div class="border rounded p-3 bg-body-tertiary row g-2 mx-0">
-        <div class="col-md-4"><label class="form-label small mb-1" for="r-price">Preis festlegen <span class="text-secondary">(leer = neu berechnen)</span></label>
+        <div class="col-md-4"><label class="form-label small mb-1" for="r-price">Gesamtpreis inkl. Kaution <span class="text-secondary">(leer = neu berechnen)</span></label>
           <div class="input-group input-group-sm"><input class="form-control" id="r-price" name="price" inputmode="decimal" placeholder="{{ money(edit.total_cents) }}"><span class="input-group-text">€</span></div></div>
         <div class="col-md-8"><label class="form-label small mb-1" for="r-reason">Grund / Mitteilung an {{ edit.name or 'die buchende Person' }}</label><input class="form-control form-control-sm" id="r-reason" name="reason" maxlength="1000" placeholder="z. B. Saal wegen Wasserschaden in den kleinen Saal verlegt"></div>
         <div class="col-12"><div class="form-check"><input class="form-check-input" type="checkbox" name="notify" value="1" id="r-notify" {% if edit.email %}checked{% else %}disabled{% endif %}><label class="form-check-label small" for="r-notify">Buchende Person per E-Mail informieren (mit neuer Bestätigung als PDF)</label></div>
