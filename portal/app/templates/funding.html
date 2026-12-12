@@ -49,6 +49,9 @@
       {% for item, draft, filename in comparison %}
       <div class="col-12 col-md-6">
         <h2 class="h5">{{ "Bisherige Abschrift" if loop.first else "Abschrift aus Änderungsbescheid" }}</h2>
+        {% if item.id in comparison_corrected %}
+        <p class="alert alert-warning py-2 mb-2">Zu dieser Abschrift gibt es eine Korrektur. Für einen neuen Vergleich verwenden Sie die nachgeprüfte Korrektur.</p>
+        {% endif %}
         <dl class="mb-0">
           <dt>Abgeschriebenes Datum</dt><dd><time datetime="{{ item.due_on.isoformat() }}">{{ item.due_on.strftime("%d.%m.%Y") }}</time></dd>
           <dt>Fundstelle</dt><dd>{{ item.citation }}</dd>
@@ -97,7 +100,7 @@
     <p role="alert">Wählen Sie zwei verschiedene Belegdateien. Die zweite Abschrift muss aus einem Änderungsbescheid stammen.</p>
     {% endif %}
   </section>
-  <a class="btn btn-outline-secondary" href="{{ root }}/{{ project.id }}#compare-{{ comparison_procedure.id }}">Zurück zur Auswahl</a>
+  <a class="btn btn-outline-secondary" href="{{ root }}/{{ project.id }}#procedure-{{ comparison_procedure.id }}">Zurück zum Förderverfahren</a>
 {% elif project %}
   <dl class="card card-body text-break">
     <dt>Antragstellende Körperschaft</dt><dd>{{ scope.bodies[project.applicant_id].name }}</dd>
@@ -305,6 +308,7 @@
             <li class="mb-2 text-break">
               <a href="{{ root }}/{{ project.id }}/verfahren/{{ procedure.id }}/fristvergleich?{{ query }}">Vergleich öffnen: {{ before.due_on.strftime("%d.%m.%Y") }} → {{ after.due_on.strftime("%d.%m.%Y") }}</a>
               {% if withdrawn %}<strong class="d-block">Bestätigung zurückgenommen</strong>{% endif %}
+              {% if before.id in corrections or after.id in corrections %}<span class="d-block">Vergleich enthält eine korrigierte Abschrift.</span>{% endif %}
               <span class="d-block">Fundstellen: {{ before.citation }} → {{ after.citation }}</span>
             </li>
             {% endfor %}

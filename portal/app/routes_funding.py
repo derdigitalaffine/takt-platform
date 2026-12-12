@@ -73,10 +73,14 @@ def detail(request, user, db, scope, project, **values):
     deadlines = visible_deadline_drafts(db, evidence)
     checked_deadlines = checked_deadline_ids(db, deadlines)
     corrections = visible_deadline_corrections(db, deadlines)
-    comparison_choices = {pid: comparable_deadlines(pairs, deadlines, checked_deadlines)
+    comparison_choices = {pid: comparable_deadlines(pairs, deadlines, checked_deadlines, excluded=corrections)
                           for pid, pairs in evidence.items()}
-    comparison_history = {pid: saved_deadline_comparisons(db, choices)
-                          for pid, choices in comparison_choices.items() if choices}
+    # A corrected predecessor remains part of any already confirmed comparison.
+    # History must not be derived from the current set of choices.
+    comparison_history = {
+        pid: saved_deadline_comparisons(db, comparable_deadlines(pairs, deadlines, checked_deadlines))
+        for pid, pairs in evidence.items()
+    }
     return page(request, user, scope, project=project, procedures=procedures, events=events, assignees=assignees,
                 review_current=review_current,
                 procedure_names={p.id: p.program for p in procedures}, status_labels=funding.PROCEDURE_STATUSES,
@@ -611,10 +615,10 @@ def visible_deadline_corrections(db, deadlines):
             if by_id[before].evidence_id == by_id[after].evidence_id}
 
 
-def comparable_deadlines(pairs, deadlines, checked):
+def comparable_deadlines(pairs, deadlines, checked, *, excluded=()):
     """Use only the intersection of exact, readable sources and individually checked drafts."""
     choices = [(row, draft, filename) for draft, filename in pairs
-               for row in deadlines.get(draft.id, ()) if row.id in checked]
+               for row in deadlines.get(draft.id, ()) if row.id in checked and row.id not in excluded]
     source_count = len({(draft.record_id, draft.file_id) for _, draft, _ in choices})
     return choices if source_count >= 2 and any(draft.kind == "amendment" for _, draft, _ in choices) else []
 
@@ -622,6 +626,8 @@ def comparable_deadlines(pairs, deadlines, checked):
 def saved_deadline_comparisons(db, choices):
     """Filter both sides by the checked, readable drafts of one procedure before limiting."""
     by_id = {item.id: item for item, _, _ in choices}
+    if not by_id:
+        return []
     amendment_ids = [item.id for item, source, _ in choices if source.kind == "amendment"]
     withdrawal = FundingDeadlineComparisonWithdrawal
     match = ((withdrawal.before_id == FundingDeadlineComparison.before_id)
@@ -675,6 +681,18 @@ def selected_comparison(db, user, procedure, values):
     return (before, after) if valid else ()
 
 
+def corrected_comparison_ids(db, comparison):
+    # The caller already checked both exact DMS files and their permissions.
+    # Restrict the correction to the same evidence; no other source is exposed.
+    if not comparison:
+        return set()
+    selected = [(item.id, draft.id) for item, draft, _ in comparison]
+    return set(db.scalars(select(FundingDeadlineCorrection.previous_id)
+                         .join(FundingDeadlineDraft, FundingDeadlineDraft.id == FundingDeadlineCorrection.successor_id)
+                         .where(tuple_(FundingDeadlineCorrection.previous_id, FundingDeadlineDraft.evidence_id)
+                                .in_(selected))))
+
+
 def comparison_is_independent(user, comparison):
     return all(item.created_by_id is not None and item.created_by_id != user.id
                for item, _, _ in comparison)
@@ -688,13 +706,15 @@ def funding_deadline_compare(project_id: UUID, procedure_id: UUID, request: Requ
     procedure = procedure_in_project(db, project, procedure_id)
     comparison = selected_comparison(db, user, procedure, request.query_params)
     pair = tuple(part[0].id for part in comparison)
+    corrected = corrected_comparison_ids(db, comparison)
     saved = db.get(FundingDeadlineComparison, pair) if comparison else None
     withdrawal = db.get(FundingDeadlineComparisonWithdrawal, pair) if saved else None
     independent_review = bool(comparison and project.applicant_id in scope.review
                               and comparison_is_independent(user, comparison))
     response = page(request, user, scope, status=200 if comparison else 422, project=project,
                     comparison_procedure=procedure, comparison=comparison, comparison_saved=bool(saved),
-                    comparison_can_confirm=independent_review, comparison_withdrawal=withdrawal,
+                    comparison_can_confirm=independent_review and not corrected, comparison_withdrawal=withdrawal,
+                    comparison_corrected=corrected,
                     comparison_can_withdraw=bool(independent_review and saved and not withdrawal),
                     withdrawal_reasons=WITHDRAW_REASONS, evidence_kinds=DRAFT_TYPES)
     response.headers["Referrer-Policy"] = "no-referrer"
@@ -748,6 +768,9 @@ async def funding_deadline_comparison_confirm(project_id: UUID, procedure_id: UU
     elif withdrawal:
         raise HTTPException(409, "Dieser Vergleich wurde bereits zurückgenommen.")
     elif not saved:
+        if corrected_comparison_ids(db, comparison):
+            db.rollback()
+            raise HTTPException(409, "Zu einer Abschrift gibt es eine Korrektur. Wählen Sie nach ihrer Prüfung die neue Abschrift.")
         event = FundingDeadlineComparison(before_id=before, after_id=after, confirmed_by_id=user.id)
     if event is not None:
         db.add(event)
