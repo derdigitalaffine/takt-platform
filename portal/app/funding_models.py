@@ -86,6 +86,18 @@ class FundingDeadlineReview(Base):
     reviewed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class FundingDeadlineComparison(Base):
+    """Append-only confirmation of an ordered comparison, never a deadline change."""
+    __tablename__ = "funding_deadline_comparisons"
+
+    before_id: Mapped[str] = mapped_column(ForeignKey("funding_deadline_reviews.deadline_id", ondelete="RESTRICT"),
+                                        primary_key=True)
+    after_id: Mapped[str] = mapped_column(ForeignKey("funding_deadline_reviews.deadline_id", ondelete="RESTRICT"),
+                                       primary_key=True)
+    confirmed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    confirmed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class FundingEvent(Base):
     __tablename__ = "funding_events"
 

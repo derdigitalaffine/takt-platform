@@ -44,7 +44,7 @@
 {% elif comparison_procedure %}
   <section class="card card-body mb-3">
     {% if comparison %}
-    <p>Die Reihenfolge wurde von Ihnen gewählt. Der Vergleich legt keine wirksame Frist fest und bestätigt keine Änderung.</p>
+    <p>Die Reihenfolge wurde von Ihnen gewählt. Auch eine Bestätigung dieses Vergleichs legt keine wirksame Frist fest.</p>
     <div class="row g-3">
       {% for item, draft, filename in comparison %}
       <div class="col-12 col-md-6">
@@ -58,6 +58,17 @@
       </div>
       {% endfor %}
     </div>
+    {% if comparison_saved %}
+    <p class="mt-3 mb-0"><strong>Vergleich bestätigt.</strong> Beide geprüften Abschriften bleiben unverändert.</p>
+    {% elif comparison_can_confirm %}
+    <form method="post" class="mt-3" action="{{ root }}/{{ project.id }}/verfahren/{{ comparison_procedure.id }}/fristvergleich">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="version" value="{{ project.version }}">
+      <input type="hidden" name="before" value="{{ comparison[0][0].id }}">
+      <input type="hidden" name="after" value="{{ comparison[1][0].id }}">
+      <button class="btn btn-primary" type="submit">Diesen Vergleich bestätigen</button>
+    </form>
+    {% endif %}
     {% else %}
     <p role="alert">Wählen Sie zwei verschiedene Belegdateien. Die zweite Abschrift muss aus einem Änderungsbescheid stammen.</p>
     {% endif %}

@@ -15,7 +15,8 @@ from sqlalchemy.orm.exc import StaleDataError
 from . import funding
 from .db import LOCAL_TZ, User
 from .funding_models import (
-    FundingDeadlineDraft, FundingDeadlineReview, FundingEvidenceDraft, FundingEvent, FundingProcedure, FundingProject,
+    FundingDeadlineComparison, FundingDeadlineDraft, FundingDeadlineReview, FundingEvidenceDraft,
+    FundingEvent, FundingProcedure, FundingProject,
 )
 from .main import app, check_csrf, current_user, enabled_modules, flash, get_db, redirect, render
 
@@ -600,15 +601,14 @@ def comparable_deadlines(pairs, deadlines, checked):
     return choices if source_count >= 2 and any(draft.kind == "amendment" for _, draft, _ in choices) else []
 
 
-@app.get(ROOT + "/{project_id}/verfahren/{procedure_id}/fristvergleich")
-def funding_deadline_compare(project_id: UUID, procedure_id: UUID, request: Request,
-                             user: User = Depends(current_user), db: Session = Depends(get_db)):
-    scope = access(db, user)
-    project = project_for(db, scope, project_id)
-    procedure = procedure_in_project(db, project, procedure_id)
-    before_ids, after_ids = (request.query_params.getlist(key) for key in ("before", "after"))
+COMPARE_PATH = ROOT + "/{project_id}/verfahren/{procedure_id}/fristvergleich"
+
+
+def selected_comparison(db, user, procedure, values):
+    before_ids, after_ids = (values.getlist(key) for key in ("before", "after"))
     if ("dms" not in enabled_modules() or len(before_ids) != 1 or len(after_ids) != 1
-            or any(not re.fullmatch(r"[a-f0-9]{32}", key) for key in before_ids + after_ids)):
+            or any(not isinstance(key, str) or not re.fullmatch(r"[a-f0-9]{32}", key)
+                   for key in before_ids + after_ids)):
         raise HTTPException(404)
     selected = before_ids + after_ids
     rows = db.execute(select(FundingDeadlineDraft, FundingEvidenceDraft)
@@ -631,11 +631,72 @@ def funding_deadline_compare(project_id: UUID, procedure_id: UUID, request: Requ
     _, old, _ = before
     _, new, _ = after
     valid = new.kind == "amendment" and (old.record_id, old.file_id) != (new.record_id, new.file_id)
-    response = page(request, user, scope, status=200 if valid else 422, project=project,
-                    comparison_procedure=procedure, comparison=(before, after) if valid else (),
+    return (before, after) if valid else ()
+
+
+def comparison_is_independent(user, comparison):
+    return all(item.created_by_id is not None and item.created_by_id != user.id
+               for item, _, _ in comparison)
+
+
+@app.get(COMPARE_PATH)
+def funding_deadline_compare(project_id: UUID, procedure_id: UUID, request: Request,
+                             user: User = Depends(current_user), db: Session = Depends(get_db)):
+    scope = access(db, user)
+    project = project_for(db, scope, project_id)
+    procedure = procedure_in_project(db, project, procedure_id)
+    comparison = selected_comparison(db, user, procedure, request.query_params)
+    saved = db.get(FundingDeadlineComparison, tuple(part[0].id for part in comparison)) if comparison else None
+    response = page(request, user, scope, status=200 if comparison else 422, project=project,
+                    comparison_procedure=procedure, comparison=comparison, comparison_saved=bool(saved),
+                    comparison_can_confirm=bool(comparison and project.applicant_id in scope.review
+                                                and comparison_is_independent(user, comparison)),
                     evidence_kinds=DRAFT_TYPES)
     response.headers["Referrer-Policy"] = "no-referrer"
     return response
+
+
+@app.post(COMPARE_PATH, dependencies=[Depends(check_csrf)])
+async def funding_deadline_comparison_confirm(project_id: UUID, procedure_id: UUID, request: Request,
+                                              user: User = Depends(current_user), db: Session = Depends(get_db)):
+    scope = access(db, user)
+    project = project_for(db, scope, project_id)
+    procedure = procedure_in_project(db, project, procedure_id)
+    if project.applicant_id not in scope.review:
+        raise HTTPException(403)
+    form = await request.form()
+    versions = form.getlist("version")
+    if len(versions) != 1 or versions[0] != str(project.version):
+        raise HTTPException(409, "Vorhabenstand geändert. Bitte neu laden und erneut prüfen.")
+    # Serialize funding writes without disclosing a protected comparison in
+    # the project's general version or timeline.
+    guard = db.execute(update(FundingProject).where(
+        FundingProject.id == project.id, FundingProject.version == project.version
+    ).values(version=project.version).execution_options(synchronize_session=False))
+    if guard.rowcount != 1:
+        db.rollback()
+        raise HTTPException(409, "Vorhabenstand geändert. Bitte neu laden und erneut prüfen.")
+    scope = access(db, user)
+    if project.applicant_id not in scope.review or scope.unit_body.get(project.unit_id) != project.applicant_id:
+        raise HTTPException(404)
+    comparison = selected_comparison(db, user, procedure, form)
+    if not comparison:
+        raise HTTPException(422, "Zwei unterschiedliche Belegdateien mit Änderungsbescheid erforderlich.")
+    if not comparison_is_independent(user, comparison):
+        raise HTTPException(403, "Wer eine der beiden Abschriften erfasst hat, darf den Vergleich nicht bestätigen.")
+    before, after = (part[0].id for part in comparison)
+    if db.get(FundingDeadlineComparison, (before, after)) is None:
+        db.add(FundingDeadlineComparison(before_id=before, after_id=after, confirmed_by_id=user.id))
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, "Vergleich nicht gespeichert. Bitte neu laden und erneut prüfen.") from None
+    else:
+        db.rollback()
+    return redirect(f"{ROOT}/{project_id.hex}/verfahren/{procedure_id.hex}/fristvergleich?"
+                    + urlencode({"before": before, "after": after}))
+
 
 
 def deadline_source(db, user, procedure, draft_id):
