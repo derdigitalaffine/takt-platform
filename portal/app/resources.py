@@ -1058,20 +1058,32 @@ def change(db, b: ResourceBooking, res: Resource, q: dict, user: User, *, contac
     old_res, old_start, old_end, old_when = b.resource, b.starts_at, b.ends_at, when_text(b)
     old_total = b.total_cents
     old_deposit = b.deposit_cents
+    # For a contact-only edit, preserve a recorded zero (and its cancellation
+    # snapshot) without guessing whether it was calculated or staff-waived.
+    # This never opts a zero booking into a newer tariff or creates a payment.
+    keep_zero_snapshot = (
+        contact is not None and price_cents is None and b.internal and old_total == old_deposit == 0
+        and not (b.payment_id or b.deposit_payment_id or b.billed_payment_id)
+        and b.resource_id == res.id and (b.mode, old_start, old_end) == (q["mode"], q["start"], q["end"])
+        and (unit_ids(b) or set()) == (q["unit_ids"] or set())
+        and b.tariff_id == (q["tariff"].id if q["tariff"] else None)
+        and b.persons == q["persons"] and extras_of(b) == q["extras"]
+    )
     b.resource_id, b.resource = res.id, res
     b.mode, b.starts_at, b.ends_at = q["mode"], q["start"], q["end"]
     b.unit_ids = ",".join(str(i) for i in sorted(q["unit_ids"])) if q["unit_ids"] else ""
     b.tariff_id, b.tariff_name = (q["tariff"].id, q["tariff"].name) if q["tariff"] else (None, "")
     b.extras_json = json.dumps(q["extras"], ensure_ascii=False)
-    lines = [ln for ln in q["lines"]] if not (b.internal and not old_total and price_cents is None) else []
-    if price_cents is not None:
-        deposit = sum(ln["cents"] for ln in lines if ln["kind"] == "deposit")
-        lines = [{"label": f"{res.name}: {q['when']} (Preis festgelegt)", "qty": 1, "unit_cents": price_cents - deposit,
-                  "cents": price_cents - deposit, "kind": "rent"}] + [ln for ln in lines if ln["kind"] == "deposit"]
-    b.lines_json = json.dumps(lines, ensure_ascii=False)
-    b.cancel_json = json.dumps(q.get("cancel_only", []) if lines and price_cents is None else [], ensure_ascii=False)
-    b.total_cents = sum(ln["cents"] for ln in lines)
-    b.deposit_cents = sum(ln["cents"] for ln in lines if ln["kind"] == "deposit")
+    if not keep_zero_snapshot:
+        lines = [ln for ln in q["lines"]] if not (b.internal and not old_total and price_cents is None) else []
+        if price_cents is not None:
+            deposit = sum(ln["cents"] for ln in lines if ln["kind"] == "deposit")
+            lines = [{"label": f"{res.name}: {q['when']} (Preis festgelegt)", "qty": 1, "unit_cents": price_cents - deposit,
+                      "cents": price_cents - deposit, "kind": "rent"}] + [ln for ln in lines if ln["kind"] == "deposit"]
+        b.lines_json = json.dumps(lines, ensure_ascii=False)
+        b.cancel_json = json.dumps(q.get("cancel_only", []) if lines and price_cents is None else [], ensure_ascii=False)
+        b.total_cents = sum(ln["cents"] for ln in lines)
+        b.deposit_cents = sum(ln["cents"] for ln in lines if ln["kind"] == "deposit")
     for key, value in (contact or {}).items():
         setattr(b, key, value)
     b.reminded_at = b.staff_reminded_at = None

@@ -716,3 +716,39 @@ def test_edit_total_equal_to_deposit_is_valid():
         b = db.get(ResourceBooking, bid)
         assert b.total_cents == b.deposit_cents == 5000 and b.deposit_payment.amount_cents == 5000
         assert [x["cents"] for x in rs.lines_of(b) if x["kind"] == "rent"] == [0]
+
+
+def test_internal_zero_price_contact_edit_keeps_saved_cancellation_snapshot():
+    rid = make_resource("Test Nullpreis und Absage", units="day", price_day=0)
+    admin = login(*ADMIN)
+    with SessionLocal() as db:
+        from app.db import ResourceExtra
+        res = db.get(Resource, rid)
+        res.extras.append(ResourceExtra(name="Absage", per="once", price_cents=2500,
+                                        cancel_rule="only", cancel_days=7))
+        data = dict(mode="day", date_from=day(30).isoformat(), date_to=day(30).isoformat(),
+                    title="Probe", name="Testperson", persons="3")
+        q = rs.quote(db, res, rs.FormData(**data), staff=True)
+        assert q["ok"] and q["total"] == 0 and q["lines"]
+        assert q["cancel_only"] == [{"label": "Absage", "cents": 2500, "days": 7}]
+        normal = rs.create(db, res, q, {"name": data["name"], "title": data["title"], "persons": 3},
+                           {}, internal=True)
+        waived_data = {**data, "date_from": day(42).isoformat(), "date_to": day(42).isoformat()}
+        waived = rs.create(db, res, rs.quote(db, res, rs.FormData(**waived_data), staff=True),
+                           {"name": data["name"], "title": data["title"], "persons": 3}, {}, internal=True, free=True)
+        pairs = [(b.id, form, b.lines_json, b.cancel_json) for b, form in ((normal, data), (waived, waived_data))]
+        res.extras[0].price_cents = 6000  # changed rules must not recalculate a contact-only correction
+        res.price_day, res.deposit_cents = 1100, 2200
+        db.commit()
+
+    for bid, form, lines, cancel in pairs:
+        url = f"/resources/bookings/{bid}/edit"
+        csrf = csrf_of(admin.get(url).text)
+        response = admin.post(url, data={**form, "csrf": csrf, "name": "Korrigierter Name"})
+        assert response.status_code == 303 and response.headers["location"] == f"/resources/bookings/{bid}"
+        with SessionLocal() as db:
+            b = db.get(ResourceBooking, bid)
+            assert b.name == "Korrigierter Name"
+            assert (b.lines_json, b.cancel_json) == (lines, cancel)
+            assert b.total_cents == b.deposit_cents == 0
+            assert b.payment_id is None and b.deposit_payment_id is None
