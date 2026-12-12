@@ -1204,6 +1204,7 @@ def booking_detail(request: Request, bid: int, user: User = Depends(current_user
 
 
 BOOKING_RENT_REVIEW_PATH = "/resources/bookings/{bid:int}/preispruefung"
+BOOKING_RENT_OFFER_PATH = BOOKING_RENT_REVIEW_PATH + "/vorschlag"
 
 
 def _booking_for_price_review(db, bid, user):
@@ -1215,8 +1216,12 @@ def _booking_for_price_review(db, bid, user):
 
 def _booking_rent_review_page(request, db, user, b, usage="", checked=None, error="", status=200):
     proposal = price_rules.propose_request_rent(b, checked) if checked is not None else None
+    saved = price_rules.latest_request_check(db, b)
+    offer = (price_rules.request_rent_offer(b, checked)
+             if checked and saved and saved.revision == checked.revision else None)
+    prepared = price_rules.latest_request_offer(db, b)
     response = render(request, "resource_booking_price_review.html", user, b=b, usage=usage, checked=checked,
-                      proposal=proposal, saved=price_rules.latest_request_check(db, b), error=error, money=pay.money,
+                      proposal=proposal, saved=saved, offer=offer, prepared=prepared, error=error, money=pay.money,
                       room=rs.unit_label(b.resource, rs.unit_ids(b)), when=rs.when_text, to_local=to_local)
     response.headers["Cache-Control"] = "no-store"
     response.headers["Referrer-Policy"] = "no-referrer"
@@ -1241,7 +1246,7 @@ def booking_price_review(request: Request, bid: int, user: User = Depends(curren
     return _booking_rent_review_page(request, db, user, b, usage, checked, error)
 
 
-def _remember_booking_rent_review(request, db, bid, user, usage, revision):
+def _lock_booking_for_price_work(db, bid, user):
     _booking_for_price_review(db, bid, user)
     actor_id = user.id
     # Re-read request, permissions and rule after acquiring the SQLite writer
@@ -1257,6 +1262,11 @@ def _remember_booking_rent_review(request, db, bid, user, usage, revision):
     cfg = get_settings(db)
     if any(cfg.get(key, "1") != "1" for key in ("module_resources", "module_laws")):
         raise HTTPException(404, "Für diese Anfrage ist die interne Preisprüfung nicht verfügbar.")
+    return b, user
+
+
+def _remember_booking_rent_review(request, db, bid, user, usage, revision):
+    b, user = _lock_booking_for_price_work(db, bid, user)
     try:
         checked = price_rules.check_request_rent(db, b, usage, price_rules.source_choices(db, b.resource))
     except ValueError:
@@ -1283,6 +1293,38 @@ async def booking_price_review_save(request: Request, bid: int, user: User = Dep
         raise HTTPException(422, "Ungültiger Prüfstand. Bitte Grundpreis erneut prüfen.")
     return await run_in_threadpool(_remember_booking_rent_review, request, db, bid, user,
                                    form["nutzung"].strip(), form["revision"])
+
+
+def _remember_booking_rent_offer(request, db, bid, user, usage, revision):
+    b, user = _lock_booking_for_price_work(db, bid, user)
+    saved = price_rules.latest_request_check(db, b)
+    try:
+        checked = price_rules.check_request_rent(db, b, usage, price_rules.source_choices(db, b.resource))
+    except ValueError:
+        checked = None
+    offer = (price_rules.request_rent_offer(b, checked)
+             if checked and saved and saved.revision == checked.revision else None)
+    if offer is None or offer.baseline_revision != revision:
+        db.rollback()
+        return _booking_rent_review_page(request, db, user, b, usage, error=(
+            "Prüfstand oder gespeicherte Preispositionen haben sich geändert. Bitte erneut prüfen."), status=409)
+    changed = price_rules.remember_request_offer(db, saved, offer, user.id)
+    db.commit()
+    flash(request, "Interner Preisvorschlag gespeichert." if changed else "Dieser interne Preisvorschlag ist bereits gespeichert.")
+    return redirect(f"/resources/bookings/{bid}/preispruefung")
+
+
+@app.post(BOOKING_RENT_OFFER_PATH, dependencies=[Depends(check_csrf)])
+async def booking_price_offer_save(request: Request, bid: int, user: User = Depends(current_user),
+                                   db: Session = Depends(get_db)):
+    form = await request.form()
+    fields = {"nutzung", "vorschlagsstand"}
+    if (set(form) - fields - {"csrf"} or
+        any(len(form.getlist(key)) != 1 or not isinstance(form[key], str) for key in fields) or
+        not re.fullmatch(r"[a-f0-9]{64}", form["vorschlagsstand"]) or not 1 <= len(form["nutzung"].strip()) <= 80):
+        raise HTTPException(422, "Ungültiger Vorschlagsstand. Bitte Grundpreis erneut prüfen.")
+    return await run_in_threadpool(_remember_booking_rent_offer, request, db, bid, user,
+                                   form["nutzung"].strip(), form["vorschlagsstand"])
 
 
 @app.post("/resources/bookings/{bid:int}/decide", dependencies=[Depends(check_csrf)])

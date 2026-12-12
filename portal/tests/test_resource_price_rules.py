@@ -656,3 +656,125 @@ def test_review_proposal_replaces_only_rent_in_existing_price(reviewed_request):
         b = db.get(ResourceBooking, bid)
         assert (b.status, b.total_cents, b.deposit_cents, b.payment_id) == ("requested", 13500, 2000, None)
         assert json.loads(b.lines_json) == before and b.cancel_json == old_cancel
+
+
+@pytest.fixture
+def complete_price_snapshot(reviewed_request):
+    c, path, bid = reviewed_request
+    lines = [
+        {"kind": "rent", "label": "Grundmiete Altangebot", "cents": 10000, "unit_cents": 10000, "qty": 1},
+        {"kind": "extra", "label": "Zusatzleistung", "cents": 1500, "unit_cents": 1500, "qty": 1},
+        {"kind": "deposit", "label": "Kaution", "cents": 2000, "unit_cents": 2000, "qty": 1},
+    ]
+    with SessionLocal() as db:
+        b = db.get(ResourceBooking, bid)
+        b.lines_json, b.total_cents, b.deposit_cents = json.dumps(lines), 13500, 2000
+        db.commit()
+    return c, path, bid
+
+
+def offer_form(c, path):
+    import re
+    page = c.get(path, params={"nutzung": "Kurs"})
+    revision = re.search(r'name="vorschlagsstand" value="([a-f0-9]{64})"', page.text)
+    assert page.status_code == 200 and revision
+    return {"csrf": csrf_of(page.text), "nutzung": "Kurs", "vorschlagsstand": revision[1]}
+
+
+def test_only_saved_review_can_create_internal_offer_without_public_effect(complete_price_snapshot):
+    c, path, bid = complete_price_snapshot
+    guest = client()
+    with SessionLocal() as db:
+        b = db.get(ResourceBooking, bid)
+        public = f"/r/b/{b.token}"
+        before = (b.lines_json, b.extras_json, b.cancel_json, b.total_cents, b.deposit_cents, b.updated_at)
+        payments_before = list(db.scalars(select(Payment.id)))
+    assert 'name="vorschlagsstand"' not in c.get(path, params={"nutzung": "Kurs"}).text
+    saved = review_form(c, path)
+    assert c.post(path, data=saved).status_code == 303
+    form = offer_form(c, path)
+    target = path + "/vorschlag"
+    assert c.post(target, data=form | {"total": "1"}).status_code == 422
+    assert c.post(target, data={k: v for k, v in form.items() if k != "csrf"}).status_code == 400
+    assert c.post(target, data=form).status_code == 303
+    assert c.post(target, data=form).status_code == 303
+    assert "146,20" in c.get(path).text
+    assert "Interner Preisvorschlag" in c.get(path).text
+    public_view = guest.get(public)
+    assert "135,00" in public_view.text and "146,20" not in public_view.text
+    assert "Interner Preisvorschlag" not in public_view.text and "Jetzt bezahlen" not in public_view.text
+    from io import BytesIO
+    from pypdf import PdfReader
+    pdf = guest.get(public + "/pdf")
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+    pdf_text = "\n".join(p.extract_text() for p in PdfReader(BytesIO(pdf.content)).pages)
+    assert "135,00" in pdf_text and "146,20" not in pdf_text
+    from app.resource_price_rules import ResourceBookingRentOffer, ResourceBookingRentReview
+    with SessionLocal() as db:
+        b = db.get(ResourceBooking, bid)
+        assert before == (b.lines_json, b.extras_json, b.cancel_json, b.total_cents, b.deposit_cents, b.updated_at)
+        assert b.status == "requested" and not b.payment_id and not b.deposit_payment_id
+        assert list(db.scalars(select(Payment.id))) == payments_before
+        [offer] = db.scalars(select(ResourceBookingRentOffer).join(ResourceBookingRentReview).where(
+            ResourceBookingRentReview.booking_id == bid)).all()
+        assert (offer.total_cents, offer.actor_id, offer.baseline_revision) == (14620, 1, form["vorschlagsstand"])
+        lines = json.loads(offer.lines_json)
+        assert lines[0]["cents"] == lines[0]["unit_cents"] == 11120
+        assert lines[1:] == json.loads(b.lines_json)[1:]
+
+
+@pytest.mark.parametrize("change", ["position", "storno", "regel", "status"])
+def test_offer_form_rejects_stale_request_or_money_snapshot(complete_price_snapshot, change):
+    c, path, bid = complete_price_snapshot
+    assert c.post(path, data=review_form(c, path)).status_code == 303
+    form = offer_form(c, path)
+    with SessionLocal() as db:
+        b = db.get(ResourceBooking, bid)
+        if change == "position":
+            b.lines_json = b.lines_json.replace("Zusatzleistung", "Neue Position")
+        elif change == "storno":
+            b.cancel_json = "[]"
+        elif change == "regel":
+            rule = db.scalar(select(ResourcePriceRule).where(ResourcePriceRule.resource_id == b.resource_id))
+            rule.amount_cents += 10
+        else:
+            b.status = "confirmed"
+        db.commit()
+    assert c.post(path + "/vorschlag", data=form).status_code == (404 if change == "status" else 409)
+    from app.resource_price_rules import ResourceBookingRentOffer, ResourceBookingRentReview
+    with SessionLocal() as db:
+        assert db.scalar(select(ResourceBookingRentOffer).join(ResourceBookingRentReview).where(
+            ResourceBookingRentReview.booking_id == bid)) is None
+
+
+def test_offer_requires_current_resource_write_right(matrix, complete_price_snapshot):
+    from app.db import ResourceShare, User
+    from app.resource_price_rules import ResourceBookingRentOffer, ResourceBookingRentReview
+    from app.security import hash_password
+
+    admin, path, bid = complete_price_snapshot
+    with SessionLocal() as db:
+        staff = User(name="Test-Sachbearbeitung Preisvorschlag", email="preisvorschlag-staff@example.invalid",
+                     password_hash=hash_password("lokales-preis-testpasswort"))
+        db.add(staff)
+        db.flush()
+        share = ResourceShare(resource_id=matrix[0], user_id=staff.id, level=3)
+        db.add(share)
+        db.commit()
+        uid, share_id = staff.id, share.id
+    try:
+        assert admin.post(path, data=review_form(admin, path)).status_code == 303
+        staff_client = login("preisvorschlag-staff@example.invalid", "lokales-preis-testpasswort")
+        form = offer_form(staff_client, path)
+        with SessionLocal() as db:
+            db.get(ResourceShare, share_id).level = 2
+            db.commit()
+        assert staff_client.get(path).status_code == 403
+        assert staff_client.post(path + "/vorschlag", data=form).status_code == 403
+        with SessionLocal() as db:
+            assert db.scalar(select(ResourceBookingRentOffer).join(ResourceBookingRentReview).where(
+                ResourceBookingRentReview.booking_id == bid)) is None
+    finally:
+        with SessionLocal() as db:
+            db.delete(db.get(User, uid))
+            db.commit()
