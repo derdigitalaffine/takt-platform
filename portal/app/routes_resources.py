@@ -1203,27 +1203,85 @@ def booking_detail(request: Request, bid: int, user: User = Depends(current_user
                   manage_link=rs.manage_link(b), **pay.box(db, user, b.payment, f"/resources/bookings/{b.id}"))
 
 
-@app.get("/resources/bookings/{bid:int}/preispruefung")
-def booking_price_review(request: Request, bid: int, user: User = Depends(current_user),
-                         db: Session = Depends(get_db)):
+BOOKING_RENT_REVIEW_PATH = "/resources/bookings/{bid:int}/preispruefung"
+
+
+def _booking_for_price_review(db, bid, user):
     b, _ = _booking(db, bid, user, 3)
     if "laws" not in enabled_modules() or not price_rules.can_review_request(b):
         raise HTTPException(404, "Für diese Anfrage ist die interne Preisprüfung nicht verfügbar.")
+    return b
+
+
+def _booking_rent_review_page(request, db, user, b, usage="", checked=None, error="", status=200):
+    response = render(request, "resource_booking_price_review.html", user, b=b, usage=usage, checked=checked,
+                      saved=price_rules.latest_request_check(db, b), error=error, money=pay.money,
+                      room=rs.unit_label(b.resource, rs.unit_ids(b)), when=rs.when_text, to_local=to_local)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.status_code = status
+    return response
+
+
+@app.get(BOOKING_RENT_REVIEW_PATH)
+def booking_price_review(request: Request, bid: int, user: User = Depends(current_user),
+                         db: Session = Depends(get_db)):
+    b = _booking_for_price_review(db, bid, user)
     requested = request.query_params.getlist("nutzung")
     usage = requested[0].strip() if len(requested) == 1 and len(requested[0]) <= 80 else ""
-    amount, error = None, ""
+    checked, error = None, ""
     if requested:
         try:
             if not usage:
                 raise ValueError("Bitte genau eine Nutzungsart mit höchstens 80 Zeichen angeben.")
-            amount = price_rules.review_request_rent(db, b, usage, price_rules.source_choices(db, b.resource))
+            checked = price_rules.check_request_rent(db, b, usage, price_rules.source_choices(db, b.resource))
         except ValueError as exc:
             error = str(exc)
-    response = render(request, "resource_booking_price_review.html", user, b=b, usage=usage, amount=amount,
-                      error=error, money=pay.money, room=rs.unit_label(b.resource, rs.unit_ids(b)), when=rs.when_text)
-    response.headers["Cache-Control"] = "no-store"
-    response.headers["Referrer-Policy"] = "no-referrer"
-    return response
+    return _booking_rent_review_page(request, db, user, b, usage, checked, error)
+
+
+def _remember_booking_rent_review(request, db, bid, user, usage, revision):
+    _booking_for_price_review(db, bid, user)
+    actor_id = user.id
+    # Re-read request, permissions and rule after acquiring the SQLite writer
+    # lock. No update, approval or money operation is made on the booking.
+    connection = db.connection()
+    if not connection.connection.driver_connection.in_transaction:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+    db.expire_all()
+    user = db.get(User, actor_id, populate_existing=True)
+    if user is None or not user.active:
+        raise HTTPException(403, "Ihre Freigabe ist nicht mehr verfügbar.")
+    b = _booking_for_price_review(db, bid, user)
+    cfg = get_settings(db)
+    if any(cfg.get(key, "1") != "1" for key in ("module_resources", "module_laws")):
+        raise HTTPException(404, "Für diese Anfrage ist die interne Preisprüfung nicht verfügbar.")
+    try:
+        checked = price_rules.check_request_rent(db, b, usage, price_rules.source_choices(db, b.resource))
+    except ValueError:
+        checked = None
+    if checked is None or checked.revision != revision:
+        db.rollback()
+        return _booking_rent_review_page(request, db, user, b, usage, error=(
+            "Anfrage oder Preisregel hat sich geändert. Bitte den Grundpreis erneut prüfen."), status=409)
+    saved = price_rules.remember_request_check(db, b, checked, user.id)
+    db.commit()
+    flash(request, "Prüfstand gespeichert. Die Buchung bleibt unverändert." if saved else
+          "Dieser Prüfstand ist bereits gespeichert. Die Buchung bleibt unverändert.")
+    return redirect(f"/resources/bookings/{bid}/preispruefung")
+
+
+@app.post(BOOKING_RENT_REVIEW_PATH, dependencies=[Depends(check_csrf)])
+async def booking_price_review_save(request: Request, bid: int, user: User = Depends(current_user),
+                                    db: Session = Depends(get_db)):
+    form = await request.form()
+    fields = {"nutzung", "revision"}
+    if (set(form) - fields - {"csrf"} or
+        any(len(form.getlist(key)) != 1 or not isinstance(form[key], str) for key in fields) or
+        not re.fullmatch(r"[a-f0-9]{64}", form["revision"]) or not 1 <= len(form["nutzung"].strip()) <= 80):
+        raise HTTPException(422, "Ungültiger Prüfstand. Bitte Grundpreis erneut prüfen.")
+    return await run_in_threadpool(_remember_booking_rent_review, request, db, bid, user,
+                                   form["nutzung"].strip(), form["revision"])
 
 
 @app.post("/resources/bookings/{bid:int}/decide", dependencies=[Depends(check_csrf)])

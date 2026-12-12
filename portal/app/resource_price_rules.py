@@ -3,14 +3,15 @@
 import json
 import re
 import unicodedata
-from datetime import date, timedelta
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
 from hashlib import sha256
 
-from sqlalchemy import ForeignKey, Index, String, func, select
+from sqlalchemy import ForeignKey, Index, String, UniqueConstraint, func, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from . import resources
-from .db import Base, LawText, to_local
+from .db import Base, LawText, to_local, utcnow
 
 STATES = {"fixed": "Festbetrag", "free": "Unentgeltlich", "manual": "Manuell prüfen"}
 MAX_RULES = 250
@@ -50,6 +51,64 @@ class ResourcePriceRule(Base):
 Index("uq_resource_price_rule_start", ResourcePriceRule.resource_id, ResourcePriceRule.tariff_id,
       func.coalesce(ResourcePriceRule.room_unit_id, 0), ResourcePriceRule.usage_key,
       ResourcePriceRule.valid_from, unique=True)
+
+
+class ResourceBookingRentReview(Base):
+    """Append-only internal evidence; intentionally not a booking price or payment."""
+    __tablename__ = "resource_booking_rent_reviews"
+    __table_args__ = (UniqueConstraint("booking_id", "revision"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    booking_id: Mapped[int] = mapped_column(ForeignKey("resource_bookings.id", ondelete="CASCADE"))
+    # Evidence remains intact after changes/deletions of the live rule or source.
+    rule_id: Mapped[int]
+    rule_revision: Mapped[str] = mapped_column(String(64))
+    revision: Mapped[str] = mapped_column(String(64))
+    tariff_id: Mapped[int]
+    room_key: Mapped[str] = mapped_column(String(20))
+    usage: Mapped[str] = mapped_column(String(80))
+    day: Mapped[str] = mapped_column(String(10))
+    amount_cents: Mapped[int]
+    currency: Mapped[str] = mapped_column(String(3))
+    law_id: Mapped[int]
+    source_anchor: Mapped[str] = mapped_column(String(160))
+    source_digest: Mapped[str] = mapped_column(String(64))
+    source_locator: Mapped[str] = mapped_column(String(160))
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+@dataclass(frozen=True)
+class RequestRentCheck:
+    rule_id: int
+    rule_revision: str
+    revision: str
+    tariff_id: int
+    room_key: str
+    usage: str
+    day: str
+    amount_cents: int
+    currency: str
+    law_id: int
+    source_anchor: str
+    source_digest: str
+    source_locator: str
+
+
+def latest_request_check(db, booking):
+    return db.scalar(select(ResourceBookingRentReview)
+                     .where(ResourceBookingRentReview.booking_id == booking.id)
+                     .order_by(ResourceBookingRentReview.id.desc()).limit(1))
+
+
+def remember_request_check(db, booking, checked, actor_id):
+    existing = db.scalar(select(ResourceBookingRentReview).where(
+        ResourceBookingRentReview.booking_id == booking.id,
+        ResourceBookingRentReview.revision == checked.revision,
+    ))
+    if existing is None:
+        db.add(ResourceBookingRentReview(booking_id=booking.id, actor_id=actor_id, **vars(checked)))
+    return existing is None
 
 
 def list_rules(db, res):
@@ -230,6 +289,7 @@ def booking_base_preview(res, data, rules, sources, *, fingerprints=None):
 
 def quote_reviewed_day(db, res, data, rules, sources, *, fingerprints=None, exclude_id=None):
     """Berechnet einen explizit gewählten Regelsatz intern, ohne Buchung/Festsetzung."""
+    rules = tuple(rules)
     exact = booking_base_preview(res, data, rules, sources, fingerprints=fingerprints)
     if "rule_revision" not in exact:
         return None
@@ -237,7 +297,10 @@ def quote_reviewed_day(db, res, data, rules, sources, *, fingerprints=None, excl
     room = str(units[0]) if data.get("room_scope") == "unit" else "all"
     quote = resources.quote(db, res, data, staff=True, exclude_id=exclude_id,
                             exact_day_rent=(room, int(data["tariff"]), exact["amount_cents"]))
-    return quote | {"rule_id": exact["rule_id"], "rule_revision": exact["rule_revision"]}
+    rule = next(row for row in rules if row.id == exact["rule_id"])
+    return quote | {"rule_id": exact["rule_id"], "rule_revision": exact["rule_revision"],
+                    "law_id": rule.law_id, "source_anchor": rule.source_anchor, "source_digest": rule.source_digest,
+                    "source_locator": exact["source_locator"]}
 
 
 def can_review_request(booking):
@@ -247,7 +310,7 @@ def can_review_request(booking):
                      or booking.payment_id or booking.deposit_payment_id or booking.billed_payment_id))
 
 
-def review_request_rent(db, booking, usage, sources):
+def check_request_rent(db, booking, usage, sources):
     """Check a concrete pending request against exact current rules, without writing anything."""
     if not can_review_request(booking):
         raise ValueError("Nur einzeln vorliegende Tagesanfragen mit Tarif und ohne Abrechnung sind prüfbar.")
@@ -267,7 +330,21 @@ def review_request_rent(db, booking, usage, sources):
     rent = [line for line in prepared["lines"] if line["kind"] == "rent"]
     if len(rent) != 1 or rent[0]["qty"] != 1:
         raise ValueError("Kein einzeln prüfbarer Grundpreis für diese Anfrage.")
-    return rent[0]["cents"]
+    _, room_key, display_usage, usage_key = selection(res, {
+        "tariff_id": str(booking.tariff_id), "room_key": room or "all", "usage": usage,
+    })
+    cents = rent[0]["cents"]
+    # v1 binds evidence to the exact persisted request selection and rule revision;
+    # neither request count, contact data nor total is part of this rent-only check.
+    currency = "EUR"
+    identity = ("v1", booking.id, res.id, booking.status, booking.mode, booking.starts_at.isoformat(),
+                booking.ends_at.isoformat(), booking.tariff_id, room_key, usage_key, currency,
+                cents, prepared["rule_revision"])
+    revision = sha256(json.dumps(identity, ensure_ascii=False).encode("utf-8")).hexdigest()
+    return RequestRentCheck(prepared["rule_id"], prepared["rule_revision"], revision,
+                            booking.tariff_id, room_key, display_usage, day, cents, currency,
+                            prepared["law_id"], prepared["source_anchor"], prepared["source_digest"],
+                            prepared["source_locator"])
 
 
 def preview_days(res, data, rules, sources, *, fingerprints=None):
