@@ -1,6 +1,11 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m with context %}
 {% block title %}{% if new %}Fördervorhaben anlegen{% elif comparison_procedure %}Geprüfte Fristabschriften vergleichen{% elif project %}{{ project.title }}{% else %}Fördercockpit{% endif %}{% endblock %}
+{% macro evidence_date_warning(draft) -%}
+  {% if draft.issued_on and draft.received_on and draft.received_on < draft.issued_on %}
+  <p class="alert alert-warning py-2 mt-2 mb-0">Datumsangaben prüfen: Der erfasste Eingang liegt vor der Ausstellung.</p>
+  {% endif %}
+{%- endmacro %}
 {% block content %}
 <div class="text-break">
 {% if new or project %}<a class="btn btn-link px-0 mb-2" href="{{ root }}">Alle Fördervorhaben</a>{% endif %}
@@ -67,6 +72,7 @@
           <dt>Eingangsdatum</dt>
           <dd>{% if draft.received_on %}<time datetime="{{ draft.received_on.isoformat() }}">{{ draft.received_on.strftime("%d.%m.%Y") }}</time>{% else %}Nicht erfasst{% endif %}</dd>
         </dl>
+        {{ evidence_date_warning(draft) }}
       </div>
       {% endfor %}
     </div>
@@ -243,6 +249,7 @@
             {% if draft.citation %} · Fundstelle: {{ draft.citation }}{% endif %}
             {% if draft.issued_on %} · Ausgestellt: <time datetime="{{ draft.issued_on.isoformat() }}">{{ draft.issued_on.strftime("%d.%m.%Y") }}</time>{% endif %}
             {% if draft.received_on %} · Eingegangen: <time datetime="{{ draft.received_on.isoformat() }}">{{ draft.received_on.strftime("%d.%m.%Y") }}</time>{% endif %}
+            {{ evidence_date_warning(draft) }}
             {% if deadlines.get(draft.id) %}
             <ul class="mt-1 mb-2" aria-label="Fristentwürfe aus Bescheiden">
               {% for item in deadlines[draft.id] %}

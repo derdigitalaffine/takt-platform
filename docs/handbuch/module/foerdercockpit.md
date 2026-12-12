@@ -61,7 +61,10 @@ am betreffenden Förderverfahren **DMS-Datei als Belegentwurf verknüpfen**.
 Wählen Sie die Belegart und geben Sie bei Bedarf eine Fundstelle sowie das
 Ausstellungs- und Eingangsdatum getrennt an. Es wird keine Kopie gespeichert.
 Der Entwurf ist nur mit Fördermandat und Leserecht für genau diese DMS-Datei
-sichtbar. Er bestätigt keinen Bescheid und setzt keine Frist.
+sichtbar. Er bestätigt keinen Bescheid und setzt keine Frist. Steht der erfasste Eingang
+vor der Ausstellung desselben Belegs, weist TAKT im Vorhaben und im Fristvergleich
+auf die Datumsangaben hin. Es ändert keines der Daten und entscheidet nicht,
+wann ein Bescheid bekanntgegeben wurde.
 
 
 ### Datum aus einem Bescheid vormerken

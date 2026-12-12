@@ -972,7 +972,7 @@ def test_deadline_comparison_requires_two_currently_readable_checked_sources(
     try:
         old = transcribe_and_review(files[0], "notice", 6, 20, "Ursprung Abschnitt 7", "2028-02-26")
         new = transcribe_and_review(files[1], "amendment", 4, 21, "Nachtrag Abschnitt 8")
-        latest = transcribe_and_review(files[2], "amendment", 9, 22, "Nachtrag Abschnitt 9")
+        latest = transcribe_and_review(files[2], "amendment", 9, 22, "Nachtrag Abschnitt 9", "2028-02-19")
         params = {"before": old.id, "after": new.id}
         # The chosen order is explicit, even when the amended date is earlier.
         detail_page = capture.get(root)
@@ -992,6 +992,11 @@ def test_deadline_comparison_requires_two_currently_readable_checked_sources(
         assert all(f'datetime="2028-02-{day}"' in comparison.text for day in (20, 21, 26))
         assert "Nicht erfasst" in comparison.text
         assert order_warning not in comparison.text and order_warning not in next_comparison.text
+        dates_warning = "Datumsangaben prüfen: Der erfasste Eingang liegt vor der Ausstellung."
+        assert detail_page.text.count(dates_warning) == 1
+        assert dates_warning not in comparison.text
+        assert next_comparison.text.count(dates_warning) == 1
+        assert 'datetime="2028-02-19"' in next_comparison.text
         # Two amendments can be compared in either order. The selected left
         # document is flagged only by source issuance date, not the due date
         # or the date it entered the administration.
@@ -1013,6 +1018,7 @@ def test_deadline_comparison_requires_two_currently_readable_checked_sources(
         denied = neighbor.get(endpoint, params=params)
         assert denied.status_code == 404
         assert "Ausstellungsdatum des Belegs" not in denied.text and "26.02.2028" not in denied.text
+        assert dates_warning not in denied.text
         assert capture.get(f"{root}/verfahren/{foreign.id}/fristvergleich", params=params).status_code == 404
 
         # Confirmation requires a separate reviewer, CSRF, the exact version and both live sources.
