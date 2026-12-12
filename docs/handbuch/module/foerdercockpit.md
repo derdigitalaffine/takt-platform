@@ -96,3 +96,14 @@ Grund auswählen und die Bestätigung zurücknehmen. Das erscheint am Vergleich 
 Verlauf. Der ursprüngliche Vermerk und der erste Rücknahmegrund bleiben gespeichert.
 Dasselbe Paar lässt sich nicht erneut bestätigen. Andere Paare, Abschriften,
 wirksame Fristen und Aufgaben bleiben unverändert.
+
+### Geprüfte Abschrift aus derselben Datei korrigieren
+
+Ist Datum oder Fundstelle falsch übertragen, öffnen Sie an der geprüften Abschrift
+**Abschrift vom … korrigieren**. Speichern Sie Datum und Fundstelle aus derselben
+Belegdatei als neuen Entwurf. Die vorherige Abschrift, ihre Prüfung und bereits
+festgehaltene Vergleiche bleiben erhalten. Es kann nur eine direkte Korrektur
+je Abschrift geben. Eine andere berechtigte Person prüft die Korrektur am
+Original; bis dahin bleibt sie unbestätigt. Bei einer anderen Datei verwenden
+Sie stattdessen den Beleg- und Vergleichsweg. Dadurch wird keine wirksame Frist
+festgesetzt.

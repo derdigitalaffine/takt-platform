@@ -2,7 +2,7 @@
 from datetime import date, datetime
 from uuid import uuid4
 
-from sqlalchemy import Date, DateTime, ForeignKey, ForeignKeyConstraint, Integer, String, UniqueConstraint
+from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, ForeignKeyConstraint, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base, utcnow
@@ -84,6 +84,19 @@ class FundingDeadlineReview(Base):
     )
     reviewed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     reviewed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class FundingDeadlineCorrection(Base):
+    """Append-only link to a new transcription of the very same evidence."""
+    __tablename__ = "funding_deadline_corrections"
+    __table_args__ = (CheckConstraint("previous_id <> successor_id", name="ck_funding_correction_distinct"),)
+
+    previous_id: Mapped[str] = mapped_column(
+        ForeignKey("funding_deadline_reviews.deadline_id", ondelete="RESTRICT"), primary_key=True
+    )
+    successor_id: Mapped[str] = mapped_column(
+        ForeignKey("funding_deadline_drafts.id", ondelete="RESTRICT"), unique=True
+    )
 
 
 class FundingDeadlineComparison(Base):

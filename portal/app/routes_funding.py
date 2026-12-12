@@ -15,7 +15,8 @@ from sqlalchemy.orm.exc import StaleDataError
 from . import funding
 from .db import LOCAL_TZ, User
 from .funding_models import (
-    FundingDeadlineComparison, FundingDeadlineComparisonWithdrawal, FundingDeadlineDraft, FundingDeadlineReview,
+    FundingDeadlineComparison, FundingDeadlineComparisonWithdrawal, FundingDeadlineCorrection,
+    FundingDeadlineDraft, FundingDeadlineReview,
     FundingEvidenceDraft,
     FundingEvent, FundingProcedure, FundingProject,
 )
@@ -71,6 +72,7 @@ def detail(request, user, db, scope, project, **values):
     evidence = visible_evidence(db, user, procedures)
     deadlines = visible_deadline_drafts(db, evidence)
     checked_deadlines = checked_deadline_ids(db, deadlines)
+    corrections = visible_deadline_corrections(db, deadlines)
     comparison_choices = {pid: comparable_deadlines(pairs, deadlines, checked_deadlines)
                           for pid, pairs in evidence.items()}
     comparison_history = {pid: saved_deadline_comparisons(db, choices)
@@ -81,7 +83,8 @@ def detail(request, user, db, scope, project, **values):
                 evidence=evidence, evidence_kinds=DRAFT_TYPES,
                 deadline_sources=DEADLINE_SOURCE_TYPES, deadlines=deadlines,
                 checked_deadlines=checked_deadlines, deadline_reviewer=user.id, comparison_choices=comparison_choices,
-                comparison_history=comparison_history,
+                comparison_history=comparison_history, corrections=corrections,
+                corrected_from={after.id: before for before, after in corrections.items()},
                 evidence_enabled="dms" in enabled_modules(),
                 **values)
 
@@ -597,6 +600,17 @@ def checked_deadline_ids(db, deadlines):
     ))) if ids else set()
 
 
+def visible_deadline_corrections(db, deadlines):
+    by_id = {row.id: row for rows in deadlines.values() for row in rows}
+    if not by_id:
+        return {}
+    pairs = db.execute(select(FundingDeadlineCorrection.previous_id, FundingDeadlineCorrection.successor_id)
+                       .where(FundingDeadlineCorrection.previous_id.in_(list(by_id)),
+                              FundingDeadlineCorrection.successor_id.in_(list(by_id))))
+    return {before: by_id[after] for before, after in pairs
+            if by_id[before].evidence_id == by_id[after].evidence_id}
+
+
 def comparable_deadlines(pairs, deadlines, checked):
     """Use only the intersection of exact, readable sources and individually checked drafts."""
     choices = [(row, draft, filename) for draft, filename in pairs
@@ -768,15 +782,38 @@ def deadline_source(db, user, procedure, draft_id):
 @app.post(EVIDENCE_PATH + "/{draft_id}/frist-entwuerfe", dependencies=[Depends(check_csrf)])
 async def funding_deadline_draft_create(project_id: UUID, procedure_id: UUID, draft_id: UUID, request: Request,
                                         user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return await create_deadline_draft(project_id, procedure_id, draft_id, request, user, db)
+
+
+@app.post(EVIDENCE_PATH + "/{draft_id}/frist-entwuerfe/{previous_id}/korrektur",
+          dependencies=[Depends(check_csrf)])
+async def funding_deadline_correction_create(project_id: UUID, procedure_id: UUID, draft_id: UUID,
+                                              previous_id: UUID, request: Request,
+                                              user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return await create_deadline_draft(project_id, procedure_id, draft_id, request, user, db,
+                                       previous_id=previous_id.hex)
+
+
+def checked_predecessor(db, source, previous_id):
+    previous = db.get(FundingDeadlineDraft, previous_id, populate_existing=True)
+    if (previous is None or previous.evidence_id != source.id
+            or db.get(FundingDeadlineReview, previous_id) is None):
+        raise HTTPException(404)
+    return previous
+
+
+async def create_deadline_draft(project_id, procedure_id, draft_id, request, user, db, *, previous_id=None):
     scope, project = editable_project(db, user, project_id)
     procedure = procedure_in_project(db, project, procedure_id)
     source = deadline_source(db, user, procedure, draft_id)
+    if previous_id is not None:
+        checked_predecessor(db, source, previous_id)
     form = await request.form()
     keys = ("version", "due_on", "citation")
 
     def invalid(status, message):
         return detail(request, user, db, scope, project, status=status, fields={},
-                      deadline_retry=source.id, deadline_error=message,
+                      deadline_retry=previous_id or source.id, deadline_error=message,
                       deadline_fields={"due_on": bounded(form, "due_on", 10)[:10],
                                        "citation": bounded(form, "citation", 160)[:160]})
 
@@ -811,17 +848,34 @@ async def funding_deadline_draft_create(project_id: UUID, procedure_id: UUID, dr
         FundingDeadlineDraft.due_on == due_on,
         FundingDeadlineDraft.citation == citation,
     ))
-    if same_draft is None:
-        db.add(FundingDeadlineDraft(evidence_id=source.id, due_on=due_on,
-                                    citation=citation, created_by_id=user.id))
-        try:
-            db.commit()
-        except IntegrityError:
+    destination = f"{ROOT}/{project.id}#procedure-{procedure.id}"
+    if previous_id is not None:
+        checked_predecessor(db, source, previous_id)
+        existing = db.get(FundingDeadlineCorrection, previous_id, populate_existing=True)
+        if existing is not None:
+            current_id = existing.successor_id
             db.rollback()
-            raise HTTPException(409, "Fristentwurf nicht gespeichert. Bitte den aktuellen Stand prüfen.") from None
-    else:
+            if same_draft == current_id:
+                return redirect(destination)
+            return invalid(409, "Zu dieser Abschrift gibt es bereits eine Korrektur. Bitte den aktuellen Stand prüfen.")
+        if same_draft is not None:
+            db.rollback()
+            return invalid(409, "Datum und Fundstelle sind schon erfasst. Eine Korrektur muss eine neue Abschrift sein.")
+    elif same_draft is not None:
         db.rollback()
-    return redirect(f"{ROOT}/{project.id}#procedure-{procedure.id}")
+        return redirect(destination)
+    new_draft = FundingDeadlineDraft(evidence_id=source.id, due_on=due_on,
+                                     citation=citation, created_by_id=user.id)
+    try:
+        db.add(new_draft)
+        if previous_id is not None:
+            db.flush()
+            db.add(FundingDeadlineCorrection(previous_id=previous_id, successor_id=new_draft.id))
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Fristentwurf nicht gespeichert. Bitte den aktuellen Stand prüfen.") from None
+    return redirect(destination)
 
 
 
