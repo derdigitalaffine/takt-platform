@@ -251,7 +251,7 @@ def _law_page(request: Request, db: Session, embed: bool, slug: str, anchor: str
                 return _cookieless(request, redirect(target))
             jump_error = ("Mehrere passende Einzelvorschriften. Wähle die richtige im Inhaltsverzeichnis."
                           if matches else "Keine passende Einzelvorschrift in dieser Fassung gefunden.")
-    anchors = {v.section.anchor for v in flat}
+    anchors = lx.RefAnchors((v.section for v in flat), law.body_md or "", law.outline or "") if not historical else set()
     idx = flat.index(current) if current else -1
     versions = lx.public_versions(law, include_internal=user is not None)
     from . import law_maps
@@ -660,7 +660,7 @@ async def law_preview(request: Request, file: UploadFile | None = File(None), us
                          "body_md": md if file is not None and file.filename else None,
                          "warnings": lx.check_outline(parsed) + [
                              f"Verweis {r} führt ins Leere – Kürzel bzw. Nummer prüfen (z. B. [[§ 4]], [[Ziffer 3]] oder [[GemO § 24]])."
-                             for r in lx.broken_refs(md, str(data.get("slug", "") or ""), {n.anchor for n in parsed.nodes})],
+                             for r in lx.broken_refs(md, str(data.get("slug", "") or ""), lx.RefAnchors(parsed.nodes, md, parsed_nodes=parsed.nodes))],
                          "unit": lx.unit_name(parsed),
                          "toc": [{"depth": n.depth, "kind": n.kind, "label": n.label, "anchor": n.anchor,
                                   "chars": len(n.plain), **({"html": n.html} if full else {})} for n in parsed.nodes]})

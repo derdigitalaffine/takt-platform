@@ -647,3 +647,53 @@ Im Fließtext ist lediglich (2) erwähnt.
         assert result[prefix,"§ 3 Abs. 2 Strukturtest"]==(["p3"],["p3"])
         assert result[prefix,"§ 3 Absatz 2 Strukturtest"]==(["p3"],["p3"])
         assert result[prefix,"Art. 2 Abs. 2A Strukturtest"]==(["art2"],["art2"])
+
+
+def test_dotted_citation_targets_exact_heading_without_changing_legacy_url():
+    slug = "beispiel-dach"
+    md = ("# Fiktive Regelung\n\n## § 6 Allgemein\n\nVerweis [[§ 6.3]] und [[§ 6.4]].\n\n"
+          "### § 6.1 Erste Regel\n\nErster Inhalt.\n\n"
+          "### § 6.2 Zweite Regel\n\nZweiter Inhalt.\n\n"
+          "### § 6.3 Dritte Regel\n\nDritter Inhalt.\n\n"
+          "### § 9 2 Maßnahmen\n\nEin Titel mit führender Zahl.\n\n"
+          "### § 9.1 Echte Unterziffer\n\nVerweis [[§ 9.2]].\n")
+    law_id = make_law(slug, md, "Beispiel")
+    with SessionLocal() as db:
+        fields = lx.clean_form_refs(db, [str(law_id)] * 4, ["§ 6.3", "6.3", "§ 9.2", "9.2"])
+        assert [f["anchor"] for f in fields] == ["p6-4", "p6-4", "", ""]
+    p = client()
+    page = p.get(f"/recht/{slug}").text
+    assert f'href="/recht/{slug}/p6-4" data-preview="/recht/{slug}/p6-4">§ 6.3</a>' in page
+    assert f'href="/recht/{slug}/p6-3" data-preview="/recht/{slug}/p6-3">§ 6.3</a>' not in page
+    assert "Dritter Inhalt" in p.get(f"/recht/{slug}/p6-4?format=json").json()["html"]
+    assert "Zweiter Inhalt" in p.get(f"/recht/{slug}/p6-3?format=json").json()["html"]
+    assert ">§ 6.4</a>" not in page and ">§ 9.2</a>" not in page
+
+
+def test_repeated_dotted_heading_is_not_silently_disambiguated():
+    slug = "beispiel-mehrdeutig"
+    make_law(slug, "# Fiktiv\n\n## § 6 Allgemein\n\nVerweis [[§ 6.1]].\n\n"
+             "### § 6.1 Erste Regel\n\nText.\n\n"
+             "### § 6.1 Andere Regel\n\nAnderer Inhalt.\n")
+    page = client().get(f"/recht/{slug}").text
+    assert "Verweis § 6.1." in page
+    assert ">§ 6.1</a>" not in page
+
+
+def test_external_dotted_reference_uses_authorized_source_not_raw_permalink():
+    md = ("# Fiktive Regelung\n\n## Art. 2 Allgemein\n\nText.\n\n"
+          "### Art. 2.1 Erste Regel\n\nErster Inhalt.\n\n"
+          "### Art. 2.2 Zweite Regel\n\nZweiter Inhalt.\n")
+    make_law("beispiel-extern", md, "BeispielEXT")
+    make_law("beispiel-verweis", "# Fiktiv\n\n## § 1 Text\n\nVerweis [[BeispielEXT Art. 2.2]].\n")
+    lx.invalidate_refs()
+    result = client().get("/recht/beispiel-verweis")
+    assert 'href="/recht/beispiel-extern/art2-3" data-preview="/recht/beispiel-extern/art2-3">BeispielEXT Art. 2.2</a>' in result.text
+    with SessionLocal() as db:
+        law = db.scalar(select(LawText).where(LawText.slug == "beispiel-extern"))
+        law.internal = True
+        db.commit()
+    lx.invalidate_refs()
+    result = client().get("/recht/beispiel-verweis")
+    assert "Verweis BeispielEXT Art. 2.2." in result.text
+    assert 'href="/recht/beispiel-extern' not in result.text

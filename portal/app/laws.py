@@ -90,6 +90,7 @@ class Node:
     word: str = ""       # Bezeichnung: ziffer, nr, abschnitt … bzw. „num“ (reine Nummer); leer bei § / Art.
     lines: list[str] = field(default_factory=list)
     anchor: str = ""
+    dotted_number: str = ""
     html: str = ""
     plain: str = ""
     position: int = 0
@@ -273,7 +274,9 @@ def parse(markdown: str, mode: str = "") -> Parsed:
     for item in _preprocess(lines):
         if isinstance(item, tuple):
             kind, number, text, word = _classify_word(item[1])
-            current = Node(level=item[0], kind=kind, number=number, title=text, word=word)
+            dotted = _DOTTED_LABEL.match(item[1]) if kind == "norm" else None
+            current = Node(level=item[0], kind=kind, number=number, title=text, word=word,
+                           dotted_number=dotted.group(1) if dotted else "")
             nodes.append(current)
         else:
             current.lines.append(item)
@@ -876,13 +879,14 @@ def ref_map(db=None) -> dict[str, tuple[str, str, set[str]]]:
     own = db is None
     db = db or SessionLocal()
     try:
-        anchors: dict[int, set[str]] = {}
-        for law_id, anchor in db.execute(select(LawSection.law_id, LawSection.anchor).join(LawText)
-                                         .where(LawText.published.is_(True), LawText.internal.is_(False))):
-            anchors.setdefault(law_id, set()).add(anchor)
+        sections: dict[int, list] = {}
+        for row in db.execute(select(LawSection.law_id, LawSection.position, LawSection.anchor,
+                                     LawSection.number, LawSection.title).join(LawText)
+                              .where(LawText.published.is_(True), LawText.internal.is_(False))):
+            sections.setdefault(row.law_id, []).append(row)
         out = {}
         for law in db.scalars(select(LawText).where(LawText.published.is_(True), LawText.internal.is_(False))):
-            entry = (law.slug, law.short_title or law.title, anchors.get(law.id, set()))
+            entry = (law.slug, law.short_title or law.title, RefAnchors(sections.get(law.id, ()), law.body_md or "", law.outline or ""))
             out[law.slug.lower()] = entry
             if law.short_title:
                 out[law.short_title.strip().lower()] = entry
@@ -904,6 +908,45 @@ def norm_anchor(kind: str, num: str) -> str:
     return _norm_anchor(("art" if kind.lower().startswith("art") else "§") + num)
 
 
+# Dotted citations and legacy permalink suffixes have the same shape. Never
+# infer one from the other: a stored p6-3 may name the second subsection.
+_DOTTED_HEADING = re.compile(r"^(?:#{1,6}\s+)?(?:§§?|Art\.|Artikel)\s*\d+\.\d", re.I | re.M)
+_DOTTED_LABEL = re.compile(r"^((?:§§?|Art\.|Artikel)\s*\d+(?:\.\d+)+[a-z]?)(?![\w.])", re.I)
+
+
+class RefAnchors(set):
+    """Existing permalinks plus exact, unambiguous citations proved by the source."""
+    def __init__(self, sections, markdown="", mode="", *, parsed_nodes=None):
+        sections = list(sections)
+        super().__init__(section.anchor for section in sections)
+        self.dotted = {}
+        if not _DOTTED_HEADING.search(markdown):
+            return
+        stored = {section.position: (section.anchor, section.number, section.title) for section in sections}
+        seen = set()
+        nodes = parse(markdown, mode).nodes if parsed_nodes is None else parsed_nodes
+        for node in nodes:
+            if node.kind != "norm" or not node.dotted_number:
+                continue
+            key = _norm_anchor(node.dotted_number)
+            if key in seen:
+                self.dotted.pop(key, None)
+                continue
+            seen.add(key)
+            if stored.get(node.position) == (node.anchor, node.number, node.title):
+                self.dotted[key] = node.anchor
+
+
+def _dotted_norm(kind: str | None, num: str) -> bool:
+    return bool(kind and ("." in num) and (kind.startswith("§") or kind.lower().startswith("art")))
+
+
+def _ref_target(kind: str | None, num: str, anchors: set[str]) -> str:
+    if _dotted_norm(kind, num):
+        return getattr(anchors, "dotted", {}).get(norm_anchor(kind, num), "")
+    return _pick(ref_anchors(kind, num), anchors)
+
+
 _REF_WORDS = r"(?:§§?|Art\.|Artikel|Ziffer|Ziff\.|Nr\.|Nummer|Punkt|Regel|Klausel|Abschnitt|Anlage|Anhang)"
 _TARGET_RE = re.compile(r"^(?P<name>.*?)\s*(?:(?P<kind>" + _REF_WORDS + r")\s*(?P<num>\d+(?:\.\d+)*[a-z]?)(?P<rest>(?:\s.*)?)"
                         r"|(?<!\S)(?P<bare>\d+(?:\.\d+)*[a-z]?)\.?)?$")
@@ -914,7 +957,7 @@ def ref_anchors(kind: str | None, num: str) -> list[str]:
     Reihenfolge versucht. Bezeichnung und Nummer passen auch zu reinen Nummern („Ziffer 3“ → „3.“)."""
     kind = (kind or "").strip()
     if kind.startswith("§") or kind.lower().startswith("art"):
-        return [norm_anchor(kind, num)]
+        return [] if _dotted_norm(kind, num) else [norm_anchor(kind, num)]
     num = num.rstrip(".")
     word = _canon(kind) if kind else ""
     out = [unit_anchor(word, num)] if word else []
@@ -951,7 +994,7 @@ def resolve_ref(inner: str, own: tuple[str, set[str]] | None, refs: dict, base: 
         return None, label
     name, num = m.group("name").strip(), m.group("num") or m.group("bare")
     if not name:
-        anchor = _pick(ref_anchors(m.group("kind"), num), own[1]) if own is not None and num else ""
+        anchor = _ref_target(m.group("kind"), num, own[1]) if own is not None and num else ""
         if not anchor:
             return None, label
         return f"{base}/{own[0]}/{anchor}", label
@@ -962,7 +1005,7 @@ def resolve_ref(inner: str, own: tuple[str, set[str]] | None, refs: dict, base: 
     if entry is None:
         return None, label
     slug, _title, anchors = entry
-    anchor = _pick(ref_anchors(m.group("kind"), num), anchors) if num else ""
+    anchor = _ref_target(m.group("kind"), num, anchors) if num else ""
     if num and not anchor:
         return None, label
     return f"{base}/{slug}" + (f"/{anchor}" if anchor else ""), label
@@ -1151,7 +1194,17 @@ def clean_form_refs(db, law_ids: list, paras: list) -> list[dict]:
             anchors = {s.anchor for s in law.sections}
             cands = ref_anchors(m.group(1), m.group(2)) if m.group(1) else \
                 [norm_anchor("§", m.group(2))] + ref_anchors(None, m.group(2))   # nur Zahl: § bevorzugt
-            anchor = _pick(cands, anchors) or ("" if anchors else cands[0])
+            kind, number = m.group(1), m.group(2)
+            if _dotted_norm(kind, number):
+                targets = RefAnchors(law.sections, law.body_md or "", law.outline or "")
+                anchor = _ref_target(kind, number, targets)
+            elif not kind and "." in number:
+                targets = RefAnchors(law.sections, law.body_md or "", law.outline or "")
+                norm = _ref_target("§", number, targets)
+                unit = _pick(ref_anchors(None, number), anchors)
+                anchor = "" if norm and unit and norm != unit else (norm or unit)
+            else:
+                anchor = _pick(cands, anchors) or (cands[0] if cands and not anchors else "")
         out.append({"law_id": law.id, "anchor": anchor, "para": para})
     return out[:10]
 
