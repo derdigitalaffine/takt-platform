@@ -10,7 +10,8 @@ from sqlalchemy import delete, select
 from app import dms
 from app.db import DmsAccess, DmsArea, DmsFile, DmsRecord, Organization, Setting, User
 from app.funding_models import (
-    FundingDeadlineComparison, FundingDeadlineDraft, FundingDeadlineReview, FundingEvidenceDraft,
+    FundingDeadlineComparison, FundingDeadlineComparisonWithdrawal, FundingDeadlineDraft, FundingDeadlineReview,
+    FundingEvidenceDraft,
     FundingEvent, FundingProcedure, FundingProject,
 )
 from app.org_models import OrgAudit, OrgMembership, OrgRoleGrant, OrgState
@@ -56,6 +57,8 @@ def funding_fixture(db):
         procedures = select(FundingProcedure.id).where(FundingProcedure.project_id.in_(projects))
         drafts = select(FundingEvidenceDraft.id).where(FundingEvidenceDraft.procedure_id.in_(procedures))
         deadlines = select(FundingDeadlineDraft.id).where(FundingDeadlineDraft.evidence_id.in_(drafts))
+        db.execute(delete(FundingDeadlineComparisonWithdrawal).where(
+            FundingDeadlineComparisonWithdrawal.before_id.in_(deadlines)))
         db.execute(delete(FundingDeadlineComparison).where(FundingDeadlineComparison.before_id.in_(deadlines)))
         db.execute(delete(FundingDeadlineDraft).where(FundingDeadlineDraft.evidence_id.in_(drafts)))
         db.execute(delete(FundingEvidenceDraft).where(FundingEvidenceDraft.procedure_id.in_(procedures)))
@@ -980,6 +983,8 @@ def test_deadline_comparison_requires_two_currently_readable_checked_sources(
         assert reviewer.post(endpoint, data={**form, "after": unchecked.id}).status_code == 404
         assert reviewer.post(endpoint, data={**form, "after": same_file.id}).status_code == 422
         assert db.get(FundingDeadlineComparison, (old.id, new.id)) is None
+        withdraw = {**form, "comparison_action": "withdraw", "withdrawal_reason": "wrong_pair"}
+        assert reviewer.post(endpoint, data=withdraw).status_code == 409
         for _ in range(2):
             saved = reviewer.post(endpoint, data=form, follow_redirects=False)
             assert saved.status_code == 303
@@ -1022,6 +1027,28 @@ def test_deadline_comparison_requires_two_currently_readable_checked_sources(
         db.delete(grant)
         db.commit()
         assert reader.get(endpoint, params=params).status_code == 404
+        assert "Rücknahme vorbereiten" in reviewer.get(endpoint, params=params).text
+        assert "Rücknahme vorbereiten" not in capture.get(endpoint, params=params).text
+        assert capture.post(endpoint, data={**withdraw, "csrf": csrf_of(capture.get("/").text)}).status_code == 403
+        assert reviewer.post(endpoint, data={**withdraw, "csrf": "wrong"}).status_code == 400
+        assert reviewer.post(endpoint, data={**withdraw, "version": "0"}).status_code == 409
+        assert reviewer.post(endpoint, data={**withdraw, "withdrawal_reason": ""}).status_code == 422
+        assert reviewer.post(endpoint, data={**withdraw, "withdrawal_reason": ["wrong_pair", "wrong_order"]}).status_code == 422
+        assert db.get(FundingDeadlineComparisonWithdrawal, (old.id, new.id)) is None
+        original_stamp = row.confirmed_at
+        for reason in ("wrong_pair", "wrong_order"):
+            response = reviewer.post(endpoint, data={**withdraw, "withdrawal_reason": reason}, follow_redirects=False)
+            assert response.status_code == 303
+            view = reviewer.get(response.headers["location"]).text
+            assert "Bestätigung zurückgenommen." in view and "Falsche Abschriften verglichen" in view
+            assert "Vergleich bestätigt." not in view and "Rücknahme vorbereiten" not in view
+        event = db.get(FundingDeadlineComparisonWithdrawal, (old.id, new.id))
+        assert event.withdrawn_by_id == users[3].id and event.withdrawn_at and event.reason == "wrong_pair"
+        assert db.get(FundingDeadlineComparison, (old.id, new.id)).confirmed_at == original_stamp
+        assert reviewer.post(endpoint, data=form).status_code == 409
+        assert "Bestätigung zurückgenommen" in capture.get(root).text
+        assert "Bestätigung zurückgenommen" not in reader.get(root).text
+        assert "Vergleich bestätigt." in capture.get(endpoint, params=third).text
         stale_file = files[1]
         new_key = "a" * 24 + ".pdf"
         (dms.files_dir(stale_file.record_id) / new_key).write_bytes(payload)
@@ -1032,6 +1059,8 @@ def test_deadline_comparison_requires_two_currently_readable_checked_sources(
         assert "Vergleich bestätigt." not in capture.get(root).text
         assert history not in capture.get(root).text
         assert reviewer.post(endpoint, data=form).status_code == 404
+        assert reviewer.post(endpoint, data=withdraw).status_code == 404
+        assert "Bestätigung zurückgenommen" not in capture.get(root).text
         assert db.get(FundingDeadlineComparison, (old.id, new.id)).confirmed_by_id == users[3].id
         assert project.version == 1 and procedure.status == "unclassified"
         assert not db.scalars(select(FundingEvent).where(FundingEvent.project_id == project.id,

@@ -87,7 +87,12 @@ und zugänglich sind. Ein weiterer Nachtrag kann separat verglichen werden; das 
 Paar bleibt gespeichert. Die Bestätigung ändert keine wirksame Frist, ersetzt keine
 Abschrift und löst keine Aufgabe aus.
 
-Unter **Bestätigte Vergleiche** lassen sich im Verfahren bis zu zehn der zuletzt
-bestätigten Paare erneut öffnen. Die Liste zeigt nur Paare, deren beide Originaldateien
-noch unverändert und für Sie lesbar sind. Weder die Bestätigung noch das Öffnen
-ändert eine Frist.
+Unter **Bestätigte Vergleiche und Rücknahmen** lassen sich im Verfahren bis zu zehn
+der zuletzt bestätigten Paare erneut öffnen. Die Liste zeigt nur Paare, deren beide
+Originaldateien noch unverändert und für Sie lesbar sind.
+
+Eine unabhängige prüfberechtigte Person kann über **Rücknahme vorbereiten** einen
+Grund auswählen und die Bestätigung zurücknehmen. Das erscheint am Vergleich und im
+Verlauf. Der ursprüngliche Vermerk und der erste Rücknahmegrund bleiben gespeichert.
+Dasselbe Paar lässt sich nicht erneut bestätigen. Andere Paare, Abschriften,
+wirksame Fristen und Aufgaben bleiben unverändert.

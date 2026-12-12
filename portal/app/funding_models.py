@@ -2,7 +2,7 @@
 from datetime import date, datetime
 from uuid import uuid4
 
-from sqlalchemy import Date, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import Date, DateTime, ForeignKey, ForeignKeyConstraint, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base, utcnow
@@ -96,6 +96,23 @@ class FundingDeadlineComparison(Base):
                                        primary_key=True)
     confirmed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     confirmed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class FundingDeadlineComparisonWithdrawal(Base):
+    """One follow-up event for an exact comparison; the confirmation stays immutable."""
+    __tablename__ = "funding_deadline_comparison_withdrawals"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ("before_id", "after_id"),
+            ("funding_deadline_comparisons.before_id", "funding_deadline_comparisons.after_id"),
+            ondelete="RESTRICT",
+        ),
+    )
+    before_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    after_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    withdrawn_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    withdrawn_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    reason: Mapped[str] = mapped_column(String(24))
 
 
 class FundingEvent(Base):

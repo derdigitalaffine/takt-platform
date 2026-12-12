@@ -58,7 +58,10 @@
       </div>
       {% endfor %}
     </div>
-    {% if comparison_saved %}
+    {% if comparison_withdrawal %}
+    <p class="mt-3 mb-0"><strong>Bestätigung zurückgenommen.</strong>
+      Grund: {{ withdrawal_reasons[comparison_withdrawal.reason] }}. Die Abschriften bleiben unverändert.</p>
+    {% elif comparison_saved %}
     <p class="mt-3 mb-0"><strong>Vergleich bestätigt.</strong> Beide geprüften Abschriften bleiben unverändert.</p>
     {% elif comparison_can_confirm %}
     <form method="post" class="mt-3" action="{{ root }}/{{ project.id }}/verfahren/{{ comparison_procedure.id }}/fristvergleich">
@@ -68,6 +71,27 @@
       <input type="hidden" name="after" value="{{ comparison[1][0].id }}">
       <button class="btn btn-primary" type="submit">Diesen Vergleich bestätigen</button>
     </form>
+    {% endif %}
+    {% if comparison_can_withdraw %}
+    <details class="mt-3">
+      <summary class="py-2 fw-semibold">Rücknahme vorbereiten</summary>
+      <p>Die ursprüngliche Bestätigung bleibt nachvollziehbar. Beide Abschriften und alle Fristen bleiben unverändert.</p>
+      <form method="post" class="d-grid gap-2" action="{{ root }}/{{ project.id }}/verfahren/{{ comparison_procedure.id }}/fristvergleich">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="version" value="{{ project.version }}">
+        <input type="hidden" name="before" value="{{ comparison[0][0].id }}">
+        <input type="hidden" name="after" value="{{ comparison[1][0].id }}">
+        <input type="hidden" name="comparison_action" value="withdraw">
+        <label class="form-label" for="funding-withdrawal-reason">Grund für die Rücknahme</label>
+        <select class="form-select" name="withdrawal_reason" id="funding-withdrawal-reason" required>
+          <option value="">Bitte auswählen</option>
+          {% for value, label in withdrawal_reasons.items() %}
+          <option value="{{ value }}">{{ label }}</option>
+          {% endfor %}
+        </select>
+        <div><button class="btn btn-outline-danger" type="submit">Bestätigung zurücknehmen</button></div>
+      </form>
+    </details>
     {% endif %}
     {% else %}
     <p role="alert">Wählen Sie zwei verschiedene Belegdateien. Die zweite Abschrift muss aus einem Änderungsbescheid stammen.</p>
@@ -251,12 +275,13 @@
         {% endif %}
         {% if comparison_history.get(procedure.id) %}
         <details id="comparison-history-{{ procedure.id }}" class="mt-2 mb-2">
-          <summary class="py-2 fw-semibold">Bestätigte Vergleiche</summary>
+          <summary class="py-2 fw-semibold">Bestätigte Vergleiche und Rücknahmen</summary>
           <p>Bis zu zehn zuletzt bestätigte Vergleiche. Keine Frist wurde dadurch festgesetzt.</p>
           <ul class="mb-2">
-            {% for before, after, query in comparison_history[procedure.id] %}
+            {% for before, after, query, withdrawn in comparison_history[procedure.id] %}
             <li class="mb-2 text-break">
               <a href="{{ root }}/{{ project.id }}/verfahren/{{ procedure.id }}/fristvergleich?{{ query }}">Vergleich öffnen: {{ before.due_on.strftime("%d.%m.%Y") }} → {{ after.due_on.strftime("%d.%m.%Y") }}</a>
+              {% if withdrawn %}<strong class="d-block">Bestätigung zurückgenommen</strong>{% endif %}
               <span class="d-block">Fundstellen: {{ before.citation }} → {{ after.citation }}</span>
             </li>
             {% endfor %}
