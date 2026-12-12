@@ -30,13 +30,13 @@
         <button type="submit" class="btn btn-primary">Tagessätze prüfen</button>
         <button type="submit" class="btn btn-outline-secondary" name="probe_mode" value="booking_base" aria-describedby="pr-booking-base-help">Buchungsgrundpreis prüfen</button>
       </div>
-      <p id="pr-booking-base-help" class="col-12 text-secondary small mb-0">Interne Probe für einen ganzen Tag: prüft den Grundpreis der gewählten Regel, nicht Verfügbarkeit, Zusatzkosten oder Zahlungen.</p>
+      <p id="pr-booking-base-help" class="col-12 text-secondary small mb-0">Interne Probe für einen ganzen Tag: vergleicht den belegten Regelsatz mit dem aktuellen Buchungsgrundpreis. Keine Aussage zu Verfügbarkeit, Zusatzkosten, Kaution oder Zahlungen.</p>
     </form>
     <datalist id="known-usage">{% for name in rules|map(attribute='usage')|unique %}<option value="{{ name }}"></option>{% endfor %}</datalist>
     {% if probe_error %}<p role="alert" class="alert alert-warning mt-3 mb-0">{{ probe_error }}</p>{% endif %}
     {% if quote %}
     <div class="alert alert-{{ 'secondary' if quote.state in ('missing', 'manual') else 'success' }} mt-3 mb-0" role="status">
-      {% if booking_base %}<div class="small mb-1">Buchungsgrundpreis · interne Probe, keine Buchung</div>{% endif %}
+      {% if booking_base %}<div class="small mb-1">Buchungsgrundpreis · interne Probe, keine Buchung</div><div class="small mb-1">Belegter Regelsatz</div>{% endif %}
       <strong>{{ quote.label }}</strong>{% if quote.amount_cents is not none %}: {{ money(quote.amount_cents) }}{% endif %}
       {% if quote.source_url %}<div>Fundstelle: <a href="{{ quote.source_url }}">{{ quote.source_locator }}</a></div>
       {% elif quote.source_locator %}<div>Bisherige Fundstelle: {{ quote.source_locator }}</div>{% endif %}
@@ -51,6 +51,12 @@
         {% endfor %}
       </ul>
       {% endif %}
+    </div>
+    {% endif %}
+    {% if comparison %}
+    <div class="border rounded p-3 mt-2" id="native-price-comparison">
+      <strong>Aktuell berechneter Buchungsgrundpreis</strong>{% if comparison.amount_cents is defined %}: {{ money(comparison.amount_cents) }}{% endif %}
+      <div>{{ comparison.message }}</div>
     </div>
     {% endif %}
   </div>
