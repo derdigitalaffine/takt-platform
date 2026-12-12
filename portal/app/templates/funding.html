@@ -1,11 +1,13 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m with context %}
-{% block title %}{% if new %}Fördervorhaben anlegen{% elif project %}{{ project.title }}{% else %}Fördercockpit{% endif %}{% endblock %}
+{% block title %}{% if new %}Fördervorhaben anlegen{% elif comparison_procedure %}Geprüfte Fristabschriften vergleichen{% elif project %}{{ project.title }}{% else %}Fördercockpit{% endif %}{% endblock %}
 {% block content %}
 <div class="text-break">
 {% if new or project %}<a class="btn btn-link px-0 mb-2" href="{{ root }}">Alle Fördervorhaben</a>{% endif %}
 {% if new %}
   {% call m.page_head("Fördervorhaben anlegen", "Hier erfassen Sie das interne Vorhaben. Ein Förderverfahren können Sie anschließend hinzufügen.") %}{% endcall %}
+{% elif comparison_procedure %}
+  {% call m.page_head("Geprüfte Fristabschriften vergleichen", project.title ~ " · " ~ comparison_procedure.program) %}{% endcall %}
 {% elif project %}
   {% call m.page_head(project.title, "Fördervorhaben") %}{% endcall %}
 {% else %}
@@ -39,6 +41,28 @@
       </select></div>
     <div><button class="btn btn-primary" type="submit">Vorhaben speichern</button></div>
   </form>
+{% elif comparison_procedure %}
+  <section class="card card-body mb-3">
+    {% if comparison %}
+    <p>Die Reihenfolge wurde von Ihnen gewählt. Der Vergleich legt keine wirksame Frist fest und bestätigt keine Änderung.</p>
+    <div class="row g-3">
+      {% for item, draft, filename in comparison %}
+      <div class="col-12 col-md-6">
+        <h2 class="h5">{{ "Bisherige Abschrift" if loop.first else "Abschrift aus Änderungsbescheid" }}</h2>
+        <dl class="mb-0">
+          <dt>Abgeschriebenes Datum</dt><dd><time datetime="{{ item.due_on.isoformat() }}">{{ item.due_on.strftime("%d.%m.%Y") }}</time></dd>
+          <dt>Fundstelle</dt><dd>{{ item.citation }}</dd>
+          <dt>{{ evidence_kinds[draft.kind] }}</dt>
+          <dd><a href="{{ root }}/{{ project.id }}/verfahren/{{ comparison_procedure.id }}/belege/{{ draft.id }}/datei">{{ filename }}</a></dd>
+        </dl>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p role="alert">Wählen Sie zwei verschiedene Belegdateien. Die zweite Abschrift muss aus einem Änderungsbescheid stammen.</p>
+    {% endif %}
+  </section>
+  <a class="btn btn-outline-secondary" href="{{ root }}/{{ project.id }}#compare-{{ comparison_procedure.id }}">Zurück zur Auswahl</a>
 {% elif project %}
   <dl class="card card-body text-break">
     <dt>Antragstellende Körperschaft</dt><dd>{{ scope.bodies[project.applicant_id].name }}</dd>
@@ -213,6 +237,25 @@
           </li>
           {% endfor %}
         </ul>
+        {% endif %}
+        {% if comparison_choices.get(procedure.id) %}
+        <details id="compare-{{ procedure.id }}" class="mt-2 mb-2">
+          <summary class="py-2 fw-semibold">Geprüfte Fristabschriften vergleichen</summary>
+          <p>Wählen Sie die bisherige Abschrift und eine Abschrift aus einer anderen Belegdatei. TAKT legt keine neue Frist fest.</p>
+          <form method="get" class="d-grid gap-2" action="{{ root }}/{{ project.id }}/verfahren/{{ procedure.id }}/fristvergleich">
+            {% for key, label in (("before", "Bisherige Abschrift"), ("after", "Abschrift aus Änderungsbescheid")) %}
+            <label>{{ label }}
+              <select name="{{ key }}" class="form-select" required>
+                <option value="">Bitte auswählen</option>
+                {% for item, draft, filename in comparison_choices[procedure.id] if key == "before" or draft.kind == "amendment" %}
+                <option value="{{ item.id }}">{{ item.due_on.strftime("%d.%m.%Y") }} · {{ filename }} · {{ item.citation }}</option>
+                {% endfor %}
+              </select>
+            </label>
+            {% endfor %}
+            <div><button class="btn btn-outline-primary" type="submit">Abschriften vergleichen</button></div>
+          </form>
+        </details>
         {% endif %}
         {% if project.applicant_id in scope.capture and not edit_unit and not edit_source and not edit_status and not edit_assignment %}
         <a class="btn btn-outline-secondary mt-2" href="{{ root }}/{{ project.id }}/verfahren/{{ procedure.id }}/status" aria-label="Status ändern: {{ procedure.program }}">Status ändern</a>

@@ -1,5 +1,6 @@
 """Actual portal requests exercise default-off and exact funding boundaries."""
 import re
+from datetime import date
 from hashlib import sha256
 from uuid import uuid4
 
@@ -870,4 +871,119 @@ def test_dms_draft_is_an_exact_private_reference_not_a_deadline(db, funding_fixt
         db.execute(delete(DmsRecord).where(DmsRecord.id.in_([record.id, sibling.id])))
         db.execute(delete(DmsAccess).where(DmsAccess.area_id == area.id))
         db.delete(area)
+        db.commit()
+
+
+def test_deadline_comparison_requires_two_currently_readable_checked_sources(
+        db, funding_fixture, funding_dms_module, monkeypatch, tmp_path):
+    vg, og, _, unit, subunit, users = funding_fixture
+    settings(module_funding="1")
+    monkeypatch.setattr(dms, "files_dir", lambda record_id: tmp_path / str(record_id))
+    capture, reader, neighbor = map(connect, users[:3])
+    root = post_project(capture, vg.id, unit.id, "Fristvergleich").headers["location"]
+    other = post_project(neighbor, og.id, subunit.id, "Fremder Fristvergleich").headers["location"]
+    project = db.get(FundingProject, root.rsplit("/", 1)[-1])
+    procedure, sibling, foreign = (
+        FundingProcedure(project_id=link.rsplit("/", 1)[-1], program=title, authority="Muster")
+        for link, title in ((root, "Hauptverfahren"), (root, "Nebenverfahren"), (other, "Fremdes Verfahren"))
+    )
+    db.add_all([procedure, sibling, foreign])
+    areas = [DmsArea(name=f"Vergleich {uuid4().hex}") for _ in range(3)]
+    db.add_all(areas)
+    db.flush()
+    records = [DmsRecord(area_id=area.id, title=label) for area, label in
+               zip(areas, ("Bescheidakte", "Nachtrag I", "Nachtrag II"))]
+    db.add_all(records)
+    db.flush()
+    files = []
+    payload = b"%PDF-1.4\n%%EOF"
+    for i, record in enumerate(records, 1):
+        for user in users[:2] if i == 1 else users[:1]:
+            grant = DmsAccess(area_id=record.area_id, user_id=user.id, level=dms.READ)
+            db.add(grant)
+        file = DmsFile(record_id=record.id, name=f"Beweis-{i}.pdf", file=f"{i:024d}.pdf",
+                       sha256=sha256(payload).hexdigest(), mime="application/pdf")
+        files.append(file)
+        db.add(file)
+        location = dms.files_dir(record.id)
+        location.mkdir()
+        (location / file.file).write_bytes(payload)
+    db.flush()
+
+    def draft_for(owner, file, kind, day, citation, *, checked=True):
+        evidence = FundingEvidenceDraft(procedure_id=owner.id, record_id=file.record_id, file_id=file.id,
+                                        source_digest=file.sha256, source_key=file.file, kind=kind, citation=citation,
+                                        created_by_id=users[0].id)
+        db.add(evidence)
+        db.flush()
+        draft = FundingDeadlineDraft(evidence_id=evidence.id, due_on=date(2028, 3, day),
+                                     citation=citation, created_by_id=users[0].id)
+        db.add(draft)
+        db.flush()
+        if checked:
+            db.add(FundingDeadlineReview(deadline_id=draft.id, reviewed_by_id=users[3].id))
+        return draft
+
+    old = draft_for(procedure, files[0], "notice", 6, "Ursprung Abschnitt 7")
+    same_file = draft_for(procedure, files[0], "amendment", 3, "Dieselbe Datei")
+    new = draft_for(procedure, files[1], "amendment", 4, "Nachtrag Abschnitt 8")
+    latest = draft_for(procedure, files[2], "amendment", 9, "Nachtrag Abschnitt 9")
+    unchecked = draft_for(procedure, files[2], "amendment", 10, "Ungeprüfte Stelle", checked=False)
+    unrelated = draft_for(sibling, files[1], "amendment", 11, "Anderes Verfahren")
+    db.commit()
+
+    endpoint = f"{root}/verfahren/{procedure.id}/fristvergleich"
+    params = {"before": old.id, "after": new.id}
+    button = "Geprüfte Fristabschriften vergleichen"
+    try:
+        # The chosen order is explicit, even when the amended date is earlier.
+        detail_page = capture.get(root)
+        assert endpoint in detail_page.text and button in detail_page.text
+        comparison = capture.get(endpoint, params=params)
+        assert comparison.status_code == 200 and comparison.headers["cache-control"] == "no-store"
+        assert comparison.headers["referrer-policy"] == "no-referrer"
+        assert all(t in comparison.text for t in ("06.03.2028", "04.03.2028", old.citation, new.citation,
+                                                   files[0].name, files[1].name, "keine wirksame Frist"))
+        assert latest.citation not in comparison.text and unchecked.citation not in comparison.text
+        assert comparison.text.index(old.citation) < comparison.text.index(new.citation)
+        next_comparison = capture.get(endpoint, params={"before": new.id, "after": latest.id})
+        assert next_comparison.status_code == 200 and latest.citation in next_comparison.text
+        for wrong in (unchecked.id, unrelated.id, uuid4().hex):
+            assert capture.get(endpoint, params={**params, "after": wrong}).status_code == 404
+        assert capture.get(endpoint, params={**params, "before": [old.id, old.id]}).status_code == 404
+        assert capture.get(endpoint, params={"before": old.id}).status_code == 404
+        for pair in ((old.id, same_file.id), (new.id, old.id), (new.id, new.id)):
+            response = capture.get(endpoint, params={"before": pair[0], "after": pair[1]})
+            assert response.status_code == 422 and 'role="alert"' in response.text
+            assert old.citation not in response.text and new.citation not in response.text
+        assert neighbor.get(endpoint, params=params).status_code == 404
+        assert capture.get(f"{root}/verfahren/{foreign.id}/fristvergleich", params=params).status_code == 404
+
+        # A visible side, or two drafts from one file, must not reveal the other side.
+        assert button not in reader.get(root).text
+        denied = reader.get(endpoint, params=params)
+        assert denied.status_code == 404 and old.citation not in denied.text and new.citation not in denied.text
+        grant = DmsAccess(area_id=records[1].area_id, user_id=users[1].id, level=dms.READ)
+        db.add(grant)
+        db.commit()
+        assert reader.get(endpoint, params=params).status_code == 200
+        db.delete(grant)
+        db.commit()
+        assert reader.get(endpoint, params=params).status_code == 404
+        stale_file = files[1]
+        new_key = "a" * 24 + ".pdf"
+        (dms.files_dir(stale_file.record_id) / new_key).write_bytes(payload)
+        stale_file.file = new_key
+        db.commit()
+        assert capture.get(endpoint, params=params).status_code == 404
+        assert capture.get(root).text.find(new.citation) == -1
+        assert project.version == 1 and procedure.status == "unclassified"
+        assert not db.scalars(select(FundingEvent).where(FundingEvent.project_id == project.id,
+                                                         FundingEvent.action != "created")).all()
+    finally:
+        db.execute(delete(DmsFile).where(DmsFile.record_id.in_([r.id for r in records])))
+        db.execute(delete(DmsRecord).where(DmsRecord.area_id.in_([a.id for a in areas])))
+        db.execute(delete(DmsAccess).where(DmsAccess.area_id.in_([a.id for a in areas])))
+        for area in areas:
+            db.delete(area)
         db.commit()

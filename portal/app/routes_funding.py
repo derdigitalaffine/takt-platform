@@ -68,16 +68,15 @@ def detail(request, user, db, scope, project, **values):
     review_current = any(e.action == "project_reviewed" and e.reviewed_version == project.version for e, _ in events)
     evidence = visible_evidence(db, user, procedures)
     deadlines = visible_deadline_drafts(db, evidence)
-    visible_deadline_ids = [item.id for items in deadlines.values() for item in items]
-    checked_deadlines = set() if not visible_deadline_ids else set(db.scalars(
-        select(FundingDeadlineReview.deadline_id).where(FundingDeadlineReview.deadline_id.in_(visible_deadline_ids))
-    ))
+    checked_deadlines = checked_deadline_ids(db, deadlines)
+    comparison_choices = {pid: comparable_deadlines(pairs, deadlines, checked_deadlines)
+                          for pid, pairs in evidence.items()}
     return page(request, user, scope, project=project, procedures=procedures, events=events, assignees=assignees,
                 review_current=review_current,
                 procedure_names={p.id: p.program for p in procedures}, status_labels=funding.PROCEDURE_STATUSES,
                 evidence=evidence, evidence_kinds=DRAFT_TYPES,
                 deadline_sources=DEADLINE_SOURCE_TYPES, deadlines=deadlines,
-                checked_deadlines=checked_deadlines, deadline_reviewer=user.id,
+                checked_deadlines=checked_deadlines, deadline_reviewer=user.id, comparison_choices=comparison_choices,
                 evidence_enabled="dms" in enabled_modules(),
                 **values)
 
@@ -584,6 +583,59 @@ def visible_deadline_drafts(db, evidence):
         for row in rows:
             deadlines.setdefault(row.evidence_id, []).append(row)
     return deadlines
+
+
+def checked_deadline_ids(db, deadlines):
+    ids = [row.id for rows in deadlines.values() for row in rows]
+    return set(db.scalars(select(FundingDeadlineReview.deadline_id).where(
+        FundingDeadlineReview.deadline_id.in_(ids)
+    ))) if ids else set()
+
+
+def comparable_deadlines(pairs, deadlines, checked):
+    """Use only the intersection of exact, readable sources and individually checked drafts."""
+    choices = [(row, draft, filename) for draft, filename in pairs
+               for row in deadlines.get(draft.id, ()) if row.id in checked]
+    source_count = len({(draft.record_id, draft.file_id) for _, draft, _ in choices})
+    return choices if source_count >= 2 and any(draft.kind == "amendment" for _, draft, _ in choices) else []
+
+
+@app.get(ROOT + "/{project_id}/verfahren/{procedure_id}/fristvergleich")
+def funding_deadline_compare(project_id: UUID, procedure_id: UUID, request: Request,
+                             user: User = Depends(current_user), db: Session = Depends(get_db)):
+    scope = access(db, user)
+    project = project_for(db, scope, project_id)
+    procedure = procedure_in_project(db, project, procedure_id)
+    before_ids, after_ids = (request.query_params.getlist(key) for key in ("before", "after"))
+    if ("dms" not in enabled_modules() or len(before_ids) != 1 or len(after_ids) != 1
+            or any(not re.fullmatch(r"[a-f0-9]{32}", key) for key in before_ids + after_ids)):
+        raise HTTPException(404)
+    selected = before_ids + after_ids
+    rows = db.execute(select(FundingDeadlineDraft, FundingEvidenceDraft)
+                      .join(FundingDeadlineReview, FundingDeadlineReview.deadline_id == FundingDeadlineDraft.id)
+                      .join(FundingEvidenceDraft, FundingEvidenceDraft.id == FundingDeadlineDraft.evidence_id)
+                      .where(FundingDeadlineDraft.id.in_(selected), FundingEvidenceDraft.procedure_id == procedure.id,
+                             FundingEvidenceDraft.kind.in_(DEADLINE_SOURCE_TYPES))).all()
+    if len(rows) != len(set(selected)):
+        raise HTTPException(404)
+    by_id = {}
+    for item, draft in rows:
+        try:
+            file, _ = evidence_file(db, user, draft)
+        except HTTPException as exc:
+            if exc.status_code not in (403, 404):
+                raise
+            raise HTTPException(404) from None
+        by_id[item.id] = (item, draft, file.name)
+    before, after = (by_id[key] for key in selected)
+    _, old, _ = before
+    _, new, _ = after
+    valid = new.kind == "amendment" and (old.record_id, old.file_id) != (new.record_id, new.file_id)
+    response = page(request, user, scope, status=200 if valid else 422, project=project,
+                    comparison_procedure=procedure, comparison=(before, after) if valid else (),
+                    evidence_kinds=DRAFT_TYPES)
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
 
 
 def deadline_source(db, user, procedure, draft_id):

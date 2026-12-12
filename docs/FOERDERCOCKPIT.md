@@ -59,5 +59,10 @@ Eine Person mit eigenem Prüfmandat und aktuellem Zugriff auf dieselbe
 DMS-Datei kann die Abschrift am Bescheid prüfen. Die erfassende Person kann
 ihren Entwurf auch nach einem Rollenwechsel nicht selbst bestätigen.
 Die Prüfung ist kein aktiver Fristtermin und löst keine Aufgabe aus.
+Im selben Verfahren lassen sich zwei einzeln geprüfte Abschriften aus
+verschiedenen, aktuell lesbaren DMS-Dateien gegenüberstellen. Die zweite
+Auswahl ist ein Änderungsbescheid. TAKT stellt beide Fundstellen und
+Kalenderdaten gegenüber, ohne eine Reihenfolge aus DMS- oder Belegdaten
+abzuleiten, einen Stand zu ersetzen oder eine Frist festzusetzen.
 Wirksame Fristen, bestätigte Bescheidrevisionen, Aufgabenverknüpfungen,
 Nachweise und Pilotabnahme folgen separat. Der Verlauf ersetzt kein förmliches Aktenjournal.
