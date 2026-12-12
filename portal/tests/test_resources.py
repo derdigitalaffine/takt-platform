@@ -752,3 +752,163 @@ def test_internal_zero_price_contact_edit_keeps_saved_cancellation_snapshot():
             assert (b.lines_json, b.cancel_json) == (lines, cancel)
             assert b.total_cents == b.deposit_cents == 0
             assert b.payment_id is None and b.deposit_payment_id is None
+
+
+@pytest.mark.parametrize(("email", "valid"), [
+    ("  KÜNDE+reservierung@beispiel.invalid  ", True),
+    ("kunde@bezirk.beispiel.invalid", True),
+    ("kunde@example", False),
+    ("kunde@.invalid", False),
+    ("kunde@example.", False),
+    ("kunde@beispiel..invalid", True),
+    ("kunde@@beispiel.invalid", False),
+    ("kunde,team@beispiel.invalid", False),
+    ("kunde@beispiel.\tinvalid", False),
+    ("", False),
+])
+def test_booking_contact_email_keeps_existing_format_rules(email, valid):
+    _, booking_errors = rs.contact_from({"name": "Kunde", "title": "Buchung", "email": email})
+    _, correction_errors = rs.booking_contact_from({"name": "Kunde", "email": email}, email_optional=True)
+    assert (not booking_errors) is valid
+    assert (not correction_errors) is (valid or not email)
+
+
+@pytest.mark.parametrize("paid", [False, True])
+def test_contact_page_preserves_priced_booking_and_existing_payments(monkeypatch, paid):
+    from app.db import ResourceExtra
+
+    rid = make_resource(f"Kontaktkorrektur Fixpreis {paid}", units="day", mode="instant",
+                        price_day=12500, deposit_cents=5000)
+    with SessionLocal() as db:
+        res = db.get(Resource, rid)
+        res.extras.append(ResourceExtra(name="Absage", per="once", price_cents=2500,
+                                        cancel_rule="only", cancel_days=7))
+        db.commit()
+    bid = _staff_booking(rid, day(60), price_paid=paid)
+    detail = f"/resources/bookings/{bid}"
+    endpoint = detail + "/kontakt"
+    admin = login(*ADMIN)
+    assert 'Kontaktdaten korrigieren' in admin.get(detail).text
+    page = admin.get(endpoint)
+    assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
+    assert 'name="price"' not in page.text and 'name="date_from"' not in page.text
+    form = {"csrf": csrf_of(page.text), "name": "Korrigierter Name", "email": "NEU@example.invalid",
+            "street": "Weg 2", "zip": "12345", "city": "Teststadt", "phone": "+49 123"}
+    invalid = admin.post(endpoint, data={**form, "email": "kein-mailformat"})
+    assert invalid.status_code == 422 and 'role="alert"' in invalid.text
+    assert "Korrigierter Name" in invalid.text and "kein-mailformat" in invalid.text
+    assert admin.post(endpoint, data={**form, "csrf": "bad"}).status_code == 400
+    assert admin.post(endpoint, data={k: v for k, v in form.items() if k != "zip"}).status_code == 422
+
+    def snapshot(b):
+        return [getattr(b, key) for key in ("status", "resource_id", "starts_at", "ends_at", "mode", "unit_ids",
+                                           "tariff_id", "tariff_name", "title", "organizer", "persons",
+                                           "extras_json", "lines_json", "cancel_json", "total_cents",
+                                           "deposit_cents", "payment_id", "deposit_payment_id",
+                                           "billed_payment_id", "reminded_at", "staff_reminded_at")]
+
+    with SessionLocal() as db:
+        b = db.get(ResourceBooking, bid)
+        assert b.name == "Kunde"
+        assert b.total_cents == 17500 and b.deposit_cents == 5000 and b.cancel_json != "[]"
+        b.resource.price_day, b.resource.deposit_cents = 98700, 20000
+        b.resource.extras[0].price_cents = 8700
+        old = snapshot(b)
+        payer = [(p.id, p.status, p.amount_cents, p.payer_email) for p in (b.payment, b.deposit_payment)]
+        db.commit()
+    old_mails = len(mails())
+
+    def forbid(*args, **kwargs):
+        pytest.fail("A contact correction cannot quote, settle, or send a notification")
+
+    monkeypatch.setattr(rs, "quote", forbid)
+    monkeypatch.setattr(rs, "_rebalance", forbid)
+    monkeypatch.setattr(rs, "_mail", forbid)
+    response = admin.post(endpoint, data={**form, "notify": "1", "price": "99,99",
+                                         "date_from": day(80).isoformat(), "persons": "900", "title": "Andere Feier"})
+    assert response.status_code == 303 and response.headers["location"] == detail
+    with SessionLocal() as db:
+        b = db.get(ResourceBooking, bid)
+        assert b.name == form["name"] and b.email == "neu@example.invalid"
+        assert b.phone == form["phone"] and b.street == form["street"]
+        assert snapshot(b) == old
+        assert [(p.id, p.status, p.amount_cents, p.payer_email) for p in (b.payment, b.deposit_payment)] == payer
+        assert b.note.count("Kontaktdaten korrigiert") == 1
+    assert len(mails()) == old_mails
+
+
+def test_contact_form_keeps_resource_manager_scope_and_active_status():
+    from app.db import ResourceShare, User
+    from app.security import hash_password
+
+    rid = make_resource("Kontaktkorrektur Lesefreigabe", units="day", price_day=5000)
+    bid = _staff_booking(rid, day(61), email="")
+    with SessionLocal() as db:
+        user = User(name="Lesezugang", email="kontakt-lesend@example.invalid",
+                    password_hash=hash_password("lokales-kontakt-testpasswort"))
+        db.add(user)
+        db.flush()
+        db.add(ResourceShare(resource_id=rid, user_id=user.id, level=2))
+        db.commit()
+        user_id = user.id
+    detail = f"/resources/bookings/{bid}"
+    endpoint = detail + "/kontakt"
+    reader = login("kontakt-lesend@example.invalid", "lokales-kontakt-testpasswort")
+    assert "Kontaktdaten korrigieren" not in reader.get(detail).text
+    assert reader.get(endpoint).status_code == 403
+    assert reader.post(endpoint, data={"csrf": csrf_of(reader.get("/").text)}).status_code == 403
+    with SessionLocal() as db:
+        res = db.get(Resource, rid)
+        res.manager_user_id = user_id
+        b = db.get(ResourceBooking, bid)
+        b.status = "requested"
+        db.commit()
+    page = reader.get(endpoint)
+    assert page.status_code == 200
+    form = {"csrf": csrf_of(page.text), "name": "Kundin", "email": "", "phone": "",
+            "street": "", "zip": "", "city": ""}
+    response = reader.post(endpoint, data=form)
+    assert response.status_code == 303
+    with SessionLocal() as db:
+        b = db.get(ResourceBooking, bid)
+        assert (b.name, b.email, b.status) == ("Kundin", "", "requested")
+        b.status = "cancelled"
+        db.commit()
+    assert reader.get(endpoint).status_code == 409
+    assert reader.post(endpoint, data=form).status_code == 409
+
+
+def test_contact_page_updates_existing_dms_metadata_but_does_not_create_new_records():
+    from app.db import DmsArea, DmsFile, DmsRecord
+
+    settings(module_dms="0")
+    rid = make_resource("Kontaktkorrektur zur Akte", units="day", price_day=5000)
+    bid = _staff_booking(rid, day(67), email="")
+    other = _staff_booking(rid, day(74), email="")
+    settings(module_dms="1")
+    try:
+        with SessionLocal() as db:
+            area = DmsArea(name="Akte für Kontaktkorrektur")
+            db.add(area)
+            db.flush()
+            b = db.get(ResourceBooking, bid)
+            b.internal = True
+            record = DmsRecord(area_id=area.id, title="Buchung Alt", booking_id=bid,
+                               applicant="Alter Name", applicant_email="alt@example.invalid")
+            db.add(record)
+            db.commit()
+            did = record.id
+        admin = login(*ADMIN)
+        for i in (bid, other):
+            endpoint = f"/resources/bookings/{i}/kontakt"
+            page = admin.get(endpoint)
+            assert admin.post(endpoint, data={"csrf": csrf_of(page.text), "name": "Korrigiert",
+                                               "email": "", "phone": "", "street": "",
+                                               "zip": "", "city": "Teststadt"}).status_code == 303
+        with SessionLocal() as db:
+            record = db.get(DmsRecord, did)
+            assert (record.applicant, record.applicant_email, record.city) == ("Korrigiert", "", "Teststadt")
+            assert db.scalar(select(DmsRecord.id).where(DmsRecord.booking_id == other)) is None
+            assert db.scalar(select(DmsFile.id).where(DmsFile.record_id == did)) is None
+    finally:
+        settings(module_dms="0")

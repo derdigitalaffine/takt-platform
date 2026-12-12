@@ -187,6 +187,8 @@ Die Verwaltungsstartseite zeigt unter anderem **offene Anfragen**, **heutige Üb
 
 In der Buchungsdetailansicht kannst du mit entsprechender Berechtigung Zeit, Ressource, Räume, Tarif, Zusatzleistungen, Kontaktdaten und Preis anpassen.
 
+Wenn du nur Name, E-Mail, Telefon oder Anschrift berichtigen willst, wähle **Kontaktdaten korrigieren**. Bei angefragten und bestätigten Buchungen bleiben damit Termin, Preisstand, Kaution und vorhandene Zahlungen unverändert. TAKT verschickt dabei keine neue Nachricht.
+
 - **Vor der Änderung:** Neue Verfügbarkeit und Auswirkungen auf andere Buchungen prüfen.
 - **Im Planer:** Buchungen können durch Ziehen auf einen anderen Tag oder eine andere Ressource verschoben werden. Der Dialog fragt, ob die buchende Person informiert und der bisherige Preis beibehalten werden soll.
 - **Bei Preisänderung:** Offene Beträge werden neu angefordert; zu viel gezahlte Beträge können erstattet und Mehrbeträge nachgefordert werden.
