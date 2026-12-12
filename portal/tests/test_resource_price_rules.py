@@ -351,3 +351,45 @@ def test_booking_base_identity_changes_without_legacy_fallback(matrix):
         db.get(LawText, law_id).body_md += "\n\nKorrigierte Fassung."
         stale = probe()
         assert stale["amount_cents"] is None and "rule_revision" not in stale
+
+
+def test_native_base_comparison_shows_discrepancy_without_quoting_extras(matrix):
+    from app.db import ResourceExtra
+
+    c, url, data = session(matrix)
+    rid, slug, _, parts, tariffs, *_ = matrix
+    assert post(c, url, data, room_key=str(parts[0]), amount="111,20").status_code == 303
+    assert post(c, url, data, room_key=str(parts[0]), tariff_id=str(tariffs[1]), amount="90").status_code == 303
+    with SessionLocal() as db:
+        res = db.get(Resource, rid)
+        res.deposit_cents = 5555
+        res.extras.append(ResourceExtra(name="Synthetische Reinigung", price_cents=2222, per="once", mandatory=True))
+        db.commit()
+    params = {"room_key": str(parts[0]), "am": "2035-01-02", "probe_mode": "booking_base",
+              "tariff_id": str(tariffs[0]), "usage": "Kurs"}
+    response = c.get(url, params=params)
+    assert response.status_code == 200 and 'id="native-price-comparison"' in response.text
+    assert "111,20" in response.text
+    assert "120,00" in response.text and "weichen voneinander ab" in response.text
+    assert "55,55" not in response.text and "22,22" not in response.text
+    matching = c.get(url, params=params | {"tariff_id": str(tariffs[1])})
+    assert "Der Betrag stimmt für diese Auswahl überein." in matching.text
+    missing = c.get(url, params=params | {"room_key": str(parts[1])})
+    assert "Keine passende Regel erfasst" in missing.text and 'id="native-price-comparison"' not in missing.text
+    with SessionLocal() as db:
+        res = db.get(Resource, rid)
+        res.parts[0].price_day = 0
+        db.commit()
+    zero = c.get(url, params=params)
+    assert "Daraus folgt keine Freigabe zur unentgeltlichen Buchung." in zero.text
+    with SessionLocal() as db:
+        res = db.get(Resource, rid)
+        del res.parts[1]
+        db.commit()
+    collapsed = c.get(url, params=params)
+    assert "behandelt den einzigen Teilraum als Gesamtbuchung" in collapsed.text
+    assert "130,00" not in collapsed.text
+    assert "Aktuell berechneter Buchungsgrundpreis" not in client().get(f"/r/{slug}").text
+    with SessionLocal() as db:
+        assert db.scalar(select(ResourceBooking).where(ResourceBooking.resource_id == rid)) is None
+        assert db.scalar(select(Payment).where(Payment.purpose.like("%Fiktives Kurszentrum%"))) is None

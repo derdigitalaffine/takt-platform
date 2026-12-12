@@ -252,10 +252,34 @@ def resource_price_rules(request: Request, rid: int, regel: int | None = None,
     return _price_rule_page(request, db, user, res, rules, selected=selected, probe=request.query_params)
 
 
+def _native_price_comparison(db, res, data, exact):
+    """Compare only the current native rent line to a checked advisory amount."""
+    if exact["amount_cents"] is None:
+        return None
+    room_ids = {int(value) for value in data["units"]} or None
+    if room_ids and len(res.parts) == 1:
+        return {"message": "Der aktuelle Rechner behandelt den einzigen Teilraum als Gesamtbuchung."}
+    current = rs.quote(db, res, data, staff=True)
+    tariff = current["tariff"]
+    rents = [line for line in current["lines"] if line["kind"] == "rent"]
+    if (current["unit_ids"] != room_ids or tariff is None or str(tariff.id) != data["tariff"]
+            or len(rents) != 1 or rents[0]["qty"] != 1):
+        return {"message": "Für diesen Tag und diese Auswahl liefert der aktuelle Rechner keinen vergleichbaren Tagessatz."}
+    native = rents[0]["cents"]
+    if native == 0:
+        message = "Der aktuelle Rechner liefert 0,00 €. Daraus folgt keine Freigabe zur unentgeltlichen Buchung."
+    elif native == exact["amount_cents"]:
+        message = "Der Betrag stimmt für diese Auswahl überein. Das prüft nicht die übrigen Tarifregeln."
+    else:
+        message = "Der hinterlegte Regelsatz und der aktuelle Buchungsgrundpreis weichen voneinander ab."
+    return {"amount_cents": native, "message": message}
+
+
 def _price_rule_page(request, db, user, res, rules, *, selected=None, probe=None, draft=None, error=""):
     sources = price_rules.source_choices(db, res) if "laws" in enabled_modules() else {}
     rooms = price_rules.room_choices(res)
     preview, probe_error = None, ""
+    comparison = None
     booking_base = bool(probe and probe.get("probe_mode") == "booking_base")
     # The current source still has to be checked on every request.
     fingerprints: dict[int, str] = {}
@@ -273,6 +297,7 @@ def _price_rule_page(request, db, user, res, rules, *, selected=None, probe=None
                         "room_scope": "whole" if whole else "unit", "units": [] if whole else room_fields,
                         "tariff": tariff_fields[0], "usage": probe.get("usage")}
                 preview = price_rules.booking_base_preview(res, data, rules, sources, fingerprints=fingerprints)
+                comparison = _native_price_comparison(db, res, data, preview)
             else:
                 preview = price_rules.preview_days(res, probe, rules, sources, fingerprints=fingerprints)
         except ValueError as exc:
@@ -286,7 +311,7 @@ def _price_rule_page(request, db, user, res, rules, *, selected=None, probe=None
         }
     return render(request, "resource_price_rules.html", user, res=res, rules=rules, selected=selected, form=draft,
                   rooms=rooms, sources=sources, error=error, probe=probe or {}, probe_error=probe_error, quote=preview,
-                  booking_base=booking_base,
+                  booking_base=booking_base, comparison=comparison,
                   states=price_rules.STATES, tariffs={tariff.id: tariff.name for tariff in res.tariffs},
                   statuses={row.id: price_rules.row_status(row, sources, rooms, fingerprints=fingerprints)
                             for row in rules},
