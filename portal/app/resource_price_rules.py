@@ -1,4 +1,4 @@
-"""Verwaltungsinterne Preisauskunft. Nicht in Buchung, Quote oder Zahlung einbinden."""
+"""Belegte Festbeträge, interne Preisprüfung und explizite Anfrageerfassung."""
 
 import json
 import re
@@ -322,6 +322,60 @@ def quote_reviewed_day(db, res, data, rules, sources, *, fingerprints=None, excl
     return quote | {"rule_id": exact["rule_id"], "rule_revision": exact["rule_revision"],
                     "law_id": rule.law_id, "source_anchor": rule.source_anchor, "source_digest": rule.source_digest,
                     "source_locator": exact["source_locator"]}
+
+
+def quote_native_request(db, res, values, actor_id):
+    """Price a new staff request with a canonical exact rent quote, never a fallback."""
+    from . import res_wait
+
+    day = when(values["am"])
+    if day < to_local(utcnow()).date().isoformat() or day == date.max.isoformat():
+        raise ValueError("Bitte einen anstehenden Nutzungstag wählen.")
+    tariff_id, room, usage, usage_key = selection(res, values)
+    tariff = next(row for row in res.tariffs if row.id == tariff_id)
+    if tariff.needs_proof:
+        raise ValueError("Tarife mit Nachweispflicht können in diesem Ablauf noch nicht verwendet werden.")
+    persons = values["persons"]
+    if persons and (not re.fullmatch(r"[0-9]{1,6}", persons) or int(persons) > 100000):
+        raise ValueError("Bitte eine gültige Personenzahl angeben.")
+    if resources.needs_persons(res) and not int(persons or 0):
+        raise ValueError("Bitte die Personenzahl für die Pflichtzuschläge angeben.")
+    data = {"mode": "day", "date_from": day, "room_scope": "whole" if room == "all" else "unit",
+            "units": [] if room == "all" else [room], "tariff": str(tariff_id), "usage": usage, "persons": persons}
+    quote = quote_reviewed_day(db, res, data, list_rules(db, res), source_choices(db, res))
+    if not quote:
+        raise ValueError("Kein eindeutig belegter Buchungspreis für diese Auswahl. Die Anfrage wird nicht angelegt.")
+    if not quote["ok"]:
+        raise ValueError(" ".join(quote["errors"]) or "Der Nutzungstag ist nicht verfügbar.")
+    if res_wait.holds(db, res, quote["unit_ids"], quote["start"], quote["end"]):
+        raise ValueError("Der Zeitraum ist für die Warteliste vorgemerkt.")
+    lines = quote["lines"]
+    rents = [line for line in lines if line["kind"] == "rent"]
+    if (len(rents) != 1 or rents[0]["qty"] != 1 or any(line["cents"] < 0 for line in lines)
+            or not 0 <= quote["total"] <= 2_147_483_647):
+        raise ValueError("Der vollständige Preis kann für diese Auswahl nicht zuverlässig gespeichert werden.")
+    identity = ("native-request-v1", res.id, actor_id, tariff_id, room, usage_key, quote["persons"],
+                quote["start"].isoformat(), quote["end"].isoformat(), quote["rule_revision"],
+                lines, quote["extras"], quote["cancel_only"], quote["total"], quote["deposit"])
+    revision = sha256(json.dumps(identity, ensure_ascii=False).encode("utf-8")).hexdigest()
+    return quote | {"revision": revision, "usage": usage, "room_key": room, "day": day,
+                    "rent_cents": rents[0]["cents"]}
+
+
+def native_request_evidence(booking, quote):
+    # Distinct internal evidence kind in the existing 64-character revision
+    # column; the complete probe digest was already checked under the writer lock.
+    revision = "native:" + quote["revision"][:57]
+    return RequestRentCheck(quote["rule_id"], quote["rule_revision"], revision, booking.tariff_id,
+                            quote["room_key"], quote["usage"], quote["day"], quote["rent_cents"], "EUR",
+                            quote["law_id"], quote["source_anchor"], quote["source_digest"], quote["source_locator"])
+
+
+def has_native_request_price(db, booking):
+    return booking.internal and db.scalar(select(ResourceBookingRentReview.id).where(
+        ResourceBookingRentReview.booking_id == booking.id,
+        ResourceBookingRentReview.revision.like("native:%"),
+    ).limit(1)) is not None
 
 
 def can_review_request(booking):

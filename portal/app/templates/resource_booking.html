@@ -8,8 +8,9 @@
   {% if level >= 2 %}<a class="btn btn-outline-secondary" href="/resources/bookings/{{ b.id }}/pdf" target="_blank"><i class="fa-regular fa-file-pdf me-1"></i>Bestätigung (PDF)</a>{% endif %}
   {% if can_review_price %}<a class="btn btn-outline-secondary" href="/resources/bookings/{{ b.id }}/preispruefung">Grundpreis intern prüfen</a>{% endif %}
   {% if can_edit_contact %}<a class="btn btn-outline-secondary" href="/resources/bookings/{{ b.id }}/kontakt">Kontaktdaten korrigieren</a>{% endif %}
-  {% if level >= 3 and b.status in ('unconfirmed', 'requested', 'confirmed') %}<a class="btn btn-primary" href="/resources/bookings/{{ b.id }}/edit"><i class="fa-solid fa-pen me-1"></i>Ändern / verschieben</a>{% endif %}
+  {% if level >= 3 and not native_price_locked and b.status in ('unconfirmed', 'requested', 'confirmed') %}<a class="btn btn-primary" href="/resources/bookings/{{ b.id }}/edit"><i class="fa-solid fa-pen me-1"></i>Ändern / verschieben</a>{% endif %}
 {% endcall %}
+{% if native_price_locked %}<p class="alert alert-info">Der geprüfte Buchungspreis ist dokumentiert. Termin, Raum und Tarif lassen sich nicht mit dem Standardeditor neu berechnen. Kontaktdaten können getrennt korrigiert werden.</p>{% endif %}
 {% if b.status == 'requested' and level >= 3 %}
 <div class="card border-warning border-2 mb-4"><div class="card-body">
   <h2 class="h5"><i class="fa-solid fa-hourglass-half me-1"></i>Anfrage entscheiden</h2>

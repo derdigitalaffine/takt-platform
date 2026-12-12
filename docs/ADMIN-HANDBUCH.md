@@ -751,6 +751,18 @@ Modul **Ressourcenbuchung**, Menü **Ressourcen** (Recht „Ressourcen“ zum An
 
 **Verwaltung:** **Buchungen** (Filter, offene Anfragen zuerst), Buchung mit Bestätigen/Ablehnen samt Mitteilung, Zahlung (als bezahlt markieren, erstatten), **Übergabe** (Schlüssel, Zustand) und **Abnahme** (Schäden, einbehaltener Teil der Kaution; der Rest wird erstattet), Notizen, Stornieren. **Intern eintragen** ohne Vorlauf und Bestätigung, auf Wunsch kostenlos und als **Serie** (wöchentlich, alle 2 oder 4 Wochen bis zu einem Datum; belegte Termine werden übersprungen und genannt). Die Übersicht und die Startseiten-Kachel zeigen offene Anfragen, Übergaben und Rücknahmen des Tages und Unbezahltes.
 
+**Tagesanfrage mit geprüftem Buchungspreis:** Unter **Intern eintragen** führt ein separater
+Einstieg von der Auswahl des Nutzungstags, der Raumoption, des Tarifs und der Nutzungsart zur Vorschau.
+Nach dem ausdrücklichen Speichern enthält die Anfrage den geprüften Festbetrag sowie vorhandene
+Pflichtbestandteile, Kaution und gegebenenfalls Stornopositionen. Die Anfrage wird vorgemerkt,
+nicht bestätigt; es wird keine Nachricht und keine Zahlungsanforderung ausgelöst. Die Rechtsgrundlage
+und der Preisstand bleiben dokumentiert. Eine veraltete, fehlende oder mehrdeutige Regel blockiert
+das Speichern statt als 0 € zu erscheinen. Der Standardeditor darf diese Preise nicht neu
+berechnen; Kontaktdaten bleiben separat korrigierbar. Der Einstieg ist auf einzelne ganze
+Tage einer aktiven Ressource mit Freigabe und belegten Preisregeln beschränkt. Nachweistarife,
+wahlweise Zusatzleistungen, erforderliche Formularangaben oder Nutzungsbestätigungen,
+Serien und der öffentliche Buchungsablauf gehören nicht zu diesem Einstieg.
+
 **Neue Ressource:** Assistent mit Vorlagen (Bürgerhaus, Gruppenraum, Grillplatz, Gerät, Dienstwagen, leer), danach Checkliste bis zum Freischalten. Ressourcen lassen sich **kopieren** und als **JSON-Datei ex-/importieren** (mit Räumen, Tarifen, Zusatzleistungen, Fotos und Nutzungsordnung; ohne Buchungen, Zuständige und Ablage).
 
 **Planer** (`/resources/planner`): Wochenübersicht aller Ressourcen; Buchungen per Drag & Drop verschieben (gleiche Uhrzeit, anderer Tag und/oder andere Ressource; Tarif und Zusatzleistungen werden über den Namen übertragen, der Preis neu berechnet oder beibehalten).
