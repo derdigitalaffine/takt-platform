@@ -513,7 +513,7 @@ def _price(target, mode: str, special: bool) -> int:
 
 
 def quote(db, res: Resource, data, staff: bool = False, exclude_id: int | None = None, club=None,
-          wait_token: str = "", *, exact_day_rent: tuple[str, int, int] | None = None) -> dict:
+          wait_token: str = "", *, exact_day_rent: tuple[str | tuple[int, ...], int, int] | None = None) -> dict:
     """Verfügbarkeit prüfen und Preis berechnen (eine Quelle für Vorschau, Buchung und Verwaltung).
     club: angemeldeter Verein (eigener Tarif); wait_token: Angebot aus der Warteliste, das den Zeitraum hält."""
     sp = span(res, data)
@@ -531,8 +531,15 @@ def quote(db, res: Resource, data, staff: bool = False, exclude_id: int | None =
     if exact_day_rent is not None:
         rule_room, rule_tariff, rule_cents = exact_day_rent
         raw_room = next(iter(submitted_units)) if len(raw_units) == 1 and units_valid else None
-        units_valid = units_valid and ((not raw_units and rule_room == "all") or
-                                       (raw_room is not None and raw_room == rule_room))
+        if isinstance(rule_room, tuple):
+            # Ein serverseitig geprüftes Bündel besteht aus echten Räumen, nicht
+            # einem Scheinraum. Der Festbetrag gilt nur für die exakte Auswahl.
+            bundle = (len(rule_room) >= 2 and all(type(unit) is int and unit > 0 for unit in rule_room)
+                      and tuple(sorted(set(rule_room))) == rule_room)
+            units_valid = units_valid and bundle and len(raw_units) == len(rule_room) and ids == set(rule_room)
+        else:
+            units_valid = units_valid and ((not raw_units and rule_room == "all") or
+                                           (raw_room is not None and raw_room == rule_room))
         if not units_valid:
             errors.append("Die Raumauswahl passt nicht zum geprüften Regelsatz.")
     elif res.parts and ids is not None and len(ids) == len(known):
@@ -579,13 +586,16 @@ def quote(db, res: Resource, data, staff: bool = False, exclude_id: int | None =
             specials.update(holidays.special_days(db, y))
         targets = [known[i] for i in sorted(ids)] if ids else [res]
         hours_n = sp["minutes"] / 60
-        for t in targets:
+        if exact_day_rent is not None:
+            selection_name = " + ".join(t.name for t in targets) if ids else (
+                f"{res.name} (gesamt)" if res.parts else res.name)
+            tariff_txt = f" – {tariff.name}" if tariff and len(res.tariffs) > 1 else ""
+            lines.append({"label": f"{selection_name}{tariff_txt}", "qty": 1, "unit_cents": rule_cents,
+                          "cents": rule_cents, "kind": "rent", "unit": "Tag"})
+        for t in (() if exact_day_rent is not None else targets):
             name = t.name if ids else (f"{res.name} (gesamt)" if res.parts else res.name)
             tariff_txt = f" – {tariff.name}" if tariff and len(res.tariffs) > 1 else ""
-            if exact_day_rent is not None:
-                lines.append({"label": f"{name}{tariff_txt}", "qty": 1, "unit_cents": rule_cents,
-                              "cents": rule_cents, "kind": "rent", "unit": "Tag"})
-            elif sp["mode"] == "day":
+            if sp["mode"] == "day":
                 groups: dict[int, int] = {}
                 for d in sp["days"]:
                     c = _price(t, "day", holidays.is_special(d, specials))

@@ -930,3 +930,63 @@ def test_staff_priced_request_concurrent_submit_cannot_double_book_room_or_whole
         b = db.scalars(select(ResourceBooking).where(ResourceBooking.resource_id == matrix[0])).one()
         assert b.status == "requested" and b.payment_id is None
         db.scalars(select(ResourceBookingRentReview).where(ResourceBookingRentReview.booking_id == b.id)).one()
+
+
+def test_internal_exact_room_bundle_prices_once_and_preserves_occupancy(matrix):
+    from app import resources
+    from app.db import ResourceClosure, ResourceExtra
+
+    rid, _slug, _law, rooms, tariffs, foreign, *_ = matrix
+    with SessionLocal() as db:
+        res = db.get(Resource, rid)
+        res.mode = "request"
+        res.deposit_cents = 4_000
+        res.extras.append(ResourceExtra(name="Pflichtausstattung", mandatory=True, price_cents=2_000))
+        db.flush()
+        day = (utcnow() + timedelta(days=14)).date().isoformat()
+        ids = tuple(sorted(rooms))
+        tariff = tariffs[1]
+        selected = {"mode": "day", "date_from": day, "date_to": day,
+                    "tariff": str(tariff), "units": [str(i) for i in reversed(ids)]}
+        trusted = (ids, tariff, 17_000)
+        exact = resources.quote(db, res, selected, staff=True, exact_day_rent=trusted)
+        assert exact["ok"] and exact["unit_ids"] == set(ids)
+        assert [(line["kind"], line["cents"]) for line in exact["lines"]] == [
+            ("rent", 17_000), ("extra", 2_000), ("deposit", 4_000)]
+        assert "Werkraum + Seminarraum" in exact["lines"][0]["label"]
+        assert exact["deposit"] == 4_000 and exact["total"] == 23_000
+        legacy = resources.quote(db, res, selected | {"exact_day_rent": trusted}, staff=True)
+        assert legacy["ok"] and legacy["unit_ids"] is None
+        assert legacy["lines"][0]["cents"] == round(13_000 * .75)
+        for selection, rate, staff in [
+            (selected, trusted, False),
+            (selected | {"units": []}, trusted, True),
+            (selected | {"units": [str(ids[0])]}, trusted, True),
+            (selected | {"units": [str(ids[0]), str(foreign)]}, trusted, True),
+            (selected | {"units": [str(ids[0]), str(ids[1]), str(ids[1])]}, trusted, True),
+            (selected, (tuple(reversed(ids)), tariff, 17_000), True),
+            (selected, ((ids[0], ids[0]), tariff, 17_000), True),
+            (selected, (",".join(map(str, ids)), tariff, 17_000), True),
+            (selected, (ids, tariffs[0], 17_000), True),
+            (selected | {"date_to": (utcnow() + timedelta(days=15)).date().isoformat()}, trusted, True),
+        ]:
+            denied = resources.quote(db, res, selection, staff=staff, exact_day_rent=rate)
+            assert not denied["ok"] and not denied["lines"]
+        closure = ResourceClosure(resource_id=rid, unit_id=ids[0], starts_at=exact["start"], ends_at=exact["end"])
+        db.add(closure)
+        db.flush()
+        assert not resources.quote(db, res, selected, staff=True, exact_day_rent=trusted)["ok"]
+        db.delete(closure)
+        db.flush()
+        third = ResourceUnit(name="Anderer Raum", price_day=3_000)
+        res.parts.append(third)
+        db.flush()
+        exact = resources.quote(db, res, selected, staff=True, exact_day_rent=trusted)
+        assert exact["ok"]
+        booking = resources.create(db, res, exact, {"title": "Bündel-Test"}, {},
+                                   internal=True, pending_internal=True)
+        assert booking.status == "requested" and not booking.payment_id
+        assert booking.unit_ids == ",".join(map(str, ids))
+        assert not resources.quote(db, res, selected | {"units": [str(ids[0])]}, staff=True)["ok"]
+        assert resources.quote(db, res, selected | {"units": [str(third.id)]}, staff=True)["ok"]
+        db.rollback()
