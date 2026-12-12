@@ -53,6 +53,11 @@ Eine gelöschte oder ersetzte Datei liefert keine Metadaten oder Downloads.
 Bei Wiederherstellung derselben Datei gelten erneut die aktuellen DMS-Rechte.
 Die Darstellung und der Download erfordern zusätzlich das Fördermandat.
 Belegentwürfe ändern weder die Vorhabenversion noch den Prüfvermerk und
-erscheinen nicht im allgemeinen Änderungsverlauf. Fristen, bestätigte
-Bescheidrevisionen, Aufgabenverknüpfungen, Nachweise und Pilotabnahme folgen
-separat. Der Verlauf ersetzt kein förmliches Aktenjournal.
+erscheinen nicht im allgemeinen Änderungsverlauf.
+
+Eine Person mit eigenem Prüfmandat und aktuellem Zugriff auf dieselbe
+DMS-Datei kann die Abschrift am Bescheid prüfen. Die erfassende Person kann
+ihren Entwurf auch nach einem Rollenwechsel nicht selbst bestätigen.
+Die Prüfung ist kein aktiver Fristtermin und löst keine Aufgabe aus.
+Wirksame Fristen, bestätigte Bescheidrevisionen, Aufgabenverknüpfungen,
+Nachweise und Pilotabnahme folgen separat. Der Verlauf ersetzt kein förmliches Aktenjournal.

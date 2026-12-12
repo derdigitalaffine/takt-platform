@@ -9,7 +9,7 @@ from sqlalchemy import delete, select
 from app import dms
 from app.db import DmsAccess, DmsArea, DmsFile, DmsRecord, Organization, Setting, User
 from app.funding_models import (
-    FundingDeadlineDraft, FundingEvidenceDraft, FundingEvent, FundingProcedure, FundingProject,
+    FundingDeadlineDraft, FundingDeadlineReview, FundingEvidenceDraft, FundingEvent, FundingProcedure, FundingProject,
 )
 from app.org_models import OrgAudit, OrgMembership, OrgRoleGrant, OrgState
 from app.security import hash_password
@@ -785,6 +785,54 @@ def test_dms_draft_is_an_exact_private_reference_not_a_deadline(db, funding_fixt
         assert reader.get(download).content == payload and file.name in reader.get(root).text
         scoped_reader = reader.get(root).text
         assert "Friststelle 9" in scoped_reader and "Als Fristentwurf vormerken" not in scoped_reader
+        # Exact funding review alone must not reveal or review a DMS-backed record.
+        reviewer_grant = OrgRoleGrant(org_id=vg.id, user_id=users[3].id,
+                                      role="funding_review", include_children=False)
+        db.add(reviewer_grant)
+        db.commit()
+        reviewer = connect(users[3])
+        target = f"{deadline}/{saved_dates[0].id}/pruefung"
+        review_form = {"version": "2", "csrf": csrf_of(reviewer.get(root).text)}
+        assert "Abschrift am Bescheid geprüft" not in reviewer.get(root).text
+        assert reviewer.post(target, data=review_form).status_code == 404
+        assert reader.post(target, data={**review_form, "csrf": csrf_of(scoped_reader)}).status_code == 403
+        assert capture.post(target, data={**review_form, "csrf": data["csrf"]}).status_code == 403
+
+        # A change in the author's grants must not permit approving their own draft.
+        author_capture = db.scalar(select(OrgRoleGrant).where(
+            OrgRoleGrant.org_id == vg.id, OrgRoleGrant.user_id == users[0].id,
+            OrgRoleGrant.role == "funding_capture",
+        ))
+        author_capture.role = "funding_review"
+        db.commit()
+        assert "Abschrift am Bescheid geprüft" not in capture.get(root).text
+        assert capture.post(target, data={**review_form, "csrf": data["csrf"]}).status_code == 403
+        author_capture.role = "funding_capture"
+        access_review = DmsAccess(area_id=area.id, user_id=users[3].id, level=dms.READ)
+        db.add(access_review)
+        db.commit()
+        assert "Abschrift am Bescheid geprüft" in reviewer.get(root).text
+        assert reviewer.post(target, data={"version": "2"}).status_code == 400
+        assert reviewer.post(target, data=dict(review_form, version="1")).status_code == 409
+        assert reviewer.post(target, data=dict(review_form, version=["2", "2"])).status_code == 409
+        foreign_source = target.replace(draft.id, separate.id)
+        assert reviewer.post(foreign_source, data=review_form).status_code == 404
+        assert db.get(FundingDeadlineReview, saved_dates[0].id) is None
+        assert reviewer.post(target, data=review_form).status_code == 303
+        assert reviewer.post(target, data=review_form).status_code == 303
+        db.expire_all()
+        mark = db.get(FundingDeadlineReview, saved_dates[0].id)
+        assert mark is not None and mark.reviewed_by_id == users[3].id and mark.reviewed_at is not None
+        assert db.get(FundingDeadlineReview, saved_dates[1].id) is None
+        assert project.version == 2 and list(db.scalars(history)) == previous_events
+        assert db.get(FundingProcedure, procedure_id).status == "unclassified"
+        checked = "Abschrift am Bescheid geprüft, keine wirksame Frist festgelegt"
+        assert checked in capture.get(root).text and checked in reader.get(root).text
+        db.delete(access_review)
+        db.commit()
+        assert reviewer.post(target, data=review_form).status_code == 404
+        assert checked not in reviewer.get(root).text and "Friststelle 9" not in reviewer.get(root).text
+
         db.delete(grant)
         db.commit()
         assert reader.get(download).status_code == 404 and file.name not in reader.get(root).text
