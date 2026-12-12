@@ -90,6 +90,17 @@ Der Vermerk gehört nur zu dieser geprüften Abschrift. Er entscheidet nicht,
 welche von mehreren Fristen dieselbe Auflage betrifft, ersetzt keine frühere Frist
 und löst weder Aufgaben noch Erinnerungen oder einen Versand aus.
 
+### Festhalten eines Datums zurücknehmen
+
+Bei einem irrtümlich festgehaltenen Datum kann eine prüfberechtigte Person, die
+die Abschrift nicht selbst erfasst hat, das **Festhalten zurücknehmen** und einen
+Grund wählen. Der ursprüngliche Vermerk und der erste Rücknahmegrund bleiben
+nachvollziehbar. Die Rücknahme erscheint nur bei weiterhin lesbarer,
+unveränderter Originaldatei. Dasselbe Festhalten kann nicht erneut bestätigt
+werden. Die geprüfte Abschrift, vorhandene Vergleiche, andere festgehaltene Daten
+und die Aufgaben bleiben unverändert. Stimmt die Abschrift nicht, erfassen Sie
+stattdessen ihre Korrektur aus derselben Datei.
+
 ### Geprüfte Abschriften vergleichen
 
 Wählen Sie unter **Geprüfte Fristabschriften vergleichen** die bisherige Abschrift und

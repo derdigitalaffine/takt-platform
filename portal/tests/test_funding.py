@@ -11,7 +11,7 @@ from app import dms
 from app.db import DmsAccess, DmsArea, DmsFile, DmsRecord, Organization, Setting, User
 from app.funding_models import (
     FundingDeadlineComparison, FundingDeadlineComparisonWithdrawal, FundingDeadlineCorrection,
-    FundingDeadlineConfirmation, FundingDeadlineDraft, FundingDeadlineReview,
+    FundingDeadlineConfirmation, FundingDeadlineConfirmationWithdrawal, FundingDeadlineDraft, FundingDeadlineReview,
     FundingEvidenceDraft,
     FundingEvent, FundingProcedure, FundingProject,
 )
@@ -58,6 +58,8 @@ def funding_fixture(db):
         procedures = select(FundingProcedure.id).where(FundingProcedure.project_id.in_(projects))
         drafts = select(FundingEvidenceDraft.id).where(FundingEvidenceDraft.procedure_id.in_(procedures))
         deadlines = select(FundingDeadlineDraft.id).where(FundingDeadlineDraft.evidence_id.in_(drafts))
+        db.execute(delete(FundingDeadlineConfirmationWithdrawal).where(
+            FundingDeadlineConfirmationWithdrawal.deadline_id.in_(deadlines)))
         db.execute(delete(FundingDeadlineConfirmation).where(
             FundingDeadlineConfirmation.deadline_id.in_(deadlines)))
         db.execute(delete(FundingDeadlineComparisonWithdrawal).where(
@@ -1006,6 +1008,35 @@ def test_deadline_comparison_requires_two_currently_readable_checked_sources(
         assert reviewer.post(new_confirm, data=confirm).status_code == 303
         assert len(list(db.scalars(select(FundingDeadlineConfirmation)))) == 2
 
+        # Withdraw only this independently held date. The first reason is
+        # immutable even on resubmit and does not change the checked transcription.
+        date_withdraw = {**review_form, "deadline_action": "withdraw", "date_withdrawal_reason": "wrong_date"}
+        latest_date_url = f"{source_path}/{latest.evidence_id}/frist-entwuerfe/{latest.id}/festhalten"
+        display = "Festhalten des Datums zurückgenommen"
+        assert 'name="date_withdrawal_reason"' in reviewer.get(root).text
+        assert 'name="date_withdrawal_reason"' not in capture.get(root).text
+        assert reviewer.post(latest_date_url, data=date_withdraw).status_code == 409
+        assert reviewer.post(confirm_url, data={**date_withdraw, "date_withdrawal_reason": ["wrong_date", "wrong_evidence"]}).status_code == 422
+        assert reviewer.post(confirm_url, data={**date_withdraw, "deadline_confirmation": "yes"}).status_code == 422
+        assert reviewer.post(confirm_url, data={**date_withdraw, "csrf": "wrong"}).status_code == 400
+        assert reviewer.post(confirm_url, data={**date_withdraw, "version": "0"}).status_code == 409
+        assert capture.post(confirm_url, data={**date_withdraw, "csrf": capture_form["csrf"]}).status_code == 403
+        assert reviewer.post(confirm_url.replace(procedure.id, sibling.id), data=date_withdraw).status_code == 404
+        assert db.get(FundingDeadlineConfirmationWithdrawal, old.id) is None
+        for reason in ("wrong_date", "wrong_evidence"):
+            response = reviewer.post(confirm_url, data={**date_withdraw, "date_withdrawal_reason": reason})
+            assert response.status_code == 303
+        db.expire_all()
+        withdrawn = db.get(FundingDeadlineConfirmationWithdrawal, old.id)
+        assert withdrawn.reason == "wrong_date" and withdrawn.withdrawn_at and withdrawn.withdrawn_by_id == users[3].id
+        assert db.get(FundingDeadlineConfirmation, old.id).confirmed_at == recorded_at
+        assert db.get(FundingDeadlineReview, old.id) is not None
+        assert db.get(FundingDeadlineConfirmationWithdrawal, new.id) is None
+        assert reviewer.post(confirm_url, data=confirm).status_code == 409
+        assert display in reader.get(root).text
+        assert display not in neighbor.get(root).text
+        assert "Falsches Datum festgehalten" in reviewer.get(root).text
+
         # DMS visibility and the review mandate can be revoked while the
         # form was open, including after this POST's initial source check.
         from app import routes_funding
@@ -1252,6 +1283,14 @@ def test_deadline_comparison_requires_two_currently_readable_checked_sources(
         assert reviewer.post(endpoint, data=withdraw).status_code == 404
         assert "Bestätigung zurückgenommen" not in capture.get(root).text
         assert db.get(FundingDeadlineComparison, (old.id, new.id)).confirmed_by_id == users[3].id
+        old_grant = db.scalar(select(DmsAccess).where(
+            DmsAccess.area_id == records[0].area_id, DmsAccess.user_id == users[3].id
+        ))
+        db.delete(old_grant)
+        db.commit()
+        assert reviewer.post(confirm_url, data=date_withdraw).status_code == 404
+        assert display not in reviewer.get(root).text
+        assert "Falsches Datum festgehalten" not in reviewer.get(root).text
         assert project.version == 1 and procedure.status == "unclassified"
         assert not db.scalars(select(FundingEvent).where(FundingEvent.project_id == project.id,
                                                          FundingEvent.action != "created")).all()

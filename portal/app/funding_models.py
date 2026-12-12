@@ -97,6 +97,18 @@ class FundingDeadlineConfirmation(Base):
     confirmed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class FundingDeadlineConfirmationWithdrawal(Base):
+    """Keep the original confirmation; record an explicit terminal withdrawal."""
+    __tablename__ = "funding_deadline_confirmation_withdrawals"
+
+    deadline_id: Mapped[str] = mapped_column(
+        ForeignKey("funding_deadline_confirmations.deadline_id", ondelete="RESTRICT"), primary_key=True
+    )
+    withdrawn_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    withdrawn_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    reason: Mapped[str] = mapped_column(String(24))
+
+
 class FundingDeadlineCorrection(Base):
     """Append-only link to a new transcription of the very same evidence."""
     __tablename__ = "funding_deadline_corrections"
