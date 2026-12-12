@@ -15,7 +15,8 @@ from sqlalchemy.orm.exc import StaleDataError
 from . import funding
 from .db import LOCAL_TZ, User
 from .funding_models import (
-    FundingDeadlineComparison, FundingDeadlineDraft, FundingDeadlineReview, FundingEvidenceDraft,
+    FundingDeadlineComparison, FundingDeadlineComparisonWithdrawal, FundingDeadlineDraft, FundingDeadlineReview,
+    FundingEvidenceDraft,
     FundingEvent, FundingProcedure, FundingProject,
 )
 from .main import app, check_csrf, current_user, enabled_modules, flash, get_db, redirect, render
@@ -608,17 +609,26 @@ def saved_deadline_comparisons(db, choices):
     """Filter both sides by the checked, readable drafts of one procedure before limiting."""
     by_id = {item.id: item for item, _, _ in choices}
     amendment_ids = [item.id for item, source, _ in choices if source.kind == "amendment"]
-    pairs = db.execute(select(FundingDeadlineComparison.before_id, FundingDeadlineComparison.after_id)
+    withdrawal = FundingDeadlineComparisonWithdrawal
+    match = ((withdrawal.before_id == FundingDeadlineComparison.before_id)
+             & (withdrawal.after_id == FundingDeadlineComparison.after_id))
+    pairs = db.execute(select(FundingDeadlineComparison.before_id, FundingDeadlineComparison.after_id,
+                              withdrawal.before_id.is_not(None)).outerjoin(withdrawal, match)
                        .where(FundingDeadlineComparison.before_id.in_(list(by_id)),
                               FundingDeadlineComparison.after_id.in_(amendment_ids))
                        .order_by(FundingDeadlineComparison.confirmed_at.desc(),
                                  FundingDeadlineComparison.before_id,
                                  FundingDeadlineComparison.after_id).limit(10))
-    return [(by_id[before], by_id[after], urlencode({"before": before, "after": after}))
-            for before, after in pairs]
+    return [(by_id[before], by_id[after], urlencode({"before": before, "after": after}), withdrawn)
+            for before, after, withdrawn in pairs]
 
 
 COMPARE_PATH = ROOT + "/{project_id}/verfahren/{procedure_id}/fristvergleich"
+WITHDRAW_REASONS = {
+    "wrong_pair": "Falsche Abschriften verglichen",
+    "wrong_order": "Falsche Reihenfolge gewählt",
+    "review_again": "Vergleich muss erneut fachlich geprüft werden",
+}
 
 
 def selected_comparison(db, user, procedure, values):
@@ -663,12 +673,16 @@ def funding_deadline_compare(project_id: UUID, procedure_id: UUID, request: Requ
     project = project_for(db, scope, project_id)
     procedure = procedure_in_project(db, project, procedure_id)
     comparison = selected_comparison(db, user, procedure, request.query_params)
-    saved = db.get(FundingDeadlineComparison, tuple(part[0].id for part in comparison)) if comparison else None
+    pair = tuple(part[0].id for part in comparison)
+    saved = db.get(FundingDeadlineComparison, pair) if comparison else None
+    withdrawal = db.get(FundingDeadlineComparisonWithdrawal, pair) if saved else None
+    independent_review = bool(comparison and project.applicant_id in scope.review
+                              and comparison_is_independent(user, comparison))
     response = page(request, user, scope, status=200 if comparison else 422, project=project,
                     comparison_procedure=procedure, comparison=comparison, comparison_saved=bool(saved),
-                    comparison_can_confirm=bool(comparison and project.applicant_id in scope.review
-                                                and comparison_is_independent(user, comparison)),
-                    evidence_kinds=DRAFT_TYPES)
+                    comparison_can_confirm=independent_review, comparison_withdrawal=withdrawal,
+                    comparison_can_withdraw=bool(independent_review and saved and not withdrawal),
+                    withdrawal_reasons=WITHDRAW_REASONS, evidence_kinds=DRAFT_TYPES)
     response.headers["Referrer-Policy"] = "no-referrer"
     return response
 
@@ -700,10 +714,29 @@ async def funding_deadline_comparison_confirm(project_id: UUID, procedure_id: UU
     if not comparison:
         raise HTTPException(422, "Zwei unterschiedliche Belegdateien mit Änderungsbescheid erforderlich.")
     if not comparison_is_independent(user, comparison):
-        raise HTTPException(403, "Wer eine der beiden Abschriften erfasst hat, darf den Vergleich nicht bestätigen.")
+        raise HTTPException(403, "Wer eine Abschrift erfasst hat, darf den Vergleich nicht bestätigen oder zurücknehmen.")
     before, after = (part[0].id for part in comparison)
-    if db.get(FundingDeadlineComparison, (before, after)) is None:
-        db.add(FundingDeadlineComparison(before_id=before, after_id=after, confirmed_by_id=user.id))
+    saved = db.get(FundingDeadlineComparison, (before, after))
+    withdrawal = db.get(FundingDeadlineComparisonWithdrawal, (before, after)) if saved else None
+    event = None
+    action = form.getlist("comparison_action")
+    reason = form.getlist("withdrawal_reason")
+    if action == ["withdraw"]:
+        if len(reason) != 1 or not isinstance(reason[0], str) or reason[0] not in WITHDRAW_REASONS:
+            raise HTTPException(422, "Wählen Sie einen Grund für die Rücknahme.")
+        if not saved:
+            raise HTTPException(409, "Nur ein bestätigter Vergleich kann zurückgenommen werden.")
+        if not withdrawal:
+            event = FundingDeadlineComparisonWithdrawal(before_id=before, after_id=after,
+                                                        withdrawn_by_id=user.id, reason=reason[0])
+    elif action or reason:
+        raise HTTPException(422, "Aktion für diesen Vergleich nicht erkannt.")
+    elif withdrawal:
+        raise HTTPException(409, "Dieser Vergleich wurde bereits zurückgenommen.")
+    elif not saved:
+        event = FundingDeadlineComparison(before_id=before, after_id=after, confirmed_by_id=user.id)
+    if event is not None:
+        db.add(event)
         try:
             db.commit()
         except IntegrityError:
