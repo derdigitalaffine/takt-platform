@@ -45,6 +45,11 @@
   <section class="card card-body mb-3">
     {% if comparison %}
     <p>Die Reihenfolge wurde von Ihnen gewählt. Auch eine Bestätigung dieses Vergleichs legt keine wirksame Frist fest.</p>
+    {% set before_issued = comparison[0][1].issued_on %}
+    {% set after_issued = comparison[1][1].issued_on %}
+    {% if before_issued and after_issued and before_issued > after_issued %}
+    <p class="alert alert-warning">Die bisherige Abschrift stammt aus dem später ausgestellten Dokument. Prüfen Sie die gewählte Reihenfolge. Das Ausstellungsdatum allein entscheidet nicht, welche Frist gilt.</p>
+    {% endif %}
     <div class="row g-3">
       {% for item, draft, filename in comparison %}
       <div class="col-12 col-md-6">
@@ -57,6 +62,10 @@
           <dt>Fundstelle</dt><dd>{{ item.citation }}</dd>
           <dt>{{ evidence_kinds[draft.kind] }}</dt>
           <dd><a href="{{ root }}/{{ project.id }}/verfahren/{{ comparison_procedure.id }}/belege/{{ draft.id }}/datei">{{ filename }}</a></dd>
+          <dt>Ausstellungsdatum des Belegs</dt>
+          <dd>{% if draft.issued_on %}<time datetime="{{ draft.issued_on.isoformat() }}">{{ draft.issued_on.strftime("%d.%m.%Y") }}</time>{% else %}Nicht erfasst{% endif %}</dd>
+          <dt>Eingangsdatum</dt>
+          <dd>{% if draft.received_on %}<time datetime="{{ draft.received_on.isoformat() }}">{{ draft.received_on.strftime("%d.%m.%Y") }}</time>{% else %}Nicht erfasst{% endif %}</dd>
         </dl>
       </div>
       {% endfor %}
