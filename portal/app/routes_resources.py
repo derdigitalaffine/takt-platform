@@ -1110,6 +1110,48 @@ async def booking_edit_save(request: Request, bid: int, user: User = Depends(cur
     return redirect(f"/resources/bookings/{b.id}")
 
 
+BOOKING_CONTACT_PATH = "/resources/bookings/{bid:int}/kontakt"
+
+
+def _booking_for_contact(db, bid, user):
+    booking, _ = _booking(db, bid, user, 3)
+    if booking.status not in rs.CONTACT_EDIT_STATUSES:
+        raise HTTPException(409, "Kontaktdaten nur bei angefragten oder bestätigten Buchungen ändern.")
+    return booking
+
+
+def _booking_contact_page(request, user, booking, draft, *, errors=()):
+    response = render(request, "resource_booking_contact.html", user, booking=booking, draft=draft, errors=errors,
+                      when=rs.when_text)
+    response.headers["Cache-Control"] = "no-store"
+    if errors:
+        response.status_code = 422
+    return response
+
+
+@app.get(BOOKING_CONTACT_PATH)
+def booking_contact_edit(request: Request, bid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    booking = _booking_for_contact(db, bid, user)
+    return _booking_contact_page(request, user, booking, {key: getattr(booking, key) for key in rs.CONTACT_FIELDS})
+
+
+@app.post(BOOKING_CONTACT_PATH, dependencies=[Depends(check_csrf)])
+async def booking_contact_save(request: Request, bid: int, user: User = Depends(current_user),
+                               db: Session = Depends(get_db)):
+    booking = _booking_for_contact(db, bid, user)
+    form = await request.form()
+    draft = {key: form.get(key, "") for key in rs.CONTACT_FIELDS}
+    if any(len(form.getlist(key)) != 1 or not isinstance(draft[key], str) for key in rs.CONTACT_FIELDS):
+        raise HTTPException(422, "Unvollständige Kontaktdaten. Bitte die Buchung neu öffnen.")
+    contact, errors = rs.booking_contact_from(draft, email_optional=True)
+    if errors:
+        return _booking_contact_page(request, user, booking, contact, errors=errors)
+    rs.change_contact(db, booking, contact, user)
+    db.commit()
+    flash(request, "Kontaktdaten gespeichert. Termin und Preis bleiben unverändert.")
+    return redirect(f"/resources/bookings/{booking.id}")
+
+
 @app.get("/resources/bookings/{bid:int}")
 def booking_detail(request: Request, bid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     b, lvl = _booking(db, bid, user, 1)
@@ -1123,6 +1165,7 @@ def booking_detail(request: Request, bid: int, user: User = Depends(current_user
     return render(request, "resource_booking.html", user, b=b, res=res, level=lvl, statuses=rs.STATUSES, when=rs.when_text,
                   units=rs.unit_label(res, rs.unit_ids(b)), lines=rs.lines_of(b), extras=rs.extras_of(b), money=pay.money,
                   questions=items, answers=answers, display=fm.display, handover=rs.handover(b), series=series,
+                  can_edit_contact=lvl >= 3 and b.status in rs.CONTACT_EDIT_STATUSES,
                   group=group, extra_payments=extra_payments, billing=b.billing, deposit_box=pay.box(db, user, b.deposit_payment, f"/resources/bookings/{b.id}"),
                   manage_link=rs.manage_link(b), **pay.box(db, user, b.payment, f"/resources/bookings/{b.id}"))
 

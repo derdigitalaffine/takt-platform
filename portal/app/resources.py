@@ -23,7 +23,6 @@ from .db import (
     LOCAL_TZ, Group, GroupMember, Resource, ResourceBooking, ResourceClosure, ResourceExtra, SessionLocal, User,
     get_settings, to_local, utcnow,
 )
-from .planning import EMAIL_RE
 
 MODES = {"day": ("Ganze Tage", "fa-calendar-day"), "block": ("Zeitblöcke", "fa-clock"), "hour": ("Stundenweise", "fa-hourglass-half")}
 STATUSES = {
@@ -660,22 +659,40 @@ def _next_ref(db) -> str:
             return ref
 
 
-def contact_from(data) -> tuple[dict, list[str]]:
+CONTACT_FIELDS = ("name", "email", "phone", "street", "zip", "city")
+CONTACT_EDIT_STATUSES = ("requested", "confirmed")
+
+
+def _booking_email_valid(value: str) -> bool:
+    # Preserve the existing form's deliberately lightweight syntax check without
+    # a backtracking search for a dot in the user-controlled domain.
+    local, separator, domain = value.partition("@")
+    if not local or not separator or any(char.isspace() or char in "@,;<>" for char in value.replace("@", "", 1)):
+        return False
+    return domain.find(".", 1, len(domain) - 1) != -1
+
+
+def booking_contact_from(data, *, email_optional=False) -> tuple[dict, list[str]]:
     c = {"name": " ".join(str(data.get("name", "")).split())[:255],
          "email": str(data.get("email", "")).strip().lower()[:255],
          "phone": " ".join(str(data.get("phone", "")).split())[:60],
          "street": " ".join(str(data.get("street", "")).split())[:255],
          "zip": re.sub(r"\D", "", str(data.get("zip", "")))[:10],
-         "city": " ".join(str(data.get("city", "")).split())[:200],
-         "title": " ".join(str(data.get("title", "")).split())[:255],
-         "organizer": " ".join(str(data.get("organizer", "")).split())[:255]}
-    persons = str(data.get("persons", "") or "0")
-    c["persons"] = int(persons) if persons.isdigit() else 0
+         "city": " ".join(str(data.get("city", "")).split())[:200]}
     errors = []
     if not c["name"]:
         errors.append("Bitte Ihren Namen angeben.")
-    if not EMAIL_RE.match(c["email"] or "-"):
+    if (c["email"] or not email_optional) and not _booking_email_valid(c["email"]):
         errors.append("Bitte eine gültige E-Mail-Adresse angeben.")
+    return c, errors
+
+
+def contact_from(data) -> tuple[dict, list[str]]:
+    c, errors = booking_contact_from(data)
+    c.update(title=" ".join(str(data.get("title", "")).split())[:255],
+             organizer=" ".join(str(data.get("organizer", "")).split())[:255])
+    persons = str(data.get("persons", "") or "0")
+    c["persons"] = int(persons) if persons.isdigit() else 0
     if not c["title"]:
         errors.append("Bitte den Anlass angeben.")
     return c, errors
@@ -814,6 +831,17 @@ def confirm_email(db, b: ResourceBooking) -> str:
 def _note(b: ResourceBooking, text: str) -> None:
     stamp = to_local(utcnow()).strftime("%d.%m.%Y %H:%M")
     b.note = (b.note + f"\n[{stamp}] {text}").strip()
+
+
+def change_contact(db, booking: ResourceBooking, contact: dict, user: User) -> None:
+    """Correct contact data without re-quoting, settling, or sending mail."""
+    if not any(getattr(booking, key) != contact[key] for key in CONTACT_FIELDS):
+        return
+    for key in CONTACT_FIELDS:
+        setattr(booking, key, contact[key])
+    _note(booking, f"Kontaktdaten korrigiert von {user.name}. Termin und Preisstand unverändert.")
+    # Keep DMS contact metadata current without reissuing the confirmation.
+    sync_dms(db, booking, existing_only=True)
 
 
 def _new_deposit_payment(db, b):
@@ -1411,15 +1439,15 @@ def expire_unconfirmed() -> int:
 
 # --- Ablage (DMS) ------------------------------------------------------------------------------
 
-def sync_dms(db, b: ResourceBooking, with_pdf: bool = False):
+def sync_dms(db, b: ResourceBooking, with_pdf: bool = False, *, existing_only: bool = False):
     from . import dms
     from .db import DmsArea, DmsRecord
-    if b.internal and not b.email or not dms.enabled(db):
+    if (b.internal and not b.email and not existing_only) or not dms.enabled(db):
         return None
     res = b.resource
     record = db.scalar(select(DmsRecord).where(DmsRecord.booking_id == b.id))
     if record is None:
-        if b.status == "unconfirmed":
+        if existing_only or b.status == "unconfirmed":
             return None
         area_id = res.dms_area_id if res.dms_area_id and db.get(DmsArea, res.dms_area_id) else dms.unsorted(db).id
         record = DmsRecord(area_id=area_id, kind="buchung", booking_id=b.id, received_at=b.created_at,
@@ -1442,7 +1470,7 @@ def sync_dms(db, b: ResourceBooking, with_pdf: bool = False):
         by_id = {a.id: a for a in dms.areas(db)}
         area = by_id.get(record.area_id)
         record.retention_until = dms.retention_date(record.closed_at, dms.retention_years(area, by_id)) if area else None
-    if record.person_id is None:
+    if not existing_only and record.person_id is None:
         record.person = dms.match_person(db, b.name, b.email, b.street, b.zip, b.city, phone=b.phone)
         db.flush()
         b.person_id = record.person_id
