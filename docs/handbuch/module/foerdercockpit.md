@@ -86,3 +86,8 @@ beim erneuten Öffnen desselben Vergleichs sichtbar, solange beide Dateien unver
 und zugänglich sind. Ein weiterer Nachtrag kann separat verglichen werden; das ältere
 Paar bleibt gespeichert. Die Bestätigung ändert keine wirksame Frist, ersetzt keine
 Abschrift und löst keine Aufgabe aus.
+
+Unter **Bestätigte Vergleiche** lassen sich im Verfahren bis zu zehn der zuletzt
+bestätigten Paare erneut öffnen. Die Liste zeigt nur Paare, deren beide Originaldateien
+noch unverändert und für Sie lesbar sind. Weder die Bestätigung noch das Öffnen
+ändert eine Frist.
