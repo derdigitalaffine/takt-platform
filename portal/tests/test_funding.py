@@ -944,11 +944,11 @@ def test_deadline_comparison_requires_two_currently_readable_checked_sources(
     capture_form = {"version": str(project.version), "csrf": csrf_of(capture.get(root).text)}
     review_form = {"version": str(project.version), "csrf": csrf_of(reviewer.get(root).text)}
 
-    def transcribe_and_review(file, kind, day, issued_day, citation):
+    def transcribe_and_review(file, kind, day, issued_day, citation, received=""):
         # Exercise the actual author and reviewer forms, not synthetic review rows.
         assert capture.post(source_path, data={
             **capture_form, "file_link": f"/dms/r/{file.record_id}/files/{file.id}",
-            "kind": kind, "citation": "", "issued": f"2028-02-{issued_day:02}", "received": "",
+            "kind": kind, "citation": "", "issued": f"2028-02-{issued_day:02}", "received": received,
         }, follow_redirects=False).status_code == 303
         db.expire_all()
         source = db.scalar(select(FundingEvidenceDraft).where(
@@ -970,7 +970,7 @@ def test_deadline_comparison_requires_two_currently_readable_checked_sources(
     endpoint = f"{root}/verfahren/{procedure.id}/fristvergleich"
     button = "Geprüfte Fristabschriften vergleichen"
     try:
-        old = transcribe_and_review(files[0], "notice", 6, 20, "Ursprung Abschnitt 7")
+        old = transcribe_and_review(files[0], "notice", 6, 20, "Ursprung Abschnitt 7", "2028-02-26")
         new = transcribe_and_review(files[1], "amendment", 4, 21, "Nachtrag Abschnitt 8")
         latest = transcribe_and_review(files[2], "amendment", 9, 22, "Nachtrag Abschnitt 9")
         params = {"before": old.id, "after": new.id}
@@ -986,6 +986,22 @@ def test_deadline_comparison_requires_two_currently_readable_checked_sources(
         assert comparison.text.index(old.citation) < comparison.text.index(new.citation)
         next_comparison = capture.get(endpoint, params={"before": new.id, "after": latest.id})
         assert next_comparison.status_code == 200 and latest.citation in next_comparison.text
+        order_warning = "Die bisherige Abschrift stammt aus dem später ausgestellten Dokument."
+        assert "Ausstellungsdatum des Belegs" in comparison.text
+        assert "Eingangsdatum" in comparison.text
+        assert all(f'datetime="2028-02-{day}"' in comparison.text for day in (20, 21, 26))
+        assert "Nicht erfasst" in comparison.text
+        assert order_warning not in comparison.text and order_warning not in next_comparison.text
+        # Two amendments can be compared in either order. The selected left
+        # document is flagged only by source issuance date, not the due date
+        # or the date it entered the administration.
+        reversed_pair = {"before": latest.id, "after": new.id}
+        reverse = capture.get(endpoint, params=reversed_pair)
+        assert reverse.status_code == 200 and order_warning in reverse.text
+        assert reverse.text.index(latest.citation) < reverse.text.index(new.citation)
+        reverse_review = reviewer.get(endpoint, params=reversed_pair)
+        assert "Diesen Vergleich bestätigen" in reverse_review.text
+        assert db.get(FundingDeadlineComparison, (latest.id, new.id)) is None
         for wrong in (unchecked.id, unrelated.id, uuid4().hex):
             assert capture.get(endpoint, params={**params, "after": wrong}).status_code == 404
         assert capture.get(endpoint, params={**params, "before": [old.id, old.id]}).status_code == 404
@@ -994,7 +1010,9 @@ def test_deadline_comparison_requires_two_currently_readable_checked_sources(
             response = capture.get(endpoint, params={"before": pair[0], "after": pair[1]})
             assert response.status_code == 422 and 'role="alert"' in response.text
             assert old.citation not in response.text and new.citation not in response.text
-        assert neighbor.get(endpoint, params=params).status_code == 404
+        denied = neighbor.get(endpoint, params=params)
+        assert denied.status_code == 404
+        assert "Ausstellungsdatum des Belegs" not in denied.text and "26.02.2028" not in denied.text
         assert capture.get(f"{root}/verfahren/{foreign.id}/fristvergleich", params=params).status_code == 404
 
         # Confirmation requires a separate reviewer, CSRF, the exact version and both live sources.
