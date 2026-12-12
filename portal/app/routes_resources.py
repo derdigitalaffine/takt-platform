@@ -1198,8 +1198,32 @@ def booking_detail(request: Request, bid: int, user: User = Depends(current_user
                   units=rs.unit_label(res, rs.unit_ids(b)), lines=rs.lines_of(b), extras=rs.extras_of(b), money=pay.money,
                   questions=items, answers=answers, display=fm.display, handover=rs.handover(b), series=series,
                   can_edit_contact=lvl >= 3 and b.status in rs.CONTACT_EDIT_STATUSES,
+                  can_review_price=lvl >= 3 and "laws" in enabled_modules() and price_rules.can_review_request(b),
                   group=group, extra_payments=extra_payments, billing=b.billing, deposit_box=pay.box(db, user, b.deposit_payment, f"/resources/bookings/{b.id}"),
                   manage_link=rs.manage_link(b), **pay.box(db, user, b.payment, f"/resources/bookings/{b.id}"))
+
+
+@app.get("/resources/bookings/{bid:int}/preispruefung")
+def booking_price_review(request: Request, bid: int, user: User = Depends(current_user),
+                         db: Session = Depends(get_db)):
+    b, _ = _booking(db, bid, user, 3)
+    if "laws" not in enabled_modules() or not price_rules.can_review_request(b):
+        raise HTTPException(404, "Für diese Anfrage ist die interne Preisprüfung nicht verfügbar.")
+    requested = request.query_params.getlist("nutzung")
+    usage = requested[0].strip() if len(requested) == 1 and len(requested[0]) <= 80 else ""
+    amount, error = None, ""
+    if requested:
+        try:
+            if not usage:
+                raise ValueError("Bitte genau eine Nutzungsart mit höchstens 80 Zeichen angeben.")
+            amount = price_rules.review_request_rent(db, b, usage, price_rules.source_choices(db, b.resource))
+        except ValueError as exc:
+            error = str(exc)
+    response = render(request, "resource_booking_price_review.html", user, b=b, usage=usage, amount=amount,
+                      error=error, money=pay.money, room=rs.unit_label(b.resource, rs.unit_ids(b)), when=rs.when_text)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
 
 
 @app.post("/resources/bookings/{bid:int}/decide", dependencies=[Depends(check_csrf)])

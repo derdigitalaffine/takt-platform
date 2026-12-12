@@ -10,7 +10,7 @@ from sqlalchemy import ForeignKey, Index, String, func, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from . import resources
-from .db import Base, LawText
+from .db import Base, LawText, to_local
 
 STATES = {"fixed": "Festbetrag", "free": "Unentgeltlich", "manual": "Manuell prüfen"}
 MAX_RULES = 250
@@ -228,16 +228,46 @@ def booking_base_preview(res, data, rules, sources, *, fingerprints=None):
     return result | {"rule_id": rule.id, "rule_revision": rule_revision}
 
 
-def quote_reviewed_day(db, res, data, rules, sources, *, fingerprints=None):
+def quote_reviewed_day(db, res, data, rules, sources, *, fingerprints=None, exclude_id=None):
     """Berechnet einen explizit gewählten Regelsatz intern, ohne Buchung/Festsetzung."""
     exact = booking_base_preview(res, data, rules, sources, fingerprints=fingerprints)
     if "rule_revision" not in exact:
         return None
     units = data.getlist("units") if hasattr(data, "getlist") else data.get("units", ())
     room = str(units[0]) if data.get("room_scope") == "unit" else "all"
-    quote = resources.quote(db, res, data, staff=True,
+    quote = resources.quote(db, res, data, staff=True, exclude_id=exclude_id,
                             exact_day_rent=(room, int(data["tariff"]), exact["amount_cents"]))
     return quote | {"rule_id": exact["rule_id"], "rule_revision": exact["rule_revision"]}
+
+
+def can_review_request(booking):
+    """The pilot cannot reinterpret grouped, settled, or non-day requests."""
+    return (booking.status == "requested" and booking.mode == "day" and booking.tariff_id is not None
+            and not (booking.group_ref or booking.series_id or booking.club_id or booking.billing
+                     or booking.payment_id or booking.deposit_payment_id or booking.billed_payment_id))
+
+
+def review_request_rent(db, booking, usage, sources):
+    """Check a concrete pending request against exact current rules, without writing anything."""
+    if not can_review_request(booking):
+        raise ValueError("Nur einzeln vorliegende Tagesanfragen mit Tarif und ohne Abrechnung sind prüfbar.")
+    res = booking.resource
+    room = booking.unit_ids or ""
+    if (room and (room == "all" or room not in room_choices(res))) or (not room and res.parts):
+        raise ValueError("Die gespeicherte Raumauswahl ist nicht als eindeutige Nutzungsoption prüfbar.")
+    day = to_local(booking.starts_at).date().isoformat()
+    data = {"mode": "day", "date_from": day, "room_scope": "unit" if room else "whole",
+            "units": [room] if room else [], "tariff": str(booking.tariff_id), "usage": usage}
+    sp = resources.span(res, data)
+    if sp["errors"] or (sp["start"], sp["end"]) != (booking.starts_at, booking.ends_at):
+        raise ValueError("Die Anfrage entspricht nicht genau einem ganzen Nutzungstag.")
+    prepared = quote_reviewed_day(db, res, data, list_rules(db, res), sources, exclude_id=booking.id)
+    if not prepared or not prepared["ok"]:
+        raise ValueError("Kein eindeutig belegter und aktuell prüfbarer Grundpreis für diese Anfrage.")
+    rent = [line for line in prepared["lines"] if line["kind"] == "rent"]
+    if len(rent) != 1 or rent[0]["qty"] != 1:
+        raise ValueError("Kein einzeln prüfbarer Grundpreis für diese Anfrage.")
+    return rent[0]["cents"]
 
 
 def preview_days(res, data, rules, sources, *, fingerprints=None):
