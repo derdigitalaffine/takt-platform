@@ -347,6 +347,41 @@ def check_request_rent(db, booking, usage, sources):
                             prepared["source_locator"])
 
 
+@dataclass(frozen=True)
+class RequestRentProposal:
+    old_rent_cents: int
+    new_rent_cents: int
+    old_total_cents: int
+    new_total_cents: int
+    extras_cents: int
+    deposit_cents: int
+
+
+def propose_request_rent(booking, checked):
+    """Compare the verified rent to the stored quote, not current extras or deposit."""
+    try:
+        lines = json.loads(booking.lines_json)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(lines, list) or not lines:
+        return None
+    if any(not isinstance(line, dict) or line.get("kind") not in ("rent", "extra", "deposit")
+           or type(line.get("cents")) is not int or line["cents"] < 0 for line in lines):
+        return None
+    rents = [line for line in lines if line["kind"] == "rent"]
+    deposits = [line for line in lines if line["kind"] == "deposit"]
+    if (len(rents) != 1 or type(rents[0].get("qty")) is not int or rents[0]["qty"] != 1
+            or len(deposits) > 1 or type(checked.amount_cents) is not int or checked.amount_cents < 0):
+        return None
+    deposit = sum(line["cents"] for line in deposits)
+    extras = sum(line["cents"] for line in lines if line["kind"] == "extra")
+    old_rent = rents[0]["cents"]
+    if deposit != booking.deposit_cents or old_rent + extras + deposit != booking.total_cents:
+        return None
+    return RequestRentProposal(old_rent, checked.amount_cents, booking.total_cents,
+                               checked.amount_cents + extras + deposit, extras, deposit)
+
+
 def preview_days(res, data, rules, sources, *, fingerprints=None):
     """Check each calendar day explicitly; an incomplete probe has no total."""
     if fingerprints is None:

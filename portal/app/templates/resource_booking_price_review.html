@@ -21,6 +21,19 @@
       <p class="mb-1">Fundstelle: {{ checked.source_locator }}</p>
       <p class="mb-0">Nur interne Prüfung. Keine Änderung, Freigabe oder Zahlungsanforderung.</p>
     </div>
+    <h3 class="h6">Was würde sich ändern?</h3>
+    {% if proposal %}
+    <dl class="mb-3">
+      <dt>Gespeicherte Grundmiete</dt><dd>{{ money(proposal.old_rent_cents) }}</dd>
+      <dt>Geprüfte Grundmiete</dt><dd>{{ money(proposal.new_rent_cents) }}</dd>
+      <dt>Unveränderte Zusatzpositionen</dt><dd>{{ money(proposal.extras_cents) }}</dd>
+      <dt>Unveränderte Kaution</dt><dd>{{ money(proposal.deposit_cents) }}</dd>
+      <dt>Gespeicherte Gesamtsumme</dt><dd>{{ money(proposal.old_total_cents) }}</dd>
+      <dt>Rechenbeispiel mit geprüfter Grundmiete, einschließlich Kaution</dt><dd>{{ money(proposal.new_total_cents) }}</dd>
+    </dl>
+    {% else %}
+    <p>Kein Vergleich: Die gespeicherten Preispositionen lassen sich nicht eindeutig mit der Gesamtsumme und Kaution abgleichen.</p>
+    {% endif %}
     {% if not saved or saved.revision != checked.revision %}
     <form method="post" class="mb-3">
       <input type="hidden" name="csrf" value="{{ csrf }}">

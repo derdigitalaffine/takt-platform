@@ -1214,8 +1214,9 @@ def _booking_for_price_review(db, bid, user):
 
 
 def _booking_rent_review_page(request, db, user, b, usage="", checked=None, error="", status=200):
+    proposal = price_rules.propose_request_rent(b, checked) if checked is not None else None
     response = render(request, "resource_booking_price_review.html", user, b=b, usage=usage, checked=checked,
-                      saved=price_rules.latest_request_check(db, b), error=error, money=pay.money,
+                      proposal=proposal, saved=price_rules.latest_request_check(db, b), error=error, money=pay.money,
                       room=rs.unit_label(b.resource, rs.unit_ids(b)), when=rs.when_text, to_local=to_local)
     response.headers["Cache-Control"] = "no-store"
     response.headers["Referrer-Policy"] = "no-referrer"
