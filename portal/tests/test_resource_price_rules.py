@@ -609,3 +609,50 @@ def test_price_review_save_requires_current_resource_right(matrix, reviewed_requ
         with SessionLocal() as db:
             db.delete(db.get(User, uid))
             db.commit()
+
+
+@pytest.mark.parametrize("old_lines,total,deposit", [
+    ('invalid json', 12000, 2000),
+    ('{}', 12000, 2000),
+    ('[{"kind":"rent","cents":12000,"qty":1}]', 12000, 2000),
+    ('[{"kind":"rent","cents":10000,"qty":1},{"kind":"deposit","cents":2000}]', 12001, 2000),
+    ('[{"kind":"rent","cents":10000,"qty":true},{"kind":"deposit","cents":2000}]', 12000, 2000),
+    ('[{"kind":"rent","cents":10000,"qty":1},{"kind":"credit","cents":2000}]', 12000, 0),
+    ('[{"kind":"rent","cents":10000,"qty":1},{"kind":"rent","cents":2000,"qty":1}]', 12000, 0),
+])
+def test_review_does_not_offer_a_total_for_inconsistent_stored_price(reviewed_request, old_lines, total, deposit):
+    c, path, bid = reviewed_request
+    with SessionLocal() as db:
+        b = db.get(ResourceBooking, bid)
+        b.lines_json, b.total_cents, b.deposit_cents = old_lines, total, deposit
+        db.commit()
+    page = c.get(path, params={"nutzung": "Kurs"})
+    assert page.status_code == 200 and "Geprüfter Grundpreis: 111,20" in page.text
+    assert "Kein Vergleich" in page.text
+    assert "Rechenbeispiel mit geprüfter Grundmiete" not in page.text
+
+
+def test_review_proposal_replaces_only_rent_in_existing_price(reviewed_request):
+    c, path, bid = reviewed_request
+    before = [{"kind": "rent", "cents": 10000, "qty": 1},
+              {"kind": "extra", "cents": 1500, "qty": 1},
+              {"kind": "deposit", "cents": 2000, "qty": 1}]
+    with SessionLocal() as db:
+        b = db.get(ResourceBooking, bid)
+        b.lines_json, b.total_cents, b.deposit_cents = json.dumps(before), 13500, 2000
+        # Current configuration no longer matches the original booking's deposit.
+        b.resource.deposit_cents = 8000
+        db.commit()
+        old_cancel = b.cancel_json
+    page = c.get(path, params={"nutzung": "Kurs"})
+    assert page.status_code == 200
+    assert "Kein Vergleich" not in page.text
+    assert "Gespeicherte Grundmiete</dt><dd>100,00" in page.text
+    assert "Unveränderte Zusatzpositionen</dt><dd>15,00" in page.text
+    assert "Unveränderte Kaution</dt><dd>20,00" in page.text
+    assert "einschließlich Kaution</dt><dd>146,20" in page.text
+    assert "80,00" not in page.text
+    with SessionLocal() as db:
+        b = db.get(ResourceBooking, bid)
+        assert (b.status, b.total_cents, b.deposit_cents, b.payment_id) == ("requested", 13500, 2000, None)
+        assert json.loads(b.lines_json) == before and b.cancel_json == old_cancel
