@@ -34,6 +34,14 @@
     {% else %}
     <p>Kein Vergleich: Die gespeicherten Preispositionen lassen sich nicht eindeutig mit der Gesamtsumme und Kaution abgleichen.</p>
     {% endif %}
+    {% if offer and (not prepared or offer.baseline_revision != prepared.baseline_revision) %}
+    <form method="post" class="mb-3" action="/resources/bookings/{{ b.id }}/preispruefung/vorschlag">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="nutzung" value="{{ checked.usage }}">
+      <input type="hidden" name="vorschlagsstand" value="{{ offer.baseline_revision }}">
+      <button class="btn btn-primary" type="submit">Internen Preisvorschlag speichern</button>
+    </form>
+    {% endif %}
     {% if not saved or saved.revision != checked.revision %}
     <form method="post" class="mb-3">
       <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -44,6 +52,17 @@
     {% endif %}
   {% endif %}
 </div></section>
+{% if prepared %}
+<section class="card mt-3"><div class="card-body">
+  <h2 class="h5">Interner Preisvorschlag</h2>
+  <dl class="mb-2">
+    <dt>Gesamtsumme vor der Vorbereitung</dt><dd>{{ money(prepared.before_total_cents) }}</dd>
+    <dt>Vorgeschlagene Gesamtsumme einschließlich Kaution</dt><dd>{{ money(prepared.total_cents) }}</dd>
+    <dt>Gespeichert am</dt><dd>{{ to_local(prepared.created_at).strftime('%d.%m.%Y um %H:%M') }}</dd>
+  </dl>
+  <p class="mb-0">Gespeicherter Vorschlag, kein Angebot an die buchende Person. Buchung, Betrag im Buchungsbeleg und Zahlung bleiben unverändert.</p>
+</div></section>
+{% endif %}
 {% if saved %}
 <section class="card mt-3"><div class="card-body">
   <h2 class="h5">Zuletzt gespeicherter Prüfstand</h2>

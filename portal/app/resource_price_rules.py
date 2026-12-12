@@ -78,6 +78,27 @@ class ResourceBookingRentReview(Base):
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
+class ResourceBookingRentOffer(Base):
+    """Internal immutable proposed lines; consumers still use the booking's original quote."""
+    __tablename__ = "resource_booking_rent_offers"
+    __table_args__ = (UniqueConstraint("review_id", "baseline_revision"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    review_id: Mapped[int] = mapped_column(ForeignKey("resource_booking_rent_reviews.id", ondelete="CASCADE"))
+    baseline_revision: Mapped[str] = mapped_column(String(64))
+    lines_json: Mapped[str]
+    before_total_cents: Mapped[int]
+    total_cents: Mapped[int]
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+def latest_request_offer(db, booking):
+    return db.scalar(select(ResourceBookingRentOffer).join(ResourceBookingRentReview)
+                     .where(ResourceBookingRentReview.booking_id == booking.id)
+                     .order_by(ResourceBookingRentOffer.id.desc()).limit(1))
+
+
 @dataclass(frozen=True)
 class RequestRentCheck:
     rule_id: int
@@ -357,8 +378,8 @@ class RequestRentProposal:
     deposit_cents: int
 
 
-def propose_request_rent(booking, checked):
-    """Compare the verified rent to the stored quote, not current extras or deposit."""
+def _request_rent_base(booking, checked):
+    """Read the recorded quote, not today's extras or deposit."""
     try:
         lines = json.loads(booking.lines_json)
     except (TypeError, ValueError):
@@ -378,8 +399,49 @@ def propose_request_rent(booking, checked):
     old_rent = rents[0]["cents"]
     if deposit != booking.deposit_cents or old_rent + extras + deposit != booking.total_cents:
         return None
-    return RequestRentProposal(old_rent, checked.amount_cents, booking.total_cents,
-                               checked.amount_cents + extras + deposit, extras, deposit)
+    proposal = RequestRentProposal(old_rent, checked.amount_cents, booking.total_cents,
+                                   checked.amount_cents + extras + deposit, extras, deposit)
+    return proposal, lines, rents[0]
+
+
+def propose_request_rent(booking, checked):
+    base = _request_rent_base(booking, checked)
+    return base[0] if base else None
+
+
+@dataclass(frozen=True)
+class RequestRentOffer:
+    baseline_revision: str
+    lines_json: str
+    before_total_cents: int
+    total_cents: int
+
+
+def request_rent_offer(booking, checked):
+    """Compose the candidate lines without modifying the booking or price configuration."""
+    base = _request_rent_base(booking, checked)
+    if base is None:
+        return None
+    proposal, lines, rent = base
+    if (proposal.old_rent_cents == proposal.new_rent_cents or proposal.new_total_cents > 2_147_483_647
+            or type(rent.get("unit_cents")) is not int or rent["unit_cents"] != rent["cents"]):
+        return None
+    identity = ("offer-v1", checked.revision, booking.lines_json, booking.extras_json, booking.cancel_json,
+                booking.total_cents, booking.deposit_cents, booking.persons)
+    revision = sha256(json.dumps(identity, ensure_ascii=False).encode("utf-8")).hexdigest()
+    rent["cents"] = rent["unit_cents"] = proposal.new_rent_cents
+    return RequestRentOffer(revision, json.dumps(lines, ensure_ascii=False),
+                            proposal.old_total_cents, proposal.new_total_cents)
+
+
+def remember_request_offer(db, review, offer, actor_id):
+    existing = db.scalar(select(ResourceBookingRentOffer).where(
+        ResourceBookingRentOffer.review_id == review.id,
+        ResourceBookingRentOffer.baseline_revision == offer.baseline_revision,
+    ))
+    if existing is None:
+        db.add(ResourceBookingRentOffer(review_id=review.id, actor_id=actor_id, **vars(offer)))
+    return existing is None
 
 
 def preview_days(res, data, rules, sources, *, fingerprints=None):
