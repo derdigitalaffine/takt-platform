@@ -716,7 +716,9 @@ def contact_from(data) -> tuple[dict, list[str]]:
 
 
 def create(db, res: Resource, q: dict, contact: dict, answers: dict, *, internal: bool = False, by: str = "",
-           free: bool = False, series_id: str = "", group_ref: str = "", club=None) -> ResourceBooking:
+           free: bool = False, series_id: str = "", group_ref: str = "", club=None, pending_internal: bool = False) -> ResourceBooking:
+    if pending_internal and (not internal or res.mode != "request"):
+        raise ValueError("Nur interne Anfragen mit Freigabe können vorgemerkt werden.")
     lines = [] if free else q["lines"]
     billing = ""
     if club is not None:
@@ -729,7 +731,7 @@ def create(db, res: Resource, q: dict, contact: dict, answers: dict, *, internal
                         cancel_json=json.dumps([] if free else q.get("cancel_only", []), ensure_ascii=False),
                         deposit_cents=0 if free else q["deposit"], token=secrets.token_urlsafe(24),
                         confirm_code=secrets.token_urlsafe(12), internal=internal, created_by=by[:255], series_id=series_id,
-                        status="confirmed" if internal else "unconfirmed", group_ref=group_ref,
+                        status="requested" if pending_internal else ("confirmed" if internal else "unconfirmed"), group_ref=group_ref,
                         club_id=club.id if club is not None else None, billing=billing, **contact)
     db.add(b)
     db.flush()

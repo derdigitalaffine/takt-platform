@@ -778,3 +778,155 @@ def test_offer_requires_current_resource_write_right(matrix, complete_price_snap
         with SessionLocal() as db:
             db.delete(db.get(User, uid))
             db.commit()
+
+
+def _native_request_setup(matrix):
+    from app.db import ResourceExtra
+
+    staff, rules, data = session(matrix)
+    rid, slug, _, rooms, tariffs, *_ = matrix
+    url = f"/resources/{rid}/buchungsanfrage-mit-preis"
+    with SessionLocal() as db:
+        res = db.get(Resource, rid)
+        res.mode = "request"
+        res.deposit_cents = 1_500
+        res.extras = [ResourceExtra(name="Pflichtzuschlag", price_cents=500, per="once", mandatory=True),
+                      ResourceExtra(name="Nur bei Absage", price_cents=300, per="once", cancel_rule="only", cancel_days=4)]
+        db.commit()
+    for room, tariff, amount in (("all", tariffs[0], "112"), (str(rooms[0]), tariffs[0], "86"),
+                                 ("all", tariffs[1], "60"), (str(rooms[0]), tariffs[1], "41")):
+        assert post(staff, rules, data, room_key=room, tariff_id=str(tariff), amount=amount).status_code == 303
+    selection = {"am": "2035-01-11", "tariff_id": str(tariffs[1]), "room_key": str(rooms[0]),
+                 "usage": data["usage"], "persons": "12"}
+    return staff, url, selection
+
+
+def _native_confirm_form(c, url, selection):
+    import re
+
+    page = c.get(url, params=selection)
+    assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
+    found = re.search(r'name="revision" value="([a-f0-9]{64})"', page.text)
+    assert found, page.text[-4500:]
+    return page, selection | {"revision": found[1], "csrf": csrf_of(page.text), "name": "Synthetische Anfrage"}
+
+
+def test_staff_exact_matrix_creates_pending_native_price_and_does_not_run_settlement(matrix, monkeypatch):
+    from app import resources
+    from app.resource_price_rules import ResourceBookingRentReview
+
+    staff, url, selection = _native_request_setup(matrix)
+    rid, slug, law_id, rooms, tariffs, *_ = matrix
+    for func in ("_mail", "_staff_mail", "_finalize", "new_payment", "sync_dms"):
+        monkeypatch.setattr(resources, func, lambda *a, **k: pytest.fail("No side effects when storing a pending quote"))
+    assert url in staff.get(f"/resources/{rid}/book").text
+    for room, tariff, quote in (("all", tariffs[0], "132,00"), (str(rooms[0]), tariffs[0], "106,00"),
+                                ("all", tariffs[1], "80,00"), (str(rooms[0]), tariffs[1], "61,00")):
+        page, _ = _native_confirm_form(staff, url, selection | {"room_key": room, "tariff_id": str(tariff)})
+        assert f"Gesamt inklusive ggf. Kaution: {quote}" in page.text
+    unavailable = staff.get(url, params=selection | {"room_key": str(rooms[1])})
+    assert unavailable.status_code == 422 and 'name="revision"' not in unavailable.text
+    _, form = _native_confirm_form(staff, url, selection)
+    assert staff.post(url, data=form | {"total": "1"}).status_code == 422
+    assert staff.post(url, data=form | {"csrf": "wrong"}).status_code == 400
+    saved = staff.post(url, data=form)
+    assert saved.status_code == 303
+    path = saved.headers["location"]
+    detail = staff.get(path)
+    assert "Der geprüfte Buchungspreis ist dokumentiert" in detail.text
+    assert path + "/edit" not in detail.text
+    assert staff.get(path + "/edit").status_code == 409
+    assert staff.post(path + "/edit", data={"csrf": form["csrf"]}).status_code == 409
+    assert staff.post(path + "/move", data={"csrf": form["csrf"]}).status_code == 409
+    assert staff.get(path + "/kontakt").status_code == 200
+    assert staff.post(url, data=form).status_code == 409
+    with SessionLocal() as db:
+        booking = db.scalars(select(ResourceBooking).where(ResourceBooking.resource_id == rid)).one()
+        assert booking.status == "requested" and booking.internal and booking.decided_at is None
+        assert booking.email == "" and booking.payment_id is None and booking.deposit_payment_id is None
+        assert booking.tariff_id == tariffs[1] and booking.unit_ids == str(rooms[0])
+        assert (booking.total_cents, booking.deposit_cents) == (6100, 1500)
+        assert [(x["kind"], x["cents"]) for x in json.loads(booking.lines_json)] == [
+            ("rent", 4100), ("extra", 500), ("deposit", 1500)]
+        assert json.loads(booking.cancel_json)[0]["cents"] == 300
+        review = db.scalars(select(ResourceBookingRentReview).where(ResourceBookingRentReview.booking_id == booking.id)).one()
+        assert (review.law_id, review.room_key, review.amount_cents, review.actor_id) == (law_id, str(rooms[0]), 4100, 1)
+    guest = client()
+    assert guest.get(url).status_code == 303
+    public_page = guest.get(f"/r/{slug}")
+    assert url not in public_page.text
+    q = guest.post(f"/r/{slug}/quote", data={"csrf": csrf_of(public_page.text), "mode": "day",
+                    "date_from": (utcnow() + timedelta(days=3)).date().isoformat(),
+                    "units": str(rooms[0]), "tariff": str(tariffs[1])}).json()
+    assert q["total_cents"] == 11000  # Legacy 75 % of room price plus mandatory extra and deposit.
+
+
+def test_staff_price_changes_permissions_and_unsupported_paths_never_save_a_request(matrix):
+    from app.db import ResourceShare, User
+    from app.security import hash_password
+
+    staff, url, selection = _native_request_setup(matrix)
+    rid, _, law_id, rooms, tariffs, *_ = matrix
+    _, form = _native_confirm_form(staff, url, selection)
+    with SessionLocal() as db:
+        db.get(Resource, rid).deposit_cents = 2000
+        db.commit()
+    assert staff.post(url, data=form).status_code == 409
+    _, fresh = _native_confirm_form(staff, url, selection)
+    with SessionLocal() as db:
+        db.get(LawText, law_id).published = False
+        db.commit()
+    assert staff.post(url, data=fresh).status_code == 409
+    with SessionLocal() as db:
+        db.get(LawText, law_id).published = True
+        delegated = User(name="Synthetische Sachbearbeitung", email="preis-pilot-scope@example.invalid",
+                         password_hash=hash_password("lokales-preis-testpasswort"))
+        db.add(delegated)
+        db.flush()
+        share = ResourceShare(resource_id=rid, user_id=delegated.id, level=3)
+        db.add(share)
+        db.commit()
+        delegate_id, share_id = delegated.id, share.id
+    try:
+        reader = login("preis-pilot-scope@example.invalid", "lokales-preis-testpasswort")
+        _, selected = _native_confirm_form(reader, url, selection)
+        with SessionLocal() as db:
+            db.get(ResourceShare, share_id).level = 2
+            db.commit()
+        assert reader.get(url).status_code == 403
+        assert reader.post(url, data=selected).status_code == 403
+    finally:
+        with SessionLocal() as db:
+            db.delete(db.get(User, delegate_id))
+            assert db.scalar(select(ResourceBooking).where(ResourceBooking.resource_id == rid)) is None
+            db.get(Resource, rid).terms_text = "Nicht im Pilot abbildbar"
+            db.commit()
+    assert staff.get(url).status_code == 404
+    assert staff.post(url, data=fresh).status_code == 404
+    with SessionLocal() as db:
+        assert db.scalar(select(ResourceBooking).where(ResourceBooking.resource_id == rid)) is None
+
+
+def test_staff_priced_request_concurrent_submit_cannot_double_book_room_or_whole(matrix):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from app.resource_price_rules import ResourceBookingRentReview
+
+    staff, url, selection = _native_request_setup(matrix)
+    second = login(*ADMIN)
+    _, single = _native_confirm_form(staff, url, selection)
+    _, whole = _native_confirm_form(second, url, selection | {"room_key": "all"})
+    barrier = Barrier(2, timeout=5)
+
+    def serve(c, fields):
+        barrier.wait()
+        return c.post(url, data=fields).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        calls = (pool.submit(serve, staff, single), pool.submit(serve, second, whole))
+        assert sorted(call.result(timeout=12) for call in calls) == [303, 409]
+    with SessionLocal() as db:
+        b = db.scalars(select(ResourceBooking).where(ResourceBooking.resource_id == matrix[0])).one()
+        assert b.status == "requested" and b.payment_id is None
+        db.scalars(select(ResourceBookingRentReview).where(ResourceBookingRentReview.booking_id == b.id)).one()

@@ -1044,10 +1044,16 @@ def _fixed_booking_total_error(q: dict, price: int | None) -> str:
     return ""
 
 
+NATIVE_PRICE_LOCK = ("Diese Anfrage hat einen belegten Preisstand. Termin, Raum und Tarif können nicht über den "
+                     "Standardeditor neu berechnet werden. Kontaktdaten lassen sich getrennt korrigieren.")
+
+
 @app.post("/resources/bookings/{bid:int}/move", dependencies=[Depends(check_csrf)])
 async def booking_move(request: Request, bid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Verschieben per Drag & Drop im Planer: auf einen anderen Tag und/oder eine andere Ressource."""
     b, _ = _booking(db, bid, user, 3)
+    if price_rules.has_native_request_price(db, b):
+        return JSONResponse({"ok": False, "error": NATIVE_PRICE_LOCK}, status_code=409)
     data = await request.form()
     target = rs._date(data.get("date"))
     rid = str(data.get("resource", ""))
@@ -1094,6 +1100,8 @@ def _transfer(data: "rs.FormData", b: ResourceBooking, res: Resource) -> "rs.For
 def booking_edit(request: Request, bid: int, resource: int = 0, user: User = Depends(current_user),
                  db: Session = Depends(get_db)):
     b, _ = _booking(db, bid, user, 3)
+    if price_rules.has_native_request_price(db, b):
+        raise HTTPException(409, NATIVE_PRICE_LOCK)
     res = db.get(Resource, resource) if resource else b.resource
     if res is None or rs.level(db, user, res) < 3:
         raise HTTPException(404)
@@ -1108,6 +1116,8 @@ def booking_edit(request: Request, bid: int, resource: int = 0, user: User = Dep
 @app.post("/resources/bookings/{bid:int}/edit", dependencies=[Depends(check_csrf)])
 async def booking_edit_save(request: Request, bid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     b, _ = _booking(db, bid, user, 3)
+    if price_rules.has_native_request_price(db, b):
+        raise HTTPException(409, NATIVE_PRICE_LOCK)
     data = await request.form()
     rid = str(data.get("resource_id", ""))
     res = db.get(Resource, int(rid)) if rid.isdigit() else b.resource
@@ -1198,6 +1208,7 @@ def booking_detail(request: Request, bid: int, user: User = Depends(current_user
                   units=rs.unit_label(res, rs.unit_ids(b)), lines=rs.lines_of(b), extras=rs.extras_of(b), money=pay.money,
                   questions=items, answers=answers, display=fm.display, handover=rs.handover(b), series=series,
                   can_edit_contact=lvl >= 3 and b.status in rs.CONTACT_EDIT_STATUSES,
+                  native_price_locked=lvl >= 3 and price_rules.has_native_request_price(db, b),
                   can_review_price=lvl >= 3 and "laws" in enabled_modules() and price_rules.can_review_request(b),
                   group=group, extra_payments=extra_payments, billing=b.billing, deposit_box=pay.box(db, user, b.deposit_payment, f"/resources/bookings/{b.id}"),
                   manage_link=rs.manage_link(b), **pay.box(db, user, b.payment, f"/resources/bookings/{b.id}"))
@@ -1394,6 +1405,98 @@ def booking_file(bid: int, name: str, user: User = Depends(current_user), db: Se
 
 # --- Interne Buchung / Serie ---------------------------------------------------------------
 
+PRICED_REQUEST_PATH = "/resources/{rid:int}/buchungsanfrage-mit-preis"
+PRICED_REQUEST_FIELDS = ("am", "tariff_id", "room_key", "usage", "persons")
+
+
+def _supports_priced_request(res):
+    # This first path is intentionally not the public form, instant booking,
+    # an import of past bookings, or a shortcut around extra choices/conditions.
+    return (res.active and res.mode == "request" and "day" in rs.modes(res) and bool(res.tariffs)
+            and not (rs.fields(res) or res.terms_text or res.terms_file
+                     or any(ref.get("accept") for ref in rs.legal_raw(res)))
+            and all(not extra.active or extra.mandatory or extra.cancel_rule == "only" for extra in res.extras))
+
+
+def _priced_request_resource(db, rid, user):
+    res, _ = _res(db, rid, user, 3)
+    if "laws" not in enabled_modules() or not _supports_priced_request(res):
+        raise HTTPException(404, "Die interne Tagesanfrage mit geprüftem Preis ist hier nicht verfügbar.")
+    return res
+
+
+def _priced_request_page(request, db, user, res, values, *, quote=None, error="", status=200):
+    response = render(request, "resource_priced_request.html", user, res=res, values=values, quote=quote,
+                      error=error, money=pay.money, rooms=price_rules.room_choices(res),
+                      has_person_price=rs.needs_persons(res), when=rs.when_text)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.status_code = status
+    return response
+
+
+@app.get(PRICED_REQUEST_PATH)
+def priced_request(request: Request, rid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    res = _priced_request_resource(db, rid, user)
+    values = {key: request.query_params.get(key, "") for key in PRICED_REQUEST_FIELDS}
+    if not request.query_params:
+        return _priced_request_page(request, db, user, res, values)
+    try:
+        if set(request.query_params) != set(PRICED_REQUEST_FIELDS) or any(
+                len(request.query_params.getlist(key)) != 1 for key in PRICED_REQUEST_FIELDS):
+            raise ValueError("Bitte Datum, Raum, Tarif und Nutzungsart im Formular wählen.")
+        quote = price_rules.quote_native_request(db, res, values, user.id)
+    except ValueError as exc:
+        return _priced_request_page(request, db, user, res, values, error=str(exc), status=422)
+    return _priced_request_page(request, db, user, res, values, quote=quote)
+
+
+def _save_priced_request(request, db, rid, user, values, revision, name):
+    actor_id = user.id
+    _priced_request_resource(db, rid, user)
+    connection = db.connection()
+    if not connection.connection.driver_connection.in_transaction:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+    db.expire_all()
+    user = db.get(User, actor_id, populate_existing=True)
+    if user is None or not user.active:
+        raise HTTPException(403)
+    res = _priced_request_resource(db, rid, user)
+    cfg = get_settings(db)
+    if any(cfg.get(key, "1") != "1" for key in ("module_resources", "module_laws")):
+        raise HTTPException(404)
+    try:
+        quote = price_rules.quote_native_request(db, res, values, user.id)
+        if not secrets.compare_digest(quote["revision"], revision):
+            raise ValueError("Der geprüfte Preisstand hat sich geändert. Bitte erneut prüfen.")
+    except ValueError as exc:
+        db.rollback()
+        return _priced_request_page(request, db, user, res, values, error=str(exc), status=409)
+    booking = rs.create(db, res, quote, {"name": name, "email": "", "title": quote["usage"],
+                                        "persons": quote["persons"]}, {}, internal=True, by=user.name, pending_internal=True)
+    price_rules.remember_request_check(db, booking, price_rules.native_request_evidence(booking, quote), user.id)
+    db.commit()
+    flash(request, "Interne Anfrage mit geprüftem Buchungspreis gespeichert. Nicht bestätigt; keine Zahlung oder Nachricht ausgelöst.")
+    return redirect(f"/resources/bookings/{booking.id}")
+
+
+@app.post(PRICED_REQUEST_PATH, dependencies=[Depends(check_csrf)])
+async def priced_request_save(request: Request, rid: int, user: User = Depends(current_user),
+                              db: Session = Depends(get_db)):
+    _priced_request_resource(db, rid, user)
+    form = await request.form()
+    keys = set(PRICED_REQUEST_FIELDS) | {"revision", "name"}
+    if (set(form) - keys - {"csrf"} or any(
+            len(form.getlist(key)) != 1 or not isinstance(form[key], str) for key in keys)
+            or not re.fullmatch(r"[a-f0-9]{64}", form["revision"])):
+        raise HTTPException(422, "Ungültiger Preisstand. Bitte erneut prüfen.")
+    name = " ".join(form["name"].split())
+    if not 1 <= len(name) <= 255:
+        raise HTTPException(422, "Bitte einen Namen mit höchstens 255 Zeichen angeben.")
+    return await run_in_threadpool(_save_priced_request, request, db, rid, user,
+                                   {key: form[key] for key in PRICED_REQUEST_FIELDS}, form["revision"], name)
+
+
 @app.get("/resources/{rid:int}/book")
 def internal_book(request: Request, rid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     res, _ = _res(db, rid, user, 3)
@@ -1408,7 +1511,9 @@ def internal_book(request: Request, rid: int, user: User = Depends(current_user)
         if term and term.resource_id==rid and not term.cancelled and seminars.may_plan(db,user,row):
             start,end=to_local(term.starts_at),to_local(term.ends_at)
             context['draft']={'mode':'hour' if 'hour' in context['res_modes'] else context['res_modes'][0], 'date':start.strftime('%Y-%m-%d'),'date_from':start.strftime('%Y-%m-%d'),'date_to':end.strftime('%Y-%m-%d'),'time_from':start.strftime('%H:%M'),'time_to':end.strftime('%H:%M'),'title':row.title,'name':user.name,'email':user.email,'persons':row.capacity}
-    return render(request, "resource_book.html", user, **context, staff=True)
+    priced_request = (_supports_priced_request(res) and "laws" in enabled_modules()
+                      and bool(price_rules.list_rules(db, res)))
+    return render(request, "resource_book.html", user, **context, staff=True, priced_request=priced_request)
 
 
 @app.post("/resources/{rid:int}/book", dependencies=[Depends(check_csrf)])
