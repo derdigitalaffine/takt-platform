@@ -16,7 +16,7 @@ from . import funding
 from .db import LOCAL_TZ, User
 from .funding_models import (
     FundingDeadlineComparison, FundingDeadlineComparisonWithdrawal, FundingDeadlineCorrection,
-    FundingDeadlineDraft, FundingDeadlineReview,
+    FundingDeadlineConfirmation, FundingDeadlineDraft, FundingDeadlineReview,
     FundingEvidenceDraft,
     FundingEvent, FundingProcedure, FundingProject,
 )
@@ -72,6 +72,9 @@ def detail(request, user, db, scope, project, **values):
     evidence = visible_evidence(db, user, procedures)
     deadlines = visible_deadline_drafts(db, evidence)
     checked_deadlines = checked_deadline_ids(db, deadlines)
+    confirmed_deadlines = set(db.scalars(select(FundingDeadlineConfirmation.deadline_id).where(
+        FundingDeadlineConfirmation.deadline_id.in_(checked_deadlines)
+    ))) if checked_deadlines else set()
     corrections = visible_deadline_corrections(db, deadlines)
     comparison_choices = {pid: comparable_deadlines(pairs, deadlines, checked_deadlines, excluded=corrections)
                           for pid, pairs in evidence.items()}
@@ -88,6 +91,7 @@ def detail(request, user, db, scope, project, **values):
                 deadline_sources=DEADLINE_SOURCE_TYPES, deadlines=deadlines,
                 checked_deadlines=checked_deadlines, deadline_reviewer=user.id, comparison_choices=comparison_choices,
                 comparison_history=comparison_history, corrections=corrections,
+                confirmed_deadlines=confirmed_deadlines,
                 corrected_from={after.id: before for before, after in corrections.items()},
                 evidence_enabled="dms" in enabled_modules(),
                 **values)
@@ -950,3 +954,52 @@ async def funding_deadline_review(project_id: UUID, procedure_id: UUID, draft_id
     else:
         db.rollback()
     return redirect(f"{ROOT}/{project.id}#procedure-{procedure.id}")
+
+
+@app.post(EVIDENCE_PATH + "/{draft_id}/frist-entwuerfe/{deadline_id}/festhalten",
+          dependencies=[Depends(check_csrf)])
+async def funding_deadline_confirmation_create(project_id: UUID, procedure_id: UUID, draft_id: UUID,
+                                               deadline_id: UUID, request: Request,
+                                               user: User = Depends(current_user), db: Session = Depends(get_db)):
+    scope = access(db, user)
+    project = project_for(db, scope, project_id)
+    if project.applicant_id not in scope.review:
+        raise HTTPException(403)
+    procedure = procedure_in_project(db, project, procedure_id)
+    # Check the canonical source before the write and decide only after the
+    # shared project guard. No date or citation is accepted from the client.
+    deadline_source(db, user, procedure, draft_id)
+    form = await request.form()
+    versions = form.getlist("version")
+    if len(versions) != 1 or versions[0] != str(project.version):
+        raise HTTPException(409, "Vorhabenstand geändert. Bitte neu laden und erneut prüfen.")
+    if form.getlist("deadline_confirmation") != ["yes"]:
+        raise HTTPException(422, "Bestätigen Sie ausdrücklich, dass dieses belegte Datum festgehalten werden soll.")
+    guard = db.execute(update(FundingProject).where(
+        FundingProject.id == project.id, FundingProject.version == project.version
+    ).values(version=project.version).execution_options(synchronize_session=False))
+    if guard.rowcount != 1:
+        db.rollback()
+        raise HTTPException(409, "Vorhabenstand geändert. Bitte neu laden und erneut prüfen.")
+    scope = access(db, user)
+    if project.applicant_id not in scope.review or scope.unit_body.get(project.unit_id) != project.applicant_id:
+        raise HTTPException(404)
+    procedure = procedure_in_project(db, project, procedure_id)
+    deadline_source(db, user, procedure, draft_id)
+    item = db.get(FundingDeadlineDraft, deadline_id.hex, populate_existing=True)
+    if item is None or item.evidence_id != draft_id.hex or db.get(FundingDeadlineReview, item.id) is None:
+        raise HTTPException(404)
+    if item.created_by_id is None or item.created_by_id == user.id:
+        raise HTTPException(403, "Bestätigung erfordert eine andere Person als die Erfassung.")
+    if db.get(FundingDeadlineCorrection, item.id, populate_existing=True) is not None:
+        raise HTTPException(409, "Die Abschrift wurde korrigiert. Prüfen Sie die neue Abschrift.")
+    if db.get(FundingDeadlineConfirmation, item.id, populate_existing=True) is None:
+        db.add(FundingDeadlineConfirmation(deadline_id=item.id, confirmed_by_id=user.id))
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, "Datum nicht gespeichert. Bitte den aktuellen Stand prüfen.") from None
+    else:
+        db.rollback()
+    return redirect(f"{ROOT}/{project_id.hex}#deadline-{deadline_id.hex}")

@@ -11,7 +11,7 @@ from app import dms
 from app.db import DmsAccess, DmsArea, DmsFile, DmsRecord, Organization, Setting, User
 from app.funding_models import (
     FundingDeadlineComparison, FundingDeadlineComparisonWithdrawal, FundingDeadlineCorrection,
-    FundingDeadlineDraft, FundingDeadlineReview,
+    FundingDeadlineConfirmation, FundingDeadlineDraft, FundingDeadlineReview,
     FundingEvidenceDraft,
     FundingEvent, FundingProcedure, FundingProject,
 )
@@ -58,6 +58,8 @@ def funding_fixture(db):
         procedures = select(FundingProcedure.id).where(FundingProcedure.project_id.in_(projects))
         drafts = select(FundingEvidenceDraft.id).where(FundingEvidenceDraft.procedure_id.in_(procedures))
         deadlines = select(FundingDeadlineDraft.id).where(FundingDeadlineDraft.evidence_id.in_(drafts))
+        db.execute(delete(FundingDeadlineConfirmation).where(
+            FundingDeadlineConfirmation.deadline_id.in_(deadlines)))
         db.execute(delete(FundingDeadlineComparisonWithdrawal).where(
             FundingDeadlineComparisonWithdrawal.before_id.in_(deadlines)))
         db.execute(delete(FundingDeadlineComparison).where(FundingDeadlineComparison.before_id.in_(deadlines)))
@@ -973,6 +975,76 @@ def test_deadline_comparison_requires_two_currently_readable_checked_sources(
         old = transcribe_and_review(files[0], "notice", 6, 20, "Ursprung Abschnitt 7", "2028-02-26")
         new = transcribe_and_review(files[1], "amendment", 4, 21, "Nachtrag Abschnitt 8")
         latest = transcribe_and_review(files[2], "amendment", 9, 22, "Nachtrag Abschnitt 9", "2028-02-19")
+        # A reviewed transcription is not adopted by opening the page or comparing it.
+        confirm_url = f"{source_path}/{old.evidence_id}/frist-entwuerfe/{old.id}/festhalten"
+        assert confirm_url in reviewer.get(root).text
+        assert confirm_url not in capture.get(root).text
+        assert db.get(FundingDeadlineConfirmation, old.id) is None
+        confirm = {**review_form, "deadline_confirmation": "yes"}
+        assert reviewer.post(confirm_url, data=review_form).status_code == 422
+        assert reviewer.post(confirm_url, data={**confirm, "version": "0"}).status_code == 409
+        assert reviewer.post(confirm_url, data={**confirm, "csrf": "wrong"}).status_code == 400
+        assert capture.post(confirm_url, data={**capture_form, "deadline_confirmation": "yes"}).status_code == 403
+        assert reviewer.post(confirm_url.replace(old.id, unchecked.id), data=confirm).status_code == 404
+        unchecked_url = f"{source_path}/{unchecked.evidence_id}/frist-entwuerfe/{unchecked.id}/festhalten"
+        assert reviewer.post(unchecked_url, data=confirm).status_code == 404
+        assert reviewer.post(confirm_url.replace(procedure.id, sibling.id), data=confirm).status_code == 404
+        assert db.get(FundingDeadlineConfirmation, old.id) is None
+        response = reviewer.post(confirm_url, data={**confirm, "due_on": "2040-01-01", "citation": "Ignoriert"})
+        assert response.status_code == 303 and response.headers["location"].endswith("#deadline-" + old.id)
+        recorded = db.get(FundingDeadlineConfirmation, old.id)
+        assert recorded.confirmed_by_id == users[3].id
+        recorded_at = recorded.confirmed_at
+        assert reviewer.post(confirm_url, data=confirm).status_code == 303
+        db.expire_all()
+        assert db.get(FundingDeadlineConfirmation, old.id).confirmed_at == recorded_at
+        assert db.get(FundingDeadlineDraft, old.id).due_on == date(2028, 3, 6)
+        assert "Belegtes Datum intern festgehalten" in reader.get(root).text
+        # The same operation may record two distinct sources without silently
+        # replacing either or deciding which one is the effective obligation.
+        new_confirm = f"{source_path}/{new.evidence_id}/frist-entwuerfe/{new.id}/festhalten"
+        assert reviewer.post(new_confirm, data=confirm).status_code == 303
+        assert len(list(db.scalars(select(FundingDeadlineConfirmation)))) == 2
+
+        # DMS visibility and the review mandate can be revoked while the
+        # form was open, including after this POST's initial source check.
+        from app import routes_funding
+        from app.db import SessionLocal
+
+        latest_confirm = f"{source_path}/{latest.evidence_id}/frist-entwuerfe/{latest.id}/festhalten"
+        actor_id, corp_id, latest_area_id = users[3].id, vg.id, records[2].area_id
+        for revocation in ("dms", "review"):
+            checked = []
+            original = routes_funding.deadline_source
+
+            def check_then_revoke(session, owner, case, evidence):
+                result = original(session, owner, case, evidence)
+                checked.append(result.id)
+                if len(checked) == 1:
+                    with SessionLocal() as revoker:
+                        query = (delete(DmsAccess).where(
+                            DmsAccess.area_id == latest_area_id, DmsAccess.user_id == actor_id
+                        ) if revocation == "dms" else delete(OrgRoleGrant).where(
+                            OrgRoleGrant.org_id == corp_id, OrgRoleGrant.user_id == actor_id,
+                            OrgRoleGrant.role == "funding_review"
+                        ))
+                        assert revoker.execute(query).rowcount == 1
+                        revoker.commit()
+                return result
+
+            with monkeypatch.context() as patch:
+                patch.setattr(routes_funding, "deadline_source", check_then_revoke)
+                denied_confirmation = reviewer.post(latest_confirm, data=confirm)
+            assert checked == [latest.evidence_id]
+            assert denied_confirmation.status_code in ((404,) if revocation == "dms" else (403, 404))
+            assert latest.citation not in denied_confirmation.text
+            assert db.get(FundingDeadlineConfirmation, latest.id) is None
+            if revocation == "dms":
+                db.add(DmsAccess(area_id=latest_area_id, user_id=actor_id, level=dms.READ))
+            else:
+                db.add(OrgRoleGrant(org_id=corp_id, user_id=actor_id, role="funding_review", include_children=False))
+            db.commit()
+
         params = {"before": old.id, "after": new.id}
         # The chosen order is explicit, even when the amended date is earlier.
         detail_page = capture.get(root)
@@ -1160,11 +1232,16 @@ def test_deadline_comparison_requires_two_currently_readable_checked_sources(
         assert "Bestätigung zurückgenommen" in capture.get(root).text
         assert "Bestätigung zurückgenommen" not in reader.get(root).text
         assert "Vergleich bestätigt." in capture.get(endpoint, params=third).text
+        assert reviewer.post(new_confirm, data=confirm).status_code == 409
+        assert "Früher festgehalten, Abschrift korrigiert" in reviewer.get(root).text
+        assert db.get(FundingDeadlineConfirmation, new.id) is not None
         stale_file = files[1]
         new_key = "a" * 24 + ".pdf"
         (dms.files_dir(stale_file.record_id) / new_key).write_bytes(payload)
         stale_file.file = new_key
         db.commit()
+        assert reviewer.post(new_confirm, data=confirm).status_code == 404
+        assert "Früher festgehalten, Abschrift korrigiert" not in reviewer.get(root).text
         assert capture.get(endpoint, params=params).status_code == 404
         assert capture.get(root).text.find(new.citation) == -1
         assert corrected.citation not in capture.get(root).text

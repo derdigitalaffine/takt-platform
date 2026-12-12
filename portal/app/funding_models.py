@@ -86,6 +86,17 @@ class FundingDeadlineReview(Base):
     reviewed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class FundingDeadlineConfirmation(Base):
+    """Explicit adoption of a cited date, separate from checking its transcription."""
+    __tablename__ = "funding_deadline_confirmations"
+
+    deadline_id: Mapped[str] = mapped_column(
+        ForeignKey("funding_deadline_reviews.deadline_id", ondelete="RESTRICT"), primary_key=True
+    )
+    confirmed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    confirmed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class FundingDeadlineCorrection(Base):
     """Append-only link to a new transcription of the very same evidence."""
     __tablename__ = "funding_deadline_corrections"

@@ -263,7 +263,23 @@
                   {% if deadline_retry == item.id %}<p role="alert" class="alert alert-warning">{{ deadline_error }}</p>{% endif %}
                 {% endif %}
                 {% if item.id in checked_deadlines %}
-                  · Abschrift am Bescheid geprüft, keine wirksame Frist festgelegt
+                  {% if item.id in confirmed_deadlines %}
+                    · {% if corrections.get(item.id) %}Früher festgehalten, Abschrift korrigiert. Neue Prüfung nötig.{% else %}Belegtes Datum intern festgehalten{% endif %}
+                  {% else %}
+                    · Abschrift am Bescheid geprüft, keine wirksame Frist festgelegt
+                    {% if project.applicant_id in scope.review and item.created_by_id is not none and item.created_by_id != deadline_reviewer and not corrections.get(item.id) %}
+                      <details class="mt-2 mb-2">
+                        <summary class="py-2 fw-semibold">Datum vom {{ item.due_on.strftime('%d.%m.%Y') }} intern festhalten</summary>
+                        <p>Es wird nur dieses belegte Datum festgehalten. TAKT ersetzt keine frühere Frist und legt keine Aufgabe oder Erinnerung an.</p>
+                        <form method="post" class="d-grid gap-2" action="{{ root }}/{{ project.id }}/verfahren/{{ procedure.id }}/belege/{{ draft.id }}/frist-entwuerfe/{{ item.id }}/festhalten">
+                          <input type="hidden" name="csrf" value="{{ csrf }}">
+                          <input type="hidden" name="version" value="{{ project.version }}">
+                          <label><input type="checkbox" name="deadline_confirmation" value="yes" required> Ich bestätige dieses im Bescheid belegte Datum.</label>
+                          <div><button class="btn btn-outline-primary" type="submit">Belegtes Datum festhalten</button></div>
+                        </form>
+                      </details>
+                    {% endif %}
+                  {% endif %}
                   {% if project.applicant_id in scope.capture and not corrections.get(item.id) %}
                   {% set reopen = deadline_retry == item.id %}
                   {% set fields = deadline_fields if reopen else {} %}
