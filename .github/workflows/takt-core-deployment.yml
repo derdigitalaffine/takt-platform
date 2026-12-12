@@ -65,28 +65,39 @@ jobs:
         run: |
           # Keep the real Compose graph above. Only the ephemeral running test
           # uses Docker-assigned loopback ports instead of host ports 80/443.
-          override="$(mktemp "$RUNNER_TEMP/takt-core-ports.XXXXXX.yml")"
-          cat > "$override" <<'YAML'
-          services:
-            caddy:
-              ports: !override
-                - {target: 80, host_ip: "127.0.0.1", protocol: tcp}
-                - {target: 443, host_ip: "127.0.0.1", protocol: tcp}
-                - {target: 443, host_ip: "127.0.0.1", protocol: udp}
-          YAML
-          compose_files="$GITHUB_WORKSPACE/docker-compose.yml:$override"
-          COMPOSE_FILE="$compose_files" docker compose config --format json > compose-runtime.json
+          runtime="$(mktemp "$GITHUB_WORKSPACE/.takt-core-ports.XXXXXX.yml")"
+          python3 - "$runtime" <<'PYTEST'
+          import re
+          import sys
+          from pathlib import Path
+
+          source = Path('docker-compose.yml').read_text()
+          match = re.search(r'^  caddy:\n(?:(?:    |\n)[^\n]*\n)*', source, re.M)
+          assert match is not None, 'Default Caddy service not found'
+          default = '    ports:\n      - "80:80"\n      - "443:443"\n      - "443:443/udp"\n'
+          section = match.group()
+          assert section.count(default) == 1, 'Default Caddy port list changed'
+          isolated = '    ports:\n' + ''.join(
+              f'      - {{target: {port}, host_ip: "127.0.0.1", protocol: {protocol}}}\n'
+              for port, protocol in [(80, 'tcp'), (443, 'tcp'), (443, 'udp')]
+          )
+          Path(sys.argv[1]).write_text(source[:match.start()] + section.replace(default, isolated) + source[match.end():])
+          PYTEST
+          COMPOSE_FILE="$runtime" docker compose config --format json > compose-runtime.json
           python3 - <<'PYTEST'
           import json
+          with open('compose-core.json') as file:
+              core = json.load(file)
           with open('compose-runtime.json') as file:
-              services = json.load(file)['services']
-          ports = services['caddy']['ports']
+              runtime = json.load(file)
+          ports = runtime['services']['caddy'].pop('ports')
           assert {(p['target'], p['protocol']) for p in ports} == {(80, 'tcp'), (443, 'tcp'), (443, 'udp')}
           assert len(ports) == 3
           assert all(p['host_ip'] == '127.0.0.1' and str(p.get('published') or 0) == '0' for p in ports)
-          assert not any(s.get('ports') for name, s in services.items() if name != 'caddy')
+          del core['services']['caddy']['ports']
+          assert core == runtime, 'Smoke test may change only the Caddy port bindings'
           PYTEST
-          printf 'COMPOSE_FILE=%s\n' "$compose_files" >> "$GITHUB_ENV"
+          printf 'COMPOSE_FILE=%s\n' "$runtime" >> "$GITHUB_ENV"
       - name: Start core without Jitsi or Jibri
         run: docker compose up -d --build
       - name: Check HTTPS and portal readiness
