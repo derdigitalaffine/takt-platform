@@ -754,6 +754,25 @@ def test_internal_zero_price_contact_edit_keeps_saved_cancellation_snapshot():
             assert b.payment_id is None and b.deposit_payment_id is None
 
 
+@pytest.mark.parametrize(("email", "valid"), [
+    ("  KÜNDE+reservierung@beispiel.invalid  ", True),
+    ("kunde@bezirk.beispiel.invalid", True),
+    ("kunde@example", False),
+    ("kunde@.invalid", False),
+    ("kunde@example.", False),
+    ("kunde@beispiel..invalid", True),
+    ("kunde@@beispiel.invalid", False),
+    ("kunde,team@beispiel.invalid", False),
+    ("kunde@beispiel.\tinvalid", False),
+    ("", False),
+])
+def test_booking_contact_email_keeps_existing_format_rules(email, valid):
+    _, booking_errors = rs.contact_from({"name": "Kunde", "title": "Buchung", "email": email})
+    _, correction_errors = rs.booking_contact_from({"name": "Kunde", "email": email}, email_optional=True)
+    assert (not booking_errors) is valid
+    assert (not correction_errors) is (valid or not email)
+
+
 @pytest.mark.parametrize("paid", [False, True])
 def test_contact_page_preserves_priced_booking_and_existing_payments(monkeypatch, paid):
     from app.db import ResourceExtra

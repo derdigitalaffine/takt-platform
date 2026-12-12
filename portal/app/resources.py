@@ -23,7 +23,6 @@ from .db import (
     LOCAL_TZ, Group, GroupMember, Resource, ResourceBooking, ResourceClosure, ResourceExtra, SessionLocal, User,
     get_settings, to_local, utcnow,
 )
-from .planning import EMAIL_RE
 
 MODES = {"day": ("Ganze Tage", "fa-calendar-day"), "block": ("Zeitblöcke", "fa-clock"), "hour": ("Stundenweise", "fa-hourglass-half")}
 STATUSES = {
@@ -664,6 +663,15 @@ CONTACT_FIELDS = ("name", "email", "phone", "street", "zip", "city")
 CONTACT_EDIT_STATUSES = ("requested", "confirmed")
 
 
+def _booking_email_valid(value: str) -> bool:
+    # Preserve the existing form's deliberately lightweight syntax check without
+    # a backtracking search for a dot in the user-controlled domain.
+    local, separator, domain = value.partition("@")
+    if not local or not separator or any(char.isspace() or char in "@,;<>" for char in value.replace("@", "", 1)):
+        return False
+    return domain.find(".", 1, len(domain) - 1) != -1
+
+
 def booking_contact_from(data, *, email_optional=False) -> tuple[dict, list[str]]:
     c = {"name": " ".join(str(data.get("name", "")).split())[:255],
          "email": str(data.get("email", "")).strip().lower()[:255],
@@ -674,7 +682,7 @@ def booking_contact_from(data, *, email_optional=False) -> tuple[dict, list[str]
     errors = []
     if not c["name"]:
         errors.append("Bitte Ihren Namen angeben.")
-    if (c["email"] or not email_optional) and not EMAIL_RE.match(c["email"]):
+    if (c["email"] or not email_optional) and not _booking_email_valid(c["email"]):
         errors.append("Bitte eine gültige E-Mail-Adresse angeben.")
     return c, errors
 
