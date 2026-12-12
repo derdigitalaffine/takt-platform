@@ -2,6 +2,7 @@
 
 import os, subprocess, sys, tempfile, time
 from pathlib import Path
+from urllib.parse import parse_qs
 import httpx
 from playwright.sync_api import sync_playwright, expect
 
@@ -71,38 +72,69 @@ with tempfile.TemporaryDirectory(prefix="takt-org-") as root:
                 tree = p.get_by_role(
                     "navigation", name="Organisationseinheiten", exact=True
                 )
-                tree.get_by_role("link", name="Finanzen", exact=True).click()
+                finance_link = tree.get_by_role("link", name="Finanzen", exact=True)
+                finance_href = finance_link.get_attribute("href")
+                assert finance_href and finance_href.startswith("/admin/organization?unit=")
+                # The click first persists the preferred unit asynchronously.
+                # Wait for the target document before interacting with its assignment form.
+                with p.expect_navigation(url=BASE + finance_href, wait_until="domcontentloaded"):
+                    finance_link.click()
                 finance_url = p.url
                 p.locator("summary").filter(
                     has_text="Personen zuordnen oder Zuordnungen ändern"
                 ).click()
-                picker = p.locator("#org-members [data-selection-picker]").first
+                assignment = p.locator("#org-assignment")
+                picker = assignment.locator("[data-selection-picker]")
                 search = picker.locator("[data-selection-search]")
+                counter = picker.locator("[data-selection-count]")
+                select_all = picker.get_by_role(
+                    "button", name="Alle Treffer auswählen", exact=True
+                )
+                alex = picker.locator("[data-selection-option]").filter(
+                    has_text="member@example.org"
+                )
+                lea = picker.locator("[data-selection-option]").filter(
+                    has_text="scope@example.org"
+                )
+                alex_box = alex.locator("[data-selection-check]")
+                lea_box = lea.locator("[data-selection-check]")
+
                 search.fill("member@example.org")
-                picker.get_by_role(
-                    "button", name="Alle Treffer auswählen", exact=True
-                ).click()
-                expect(picker.locator("[data-selection-count]")).to_contain_text(
-                    "1 ausgewählt"
-                )
+                expect(alex).to_be_visible()
+                expect(lea).to_be_hidden()
+                expect(counter).to_have_text("0 ausgewählt · 1 Treffer")
+                expect(select_all).to_be_enabled()
+                select_all.click()
+                expect(alex_box).to_be_checked()
+                expect(counter).to_have_text("1 ausgewählt · 1 Treffer")
+
                 search.fill("scope@example.org")
-                expect(picker.locator("[data-selection-count]")).to_contain_text(
-                    "1 ausgewählt"
+                expect(lea).to_be_visible()
+                expect(alex).to_be_hidden()
+                expect(alex_box).to_be_checked()
+                expect(counter).to_have_text("1 ausgewählt · 1 Treffer")
+                expect(select_all).to_be_enabled()
+                select_all.click()
+                expect(lea_box).to_be_checked()
+                expect(alex_box).to_be_checked()
+                expect(counter).to_have_text("2 ausgewählt · 1 Treffer")
+
+                expected = sorted([alex_box.get_attribute("value"), lea_box.get_attribute("value")])
+                assert len(set(expected)) == 2, "Fixture must have two distinct candidates"
+                with p.expect_request(
+                    lambda req: req.method == "POST" and req.url == BASE + "/admin/organization"
+                ) as submission:
+                    with p.expect_navigation(wait_until="domcontentloaded"):
+                        assignment.get_by_role("button", name="Auswahl zuordnen", exact=True).click()
+                submitted = parse_qs(submission.value.post_data or "").get("user_ids", [])
+                assert sorted(submitted) == expected, (
+                    f"Membership form: expected two fixture IDs {expected}, submitted {submitted}"
                 )
-                picker.get_by_role(
-                    "button", name="Alle Treffer auswählen", exact=True
-                ).click()
-                expect(picker.locator("[data-selection-count]")).to_contain_text(
-                    "2 ausgewählt"
-                )
-                with p.expect_navigation(wait_until="domcontentloaded"):
-                    p.get_by_role("button", name="Auswahl zuordnen", exact=True).click()
-                expect(p.locator("#org-members .list-group")).to_contain_text(
-                    "Alex Teilnahme"
-                )
-                expect(p.locator("#org-members .list-group")).to_contain_text(
-                    "Hauptzuordnung"
-                )
+
+                member_list = p.locator("#org-members [data-org-member-list]")
+                expect(member_list).to_contain_text("Alex Teilnahme")
+                expect(member_list).to_contain_text("Lea Bereich")
+                expect(member_list).to_contain_text("Hauptzuordnung")
                 expect(p.locator('.alert-danger[role="alert"]')).to_have_count(0)
                 p.locator("#org-assignment > summary").click()
                 p.screenshot(
