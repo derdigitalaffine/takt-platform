@@ -930,22 +930,48 @@ def test_deadline_comparison_requires_two_currently_readable_checked_sources(
             db.add(FundingDeadlineReview(deadline_id=draft.id, reviewed_by_id=users[3].id))
         return draft
 
-    old = draft_for(procedure, files[0], "notice", 6, "Ursprung Abschnitt 7")
     same_file = draft_for(procedure, files[0], "amendment", 3, "Dieselbe Datei")
-    new = draft_for(procedure, files[1], "amendment", 4, "Nachtrag Abschnitt 8")
-    latest = draft_for(procedure, files[2], "amendment", 9, "Nachtrag Abschnitt 9")
     unchecked = draft_for(procedure, files[2], "amendment", 10, "Ungeprüfte Stelle", checked=False)
     unrelated = draft_for(sibling, files[1], "amendment", 11, "Anderes Verfahren")
-    db.commit()
 
     db.add(OrgRoleGrant(org_id=vg.id, user_id=users[3].id, role="funding_review", include_children=False))
     db.add_all(DmsAccess(area_id=r.area_id, user_id=users[3].id, level=dms.READ) for r in records)
     db.commit()
     reviewer = connect(users[3])
+    source_path = f"{root}/verfahren/{procedure.id}/belege"
+    capture_form = {"version": str(project.version), "csrf": csrf_of(capture.get(root).text)}
+    review_form = {"version": str(project.version), "csrf": csrf_of(reviewer.get(root).text)}
+
+    def transcribe_and_review(file, kind, day, issued_day, citation):
+        # Exercise the actual author and reviewer forms, not synthetic review rows.
+        assert capture.post(source_path, data={
+            **capture_form, "file_link": f"/dms/r/{file.record_id}/files/{file.id}",
+            "kind": kind, "citation": "", "issued": f"2028-02-{issued_day:02}", "received": "",
+        }, follow_redirects=False).status_code == 303
+        db.expire_all()
+        source = db.scalar(select(FundingEvidenceDraft).where(
+            FundingEvidenceDraft.procedure_id == procedure.id,
+            FundingEvidenceDraft.file_id == file.id, FundingEvidenceDraft.kind == kind,
+            FundingEvidenceDraft.citation == "",
+        ))
+        drafts_path = f"{source_path}/{source.id}/frist-entwuerfe"
+        assert capture.post(drafts_path, data={
+            **capture_form, "due_on": f"2028-03-{day:02}", "citation": citation,
+        }, follow_redirects=False).status_code == 303
+        draft = db.scalar(select(FundingDeadlineDraft).where(FundingDeadlineDraft.evidence_id == source.id))
+        review_path = f"{drafts_path}/{draft.id}/pruefung"
+        assert review_path in reviewer.get(root).text
+        assert reviewer.post(review_path, data=review_form, follow_redirects=False).status_code == 303
+        assert db.get(FundingDeadlineReview, draft.id).reviewed_by_id == users[3].id
+        return draft
+
     endpoint = f"{root}/verfahren/{procedure.id}/fristvergleich"
-    params = {"before": old.id, "after": new.id}
     button = "Geprüfte Fristabschriften vergleichen"
     try:
+        old = transcribe_and_review(files[0], "notice", 6, 20, "Ursprung Abschnitt 7")
+        new = transcribe_and_review(files[1], "amendment", 4, 21, "Nachtrag Abschnitt 8")
+        latest = transcribe_and_review(files[2], "amendment", 9, 22, "Nachtrag Abschnitt 9")
+        params = {"before": old.id, "after": new.id}
         # The chosen order is explicit, even when the amended date is earlier.
         detail_page = capture.get(root)
         assert endpoint in detail_page.text and button in detail_page.text
