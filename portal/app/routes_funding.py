@@ -72,12 +72,15 @@ def detail(request, user, db, scope, project, **values):
     checked_deadlines = checked_deadline_ids(db, deadlines)
     comparison_choices = {pid: comparable_deadlines(pairs, deadlines, checked_deadlines)
                           for pid, pairs in evidence.items()}
+    comparison_history = {pid: saved_deadline_comparisons(db, choices)
+                          for pid, choices in comparison_choices.items() if choices}
     return page(request, user, scope, project=project, procedures=procedures, events=events, assignees=assignees,
                 review_current=review_current,
                 procedure_names={p.id: p.program for p in procedures}, status_labels=funding.PROCEDURE_STATUSES,
                 evidence=evidence, evidence_kinds=DRAFT_TYPES,
                 deadline_sources=DEADLINE_SOURCE_TYPES, deadlines=deadlines,
                 checked_deadlines=checked_deadlines, deadline_reviewer=user.id, comparison_choices=comparison_choices,
+                comparison_history=comparison_history,
                 evidence_enabled="dms" in enabled_modules(),
                 **values)
 
@@ -599,6 +602,20 @@ def comparable_deadlines(pairs, deadlines, checked):
                for row in deadlines.get(draft.id, ()) if row.id in checked]
     source_count = len({(draft.record_id, draft.file_id) for _, draft, _ in choices})
     return choices if source_count >= 2 and any(draft.kind == "amendment" for _, draft, _ in choices) else []
+
+
+def saved_deadline_comparisons(db, choices):
+    """Filter both sides by the checked, readable drafts of one procedure before limiting."""
+    by_id = {item.id: item for item, _, _ in choices}
+    amendment_ids = [item.id for item, source, _ in choices if source.kind == "amendment"]
+    pairs = db.execute(select(FundingDeadlineComparison.before_id, FundingDeadlineComparison.after_id)
+                       .where(FundingDeadlineComparison.before_id.in_(list(by_id)),
+                              FundingDeadlineComparison.after_id.in_(amendment_ids))
+                       .order_by(FundingDeadlineComparison.confirmed_at.desc(),
+                                 FundingDeadlineComparison.before_id,
+                                 FundingDeadlineComparison.after_id).limit(10))
+    return [(by_id[before], by_id[after], urlencode({"before": before, "after": after}))
+            for before, after in pairs]
 
 
 COMPARE_PATH = ROOT + "/{project_id}/verfahren/{procedure_id}/fristvergleich"

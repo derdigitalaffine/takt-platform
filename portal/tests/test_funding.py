@@ -967,6 +967,8 @@ def test_deadline_comparison_requires_two_currently_readable_checked_sources(
         assert capture.get(f"{root}/verfahren/{foreign.id}/fristvergleich", params=params).status_code == 404
 
         # Confirmation requires a separate reviewer, CSRF, the exact version and both live sources.
+        history = f'id="comparison-history-{procedure.id}"'
+        assert history not in detail_page.text
         label = "Diesen Vergleich bestätigen"
         assert label not in comparison.text
         review_page = reviewer.get(endpoint, params=params)
@@ -989,6 +991,13 @@ def test_deadline_comparison_requires_two_currently_readable_checked_sources(
         third = {"before": new.id, "after": latest.id}
         assert reviewer.post(endpoint, data={**form, **third}, follow_redirects=False).status_code == 303
         assert db.get(FundingDeadlineComparison, (new.id, latest.id)).confirmed_by_id == users[3].id
+        first_link = f'{endpoint}?before={old.id}&amp;after={new.id}'
+        second_link = f'{endpoint}?before={new.id}&amp;after={latest.id}'
+        all_visible = capture.get(root).text
+        assert history in all_visible and first_link in all_visible and second_link in all_visible
+        assert all_visible.index(second_link) < all_visible.index(first_link)
+        assert history not in reader.get(root).text
+        assert history not in neighbor.get(root).text
         author_grant = db.scalar(select(OrgRoleGrant).where(OrgRoleGrant.user_id == users[0].id,
                                                            OrgRoleGrant.role == "funding_capture"))
         author_grant.role = "funding_review"
@@ -1006,6 +1015,9 @@ def test_deadline_comparison_requires_two_currently_readable_checked_sources(
         db.commit()
         readable = reader.get(endpoint, params=params)
         assert readable.status_code == 200 and "Vergleich bestätigt." in readable.text
+        partly_visible = reader.get(root).text
+        assert history in partly_visible and first_link in partly_visible
+        assert second_link not in partly_visible and latest.citation not in partly_visible
         assert reader.post(endpoint, data={**form, "csrf": csrf_of(reader.get("/").text)}).status_code == 403
         db.delete(grant)
         db.commit()
@@ -1018,6 +1030,7 @@ def test_deadline_comparison_requires_two_currently_readable_checked_sources(
         assert capture.get(endpoint, params=params).status_code == 404
         assert capture.get(root).text.find(new.citation) == -1
         assert "Vergleich bestätigt." not in capture.get(root).text
+        assert history not in capture.get(root).text
         assert reviewer.post(endpoint, data=form).status_code == 404
         assert db.get(FundingDeadlineComparison, (old.id, new.id)).confirmed_by_id == users[3].id
         assert project.version == 1 and procedure.status == "unclassified"

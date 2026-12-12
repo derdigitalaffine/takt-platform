@@ -249,6 +249,20 @@
           {% endfor %}
         </ul>
         {% endif %}
+        {% if comparison_history.get(procedure.id) %}
+        <details id="comparison-history-{{ procedure.id }}" class="mt-2 mb-2">
+          <summary class="py-2 fw-semibold">Bestätigte Vergleiche</summary>
+          <p>Bis zu zehn zuletzt bestätigte Vergleiche. Keine Frist wurde dadurch festgesetzt.</p>
+          <ul class="mb-2">
+            {% for before, after, query in comparison_history[procedure.id] %}
+            <li class="mb-2 text-break">
+              <a href="{{ root }}/{{ project.id }}/verfahren/{{ procedure.id }}/fristvergleich?{{ query }}">Vergleich öffnen: {{ before.due_on.strftime("%d.%m.%Y") }} → {{ after.due_on.strftime("%d.%m.%Y") }}</a>
+              <span class="d-block">Fundstellen: {{ before.citation }} → {{ after.citation }}</span>
+            </li>
+            {% endfor %}
+          </ul>
+        </details>
+        {% endif %}
         {% if comparison_choices.get(procedure.id) %}
         <details id="compare-{{ procedure.id }}" class="mt-2 mb-2">
           <summary class="py-2 fw-semibold">Geprüfte Fristabschriften vergleichen</summary>
