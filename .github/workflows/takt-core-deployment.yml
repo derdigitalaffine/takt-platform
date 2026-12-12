@@ -15,6 +15,8 @@ jobs:
   core:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: takt-core-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
       - name: Fresh non-interactive installation
@@ -54,17 +56,64 @@ jobs:
           assert service['tmpfs'] == ['/qdrant/storage:size=536870912']
           assert service['cap_drop'] == ['ALL']
           assert any(opt in {'no-new-privileges:true', 'no-new-privileges=true'} for opt in service['security_opt'])
+          assert {(p['target'], str(p['published']), p['protocol'])
+                  for p in services['caddy']['ports']} == {
+              (80, '80', 'tcp'), (443, '443', 'tcp'), (443, '443', 'udp'),
+          }
           PYTEST
+      - name: Isolate test port bindings on the runner
+        run: |
+          # Keep the real Compose graph above. Only the ephemeral running test
+          # uses Docker-assigned loopback ports instead of host ports 80/443.
+          runtime="$(mktemp "$GITHUB_WORKSPACE/.takt-core-ports.XXXXXX.yml")"
+          python3 - "$runtime" <<'PYTEST'
+          import re
+          import sys
+          from pathlib import Path
+
+          source = Path('docker-compose.yml').read_text()
+          match = re.search(r'^  caddy:\n(?:(?:    |\n)[^\n]*\n)*', source, re.M)
+          assert match is not None, 'Default Caddy service not found'
+          default = '    ports:\n      - "80:80"\n      - "443:443"\n      - "443:443/udp"\n'
+          section = match.group()
+          assert section.count(default) == 1, 'Default Caddy port list changed'
+          isolated = '    ports:\n' + ''.join(
+              f'      - {{target: {port}, host_ip: "127.0.0.1", protocol: {protocol}}}\n'
+              for port, protocol in [(80, 'tcp'), (443, 'tcp'), (443, 'udp')]
+          )
+          Path(sys.argv[1]).write_text(source[:match.start()] + section.replace(default, isolated) + source[match.end():])
+          PYTEST
+          COMPOSE_FILE="$runtime" docker compose config --format json > compose-runtime.json
+          python3 - <<'PYTEST'
+          import json
+          with open('compose-core.json') as file:
+              core = json.load(file)
+          with open('compose-runtime.json') as file:
+              runtime = json.load(file)
+          ports = runtime['services']['caddy'].pop('ports')
+          assert {(p['target'], p['protocol']) for p in ports} == {(80, 'tcp'), (443, 'tcp'), (443, 'udp')}
+          assert len(ports) == 3
+          assert all(p['host_ip'] == '127.0.0.1' and str(p.get('published') or 0) == '0' for p in ports)
+          del core['services']['caddy']['ports']
+          assert core == runtime, 'Smoke test may change only the Caddy port bindings'
+          PYTEST
+          printf 'COMPOSE_FILE=%s\n' "$runtime" >> "$GITHUB_ENV"
       - name: Start core without Jitsi or Jibri
         run: docker compose up -d --build
       - name: Check HTTPS and portal readiness
         run: |
+          endpoint="$(docker compose port --protocol tcp caddy 443)"
+          if [[ ! "$endpoint" =~ ^127\.0\.0\.1:[0-9]+$ ]]; then
+            echo "Unexpected Caddy HTTPS binding: $endpoint" >&2
+            exit 1
+          fi
+          connection="portal.example.com:443:$endpoint"
           for i in {1..60}; do
-            if curl -fkSs --resolve portal.example.com:443:127.0.0.1 https://portal.example.com/readyz; then break; fi
+            if curl -fkSs --connect-to "$connection" https://portal.example.com/readyz; then break; fi
             sleep 2
           done
-          curl -fkSs --resolve portal.example.com:443:127.0.0.1 https://portal.example.com/readyz | grep -qx ok
-          curl -fkSs --resolve portal.example.com:443:127.0.0.1 https://portal.example.com/login >/dev/null
+          curl -fkSs --connect-to "$connection" https://portal.example.com/readyz | grep -qx ok
+          curl -fkSs --connect-to "$connection" https://portal.example.com/login >/dev/null
           test "$(docker compose ps --status running --services | sort | tr '\n' ' ')" = "caddy portal qdrant "
           ! grep -q 'reverse_proxy web:80' data/caddy/conf/Caddyfile
       - name: Check Qdrant readiness from the portal network
