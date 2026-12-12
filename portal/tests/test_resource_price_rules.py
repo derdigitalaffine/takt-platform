@@ -372,6 +372,8 @@ def test_native_base_comparison_shows_discrepancy_without_quoting_extras(matrix)
     assert "111,20" in response.text
     assert "120,00" in response.text and "weichen voneinander ab" in response.text
     assert "55,55" not in response.text and "22,22" not in response.text
+    assert 'id="rule-applied-rent"' in response.text
+    assert "Nur interne Vorbereitung, nicht für Buchungen aktiviert." in response.text
     matching = c.get(url, params=params | {"tariff_id": str(tariffs[1])})
     assert "Der Betrag stimmt für diese Auswahl überein." in matching.text
     missing = c.get(url, params=params | {"room_key": str(parts[1])})
@@ -388,6 +390,25 @@ def test_native_base_comparison_shows_discrepancy_without_quoting_extras(matrix)
         db.commit()
     collapsed = c.get(url, params=params)
     assert "behandelt den einzigen Teilraum als Gesamtbuchung" in collapsed.text
+    assert 'id="rule-applied-rent"' in collapsed.text  # exact scope no longer collapses in the staged calculation
+
+    from app import resource_price_rules as rules, resources
+    with SessionLocal() as db:
+        resource = db.get(Resource, rid)
+        checked = rules.list_rules(db, resource)
+        sources = rules.source_choices(db, resource)
+        selection = {"mode": "day", "date_from": "2035-01-02", "date_to": "2035-01-02",
+                     "room_scope": "unit", "units": [str(parts[0])], "tariff": str(tariffs[0]), "usage": "Kurs"}
+        prepared = rules.quote_reviewed_day(db, resource, selection, checked, sources)
+        assert prepared["ok"] and prepared["unit_ids"] == {parts[0]}
+        assert prepared["total"] == 11120 + 5555 + 2222 and len(prepared["rule_revision"]) == 64
+        assert rules.quote_reviewed_day(db, resource, selection, checked + checked, sources) is None
+        rejected = resources.quote(db, resource, selection, staff=False, exact_day_rent=(str(parts[0]), tariffs[0], 11120))
+        assert not rejected["ok"] and not rejected["lines"]
+        legacy = resources.quote(db, resource, selection | {"exact_day_rent": "11120"}, staff=True)
+        assert legacy["unit_ids"] is None and legacy["total"] == 13000 + 5555 + 2222
+        db.get(LawText, checked[0].law_id).body_md += "\n\nGeänderte Quelle."
+        assert rules.quote_reviewed_day(db, resource, selection, checked, sources) is None
     assert "130,00" not in collapsed.text
     assert "Aktuell berechneter Buchungsgrundpreis" not in client().get(f"/r/{slug}").text
     with SessionLocal() as db:

@@ -280,6 +280,7 @@ def _price_rule_page(request, db, user, res, rules, *, selected=None, probe=None
     rooms = price_rules.room_choices(res)
     preview, probe_error = None, ""
     comparison = None
+    applied_rent = None
     booking_base = bool(probe and probe.get("probe_mode") == "booking_base")
     # The current source still has to be checked on every request.
     fingerprints: dict[int, str] = {}
@@ -298,6 +299,12 @@ def _price_rule_page(request, db, user, res, rules, *, selected=None, probe=None
                         "tariff": tariff_fields[0], "usage": probe.get("usage")}
                 preview = price_rules.booking_base_preview(res, data, rules, sources, fingerprints=fingerprints)
                 comparison = _native_price_comparison(db, res, data, preview)
+                prepared = price_rules.quote_reviewed_day(db, res, data, rules, sources,
+                                                          fingerprints=fingerprints)
+                if prepared and prepared["ok"]:
+                    rents = [row for row in prepared["lines"] if row["kind"] == "rent"]
+                    if len(rents) == 1:
+                        applied_rent = rents[0]["cents"]
             else:
                 preview = price_rules.preview_days(res, probe, rules, sources, fingerprints=fingerprints)
         except ValueError as exc:
@@ -311,7 +318,7 @@ def _price_rule_page(request, db, user, res, rules, *, selected=None, probe=None
         }
     return render(request, "resource_price_rules.html", user, res=res, rules=rules, selected=selected, form=draft,
                   rooms=rooms, sources=sources, error=error, probe=probe or {}, probe_error=probe_error, quote=preview,
-                  booking_base=booking_base, comparison=comparison,
+                  booking_base=booking_base, comparison=comparison, applied_rent=applied_rent,
                   states=price_rules.STATES, tariffs={tariff.id: tariff.name for tariff in res.tariffs},
                   statuses={row.id: price_rules.row_status(row, sources, rooms, fingerprints=fingerprints)
                             for row in rules},
