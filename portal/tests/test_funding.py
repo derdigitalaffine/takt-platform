@@ -10,7 +10,8 @@ from sqlalchemy import delete, select
 from app import dms
 from app.db import DmsAccess, DmsArea, DmsFile, DmsRecord, Organization, Setting, User
 from app.funding_models import (
-    FundingDeadlineDraft, FundingDeadlineReview, FundingEvidenceDraft, FundingEvent, FundingProcedure, FundingProject,
+    FundingDeadlineComparison, FundingDeadlineDraft, FundingDeadlineReview, FundingEvidenceDraft,
+    FundingEvent, FundingProcedure, FundingProject,
 )
 from app.org_models import OrgAudit, OrgMembership, OrgRoleGrant, OrgState
 from app.security import hash_password
@@ -54,6 +55,8 @@ def funding_fixture(db):
         db.execute(delete(FundingEvent).where(FundingEvent.project_id.in_(projects)))
         procedures = select(FundingProcedure.id).where(FundingProcedure.project_id.in_(projects))
         drafts = select(FundingEvidenceDraft.id).where(FundingEvidenceDraft.procedure_id.in_(procedures))
+        deadlines = select(FundingDeadlineDraft.id).where(FundingDeadlineDraft.evidence_id.in_(drafts))
+        db.execute(delete(FundingDeadlineComparison).where(FundingDeadlineComparison.before_id.in_(deadlines)))
         db.execute(delete(FundingDeadlineDraft).where(FundingDeadlineDraft.evidence_id.in_(drafts)))
         db.execute(delete(FundingEvidenceDraft).where(FundingEvidenceDraft.procedure_id.in_(procedures)))
         db.execute(delete(FundingProcedure).where(FundingProcedure.project_id.in_(projects)))
@@ -932,6 +935,10 @@ def test_deadline_comparison_requires_two_currently_readable_checked_sources(
     unrelated = draft_for(sibling, files[1], "amendment", 11, "Anderes Verfahren")
     db.commit()
 
+    db.add(OrgRoleGrant(org_id=vg.id, user_id=users[3].id, role="funding_review", include_children=False))
+    db.add_all(DmsAccess(area_id=r.area_id, user_id=users[3].id, level=dms.READ) for r in records)
+    db.commit()
+    reviewer = connect(users[3])
     endpoint = f"{root}/verfahren/{procedure.id}/fristvergleich"
     params = {"before": old.id, "after": new.id}
     button = "Geprüfte Fristabschriften vergleichen"
@@ -959,6 +966,37 @@ def test_deadline_comparison_requires_two_currently_readable_checked_sources(
         assert neighbor.get(endpoint, params=params).status_code == 404
         assert capture.get(f"{root}/verfahren/{foreign.id}/fristvergleich", params=params).status_code == 404
 
+        # Confirmation requires a separate reviewer, CSRF, the exact version and both live sources.
+        label = "Diesen Vergleich bestätigen"
+        assert label not in comparison.text
+        review_page = reviewer.get(endpoint, params=params)
+        assert review_page.status_code == 200 and label in review_page.text
+        form = {**params, "version": str(project.version), "csrf": csrf_of(review_page.text)}
+        assert reviewer.post(endpoint, data={**form, "csrf": "wrong"}).status_code == 400
+        assert reviewer.post(endpoint, data={**form, "version": "0"}).status_code == 409
+        assert capture.post(endpoint, data={**form, "csrf": csrf_of(capture.get("/").text)}).status_code == 403
+        assert reviewer.post(endpoint, data={**form, "after": unchecked.id}).status_code == 404
+        assert reviewer.post(endpoint, data={**form, "after": same_file.id}).status_code == 422
+        assert db.get(FundingDeadlineComparison, (old.id, new.id)) is None
+        for _ in range(2):
+            saved = reviewer.post(endpoint, data=form, follow_redirects=False)
+            assert saved.status_code == 303
+            assert "Vergleich bestätigt." in reviewer.get(saved.headers["location"]).text
+        row = db.get(FundingDeadlineComparison, (old.id, new.id))
+        assert row.confirmed_by_id == users[3].id and row.confirmed_at
+        assert "Vergleich bestätigt." in capture.get(endpoint, params=params).text
+        assert "Vergleich bestätigt." not in next_comparison.text
+        third = {"before": new.id, "after": latest.id}
+        assert reviewer.post(endpoint, data={**form, **third}, follow_redirects=False).status_code == 303
+        assert db.get(FundingDeadlineComparison, (new.id, latest.id)).confirmed_by_id == users[3].id
+        author_grant = db.scalar(select(OrgRoleGrant).where(OrgRoleGrant.user_id == users[0].id,
+                                                           OrgRoleGrant.role == "funding_capture"))
+        author_grant.role = "funding_review"
+        db.commit()
+        assert capture.post(endpoint, data={**form, "csrf": csrf_of(capture.get("/").text)}).status_code == 403
+        author_grant.role = "funding_capture"
+        db.commit()
+
         # A visible side, or two drafts from one file, must not reveal the other side.
         assert button not in reader.get(root).text
         denied = reader.get(endpoint, params=params)
@@ -966,7 +1004,9 @@ def test_deadline_comparison_requires_two_currently_readable_checked_sources(
         grant = DmsAccess(area_id=records[1].area_id, user_id=users[1].id, level=dms.READ)
         db.add(grant)
         db.commit()
-        assert reader.get(endpoint, params=params).status_code == 200
+        readable = reader.get(endpoint, params=params)
+        assert readable.status_code == 200 and "Vergleich bestätigt." in readable.text
+        assert reader.post(endpoint, data={**form, "csrf": csrf_of(reader.get("/").text)}).status_code == 403
         db.delete(grant)
         db.commit()
         assert reader.get(endpoint, params=params).status_code == 404
@@ -977,6 +1017,9 @@ def test_deadline_comparison_requires_two_currently_readable_checked_sources(
         db.commit()
         assert capture.get(endpoint, params=params).status_code == 404
         assert capture.get(root).text.find(new.citation) == -1
+        assert "Vergleich bestätigt." not in capture.get(root).text
+        assert reviewer.post(endpoint, data=form).status_code == 404
+        assert db.get(FundingDeadlineComparison, (old.id, new.id)).confirmed_by_id == users[3].id
         assert project.version == 1 and procedure.status == "unclassified"
         assert not db.scalars(select(FundingEvent).where(FundingEvent.project_id == project.id,
                                                          FundingEvent.action != "created")).all()

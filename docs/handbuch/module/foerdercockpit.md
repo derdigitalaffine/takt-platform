@@ -72,3 +72,17 @@ bleibt ein **unbestätigter Fristentwurf** und ist nur mit aktuellen Leserechten
 DMS-Datei sichtbar. Ausstellungs- und Eingangsdatum sind keine Vorbelegungen. Ein weiterer Bescheid
 ersetzt keinen vorhandenen Eintrag. Relative Fristen werden hier nicht berechnet; die Vormerkung
 ändert weder Prüfvermerk noch Verfahrensstatus und legt keine Aufgabe oder Erinnerung an.
+
+### Geprüfte Abschriften vergleichen
+
+Wählen Sie unter **Geprüfte Fristabschriften vergleichen** die bisherige Abschrift und
+eine Abschrift aus einer anderen Belegdatei, einem Änderungsbescheid. Beide Angaben
+müssen einzeln geprüft sein. TAKT zeigt die gewählte Reihenfolge sowie Datum, Fundstelle
+und Belegdatei nebeneinander; es sortiert oder ersetzt keine Fristen automatisch.
+
+Mit **Diesen Vergleich bestätigen** hält eine prüfberechtigte Person, die keine der
+beiden Abschriften selbst erfasst hat, genau dieses Paar fest. Die Bestätigung ist
+beim erneuten Öffnen desselben Vergleichs sichtbar, solange beide Dateien unverändert
+und zugänglich sind. Ein weiterer Nachtrag kann separat verglichen werden; das ältere
+Paar bleibt gespeichert. Die Bestätigung ändert keine wirksame Frist, ersetzt keine
+Abschrift und löst keine Aufgabe aus.
