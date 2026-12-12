@@ -585,3 +585,65 @@ def test_reader_finds_current_attachments_without_confusing_them_with_official_c
     make_law("quellenkarte-ohne-anlage", HS)
     empty = pub.get("/recht/quellenkarte-ohne-anlage")
     assert empty.status_code == 200 and 'href="#anlagen"' not in empty.text
+
+def test_qualified_paragraph_search_is_exact_and_labels_the_norm_link():
+    md = """# Mustersatzung Strukturtest
+
+### § 3 Zuständigkeit
+
+(1) Erstregel.
+
+(2) Zweitregel.
+
+### § 3a Ausnahme
+
+(1) Nur ein Absatz.
+
+### § 4 Verdoppelung
+
+(1) Satz A.
+
+(20) Zwanzig.
+
+### § 30 Verweis
+
+Zum Vergleich siehe § 3 Abs. 2.
+
+### § 5 Nur ein Verweis
+
+Im Fließtext ist lediglich (2) erwähnt.
+
+### Art. 2 Ablauf
+
+(1) Artikelbeginn.
+
+(2a) Eigener Absatz des Artikels.
+"""
+    make_law("strukturtest-normsuche", md, "STRUKTURTEST")
+    make_law("strukturtest-normsuche-intern", md, "STRUKTURTEST INTERN", internal=True)
+    pub = client()
+    result = {}
+    for prefix in ("/recht","/recht-embed"):
+        for q in [
+            "§ 3 Strukturtest", "§ 3 Abs. 2 Strukturtest", "§ 3 Absatz 2 Strukturtest",
+            "§ 3 Abs. 9 Strukturtest", "§ 4 Abs. 2 Strukturtest", "§ 5 Abs. 2 Strukturtest",
+            "§ 30 Strukturtest", "Art. 2 Abs. 2A Strukturtest",
+        ]:
+            r=pub.get(prefix+"/suche",params={"q":q})
+            assert r.status_code == 200 and "strukturtest-normsuche-intern" not in r.text
+            routes=re.findall(r'href="'+prefix+r'/strukturtest-normsuche/([^"?]+)\?q=',r.text)
+            sr=pub.get(prefix+"/suche.json",params={"q":q})
+            assert sr.status_code==200 and "strukturtest-normsuche-intern" not in sr.text
+            result[prefix,q]=(routes,[x["url"].rsplit("/",1)[-1] for x in sr.json() if "strukturtest-normsuche" in x["url"]])
+            if q in ("§ 3 Abs. 2 Strukturtest","§ 3 Absatz 2 Strukturtest"):
+                assert "Absatz 2 gefunden. Der Link öffnet die ganze Vorschrift." in r.text
+                assert "<mark>(2)</mark> Zweitregel." in r.text
+                assert sr.json()[0]["label"].endswith("(öffnet ganze Vorschrift)")
+    for prefix in ("/recht","/recht-embed"):
+        assert result[prefix,"§ 3 Strukturtest"]==(["p3"],["p3"])
+        assert result[prefix,"§ 3 Abs. 9 Strukturtest"]==([], [])
+        assert result[prefix,"§ 4 Abs. 2 Strukturtest"]==([], [])
+        assert result[prefix,"§ 5 Abs. 2 Strukturtest"]==([], [])
+        assert result[prefix,"§ 3 Abs. 2 Strukturtest"]==(["p3"],["p3"])
+        assert result[prefix,"§ 3 Absatz 2 Strukturtest"]==(["p3"],["p3"])
+        assert result[prefix,"Art. 2 Abs. 2A Strukturtest"]==(["art2"],["art2"])

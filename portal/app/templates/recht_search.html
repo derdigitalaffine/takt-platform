@@ -55,6 +55,7 @@
     {% for s, snip in g.hits %}
     <div class="lex-hit py-2">
       <a class="fw-semibold" href="{{ R }}/{{ g.law.slug }}/{{ s.anchor }}?q={{ (corrected or q) | urlencode }}">{{ s.number or ('Eingangsformel' if s.kind == 'intro' else '') }}{% if s.title %} {{ s.title }}{% endif %}</a>
+      {% if paragraph %}<p class="small text-secondary mb-1">Absatz {{ paragraph }} gefunden. Der Link öffnet die ganze Vorschrift.</p>{% endif %}
       <div class="small text-secondary lex" style="font-size: .9rem">{{ snip }}</div>
     </div>
     {% endfor %}
