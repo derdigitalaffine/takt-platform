@@ -414,3 +414,69 @@ def test_native_base_comparison_shows_discrepancy_without_quoting_extras(matrix)
     with SessionLocal() as db:
         assert db.scalar(select(ResourceBooking).where(ResourceBooking.resource_id == rid)) is None
         assert db.scalar(select(Payment).where(Payment.purpose.like("%Fiktives Kurszentrum%"))) is None
+
+
+def test_pending_booking_rent_review_uses_saved_selection_and_never_mutates(matrix):
+    from app import resources
+    from app.db import ResourceShare, User
+    from app.security import hash_password
+
+    c, url, data = session(matrix)
+    rid, slug, law_id, parts, tariffs, foreign_room, _ = matrix
+    c.post(url, data=data | {"room_key": str(parts[0])})
+    with SessionLocal() as db:
+        res = db.get(Resource, rid)
+        span = resources.span(res, {"mode": "day", "date_from": "2035-01-02"})
+        booking = ResourceBooking(resource_id=rid, ref="RB-RENT-CHECK", token="rent-check-placeholder",
+                                  mode="day", status="requested", starts_at=span["start"], ends_at=span["end"],
+                                  unit_ids=str(parts[0]), tariff_id=tariffs[0], tariff_name="Standard",
+                                  total_cents=12_000, deposit_cents=2_000)
+        db.add(booking)
+        db.commit()
+        bid = booking.id
+        n_payments = len(list(db.scalars(select(Payment.id))))
+    path = f"/resources/bookings/{bid}/preispruefung"
+    assert path in c.get(f"/resources/bookings/{bid}").text
+    with SessionLocal() as db:
+        reader = User(name="Testleser", email="preispruefung-reader@example.invalid",
+                      password_hash=hash_password("lokales-preis-testpasswort"))
+        db.add(reader)
+        db.flush()
+        db.add(ResourceShare(resource_id=rid, user_id=reader.id, level=2))
+        db.commit()
+        reader_id = reader.id
+    reader = login("preispruefung-reader@example.invalid", "lokales-preis-testpasswort")
+    assert path not in reader.get(f"/resources/bookings/{bid}").text
+    assert reader.get(path, params={"nutzung": "Kurs"}).status_code == 403
+    page = c.get(path, params={"nutzung": "Kurs", "unit_ids": str(foreign_room),
+                              "tariff": str(tariffs[1]), "amount_cents": "1"})
+    assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
+    assert "Geprüfter Grundpreis: 111,20" in page.text
+    assert "Geprüfter Grundpreis" not in c.get(path, params={"nutzung": ["Kurs", "Kurs"]}).text
+    assert client().get(path, follow_redirects=False).status_code in (302, 303, 401, 403)
+    with SessionLocal() as db:
+        booking = db.get(ResourceBooking, bid)
+        assert (booking.status, booking.total_cents, booking.deposit_cents, booking.unit_ids) == (
+            "requested", 12_000, 2_000, str(parts[0]))
+        assert booking.payment_id is None and booking.deposit_payment_id is None
+        assert len(list(db.scalars(select(Payment.id)))) == n_payments
+        res = db.get(Resource, rid)
+        booking.unit_ids = ""
+        db.commit()
+    assert "nicht als eindeutige Nutzungsoption" in c.get(path, params={"nutzung": "Kurs"}).text
+    with SessionLocal() as db:
+        booking = db.get(ResourceBooking, bid)
+        booking.unit_ids = str(parts[0])
+        law = db.get(LawText, law_id)
+        law.body_md += "\n\nFiktive Quellenänderung."
+        laws.store(db, law)
+        db.commit()
+    assert "Geprüfter Grundpreis" not in c.get(path, params={"nutzung": "Kurs"}).text
+    with SessionLocal() as db:
+        db.get(ResourceBooking, bid).status = "confirmed"
+        db.commit()
+    assert c.get(path, params={"nutzung": "Kurs"}).status_code == 404
+    with SessionLocal() as db:
+        db.delete(db.get(ResourceBooking, bid))
+        db.delete(db.get(User, reader_id))
+        db.commit()

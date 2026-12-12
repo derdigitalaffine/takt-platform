@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% import "_res_macros.html" as rm with context %}
+{% block title %}Grundpreis intern prüfen{% endblock %}
+{% block content %}
+{% call rm.head('bookings', [('Buchungen', '/resources/bookings'), (b.ref, '/resources/bookings/' ~ b.id), ('Grundpreis prüfen', '')], 'Grundpreis intern prüfen', b.resource.name ~ ' · ' ~ when(b)) %}
+  <a class="btn btn-outline-secondary" href="/resources/bookings/{{ b.id }}">Zurück zur Anfrage</a>
+{% endcall %}
+<section class="card"><div class="card-body">
+  <h2 class="h5">Preisregel für diese Anfrage</h2>
+  <p>Nur der Grundpreis für den gespeicherten Tag, die Raumauswahl und den Tarif wird geprüft. Kaution, Zusatzkosten und Gesamtpreis werden hier nicht festgesetzt. Die Anfrage bleibt unverändert.</p>
+  <dl><dt>Raumauswahl</dt><dd>{{ room or 'Ganze Ressource' }}</dd><dt>Gespeicherter Tarif</dt><dd>{{ b.tariff_name or 'Tarifgruppe' }}</dd></dl>
+  <form method="get" class="mb-3">
+    <label class="form-label" for="usage">Nutzungsart wie in der Preisregel</label>
+    <input class="form-control mb-2" id="usage" name="nutzung" maxlength="80" required value="{{ usage }}">
+    <button class="btn btn-primary" type="submit">Grundpreis prüfen</button>
+  </form>
+  {% if error %}<p role="alert" class="alert alert-warning mb-0">{{ error }}</p>{% endif %}
+  {% if amount is not none %}<p role="status" class="alert alert-info mb-0"><strong>Geprüfter Grundpreis: {{ money(amount) }}</strong><br>Nur interne Prüfung. Keine Änderung, Freigabe oder Zahlungsanforderung.</p>{% endif %}
+</div></section>
+{% endblock %}
