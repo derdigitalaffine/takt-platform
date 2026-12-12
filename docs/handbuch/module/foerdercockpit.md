@@ -76,6 +76,20 @@ DMS-Datei sichtbar. Ausstellungs- und Eingangsdatum sind keine Vorbelegungen. Ei
 ersetzt keinen vorhandenen Eintrag. Relative Fristen werden hier nicht berechnet; die Vormerkung
 ändert weder Prüfvermerk noch Verfahrensstatus und legt keine Aufgabe oder Erinnerung an.
 
+### Belegtes Kalenderdatum intern festhalten
+
+Nach der unabhängigen Prüfung der Abschrift kann eine andere Person als die
+erfassende Person mit Prüfmandat **Datum vom … intern festhalten** öffnen.
+Prüfen Sie Datum und Fundstelle am weiterhin lesbaren Original und bestätigen
+Sie die Übernahme ausdrücklich. Derselbe Klick erzeugt keinen zweiten Eintrag.
+Eine spätere Berichtigung lässt den alten Vermerk sichtbar, solange die Quelle
+lesbar ist. Die korrigierte Abschrift muss getrennt geprüft und ggf. erneut
+ausdrücklich festgehalten werden.
+
+Der Vermerk gehört nur zu dieser geprüften Abschrift. Er entscheidet nicht,
+welche von mehreren Fristen dieselbe Auflage betrifft, ersetzt keine frühere Frist
+und löst weder Aufgaben noch Erinnerungen oder einen Versand aus.
+
 ### Geprüfte Abschriften vergleichen
 
 Wählen Sie unter **Geprüfte Fristabschriften vergleichen** die bisherige Abschrift und
