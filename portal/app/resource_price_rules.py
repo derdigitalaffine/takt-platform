@@ -228,6 +228,18 @@ def booking_base_preview(res, data, rules, sources, *, fingerprints=None):
     return result | {"rule_id": rule.id, "rule_revision": rule_revision}
 
 
+def quote_reviewed_day(db, res, data, rules, sources, *, fingerprints=None):
+    """Berechnet einen explizit gewählten Regelsatz intern, ohne Buchung/Festsetzung."""
+    exact = booking_base_preview(res, data, rules, sources, fingerprints=fingerprints)
+    if "rule_revision" not in exact:
+        return None
+    units = data.getlist("units") if hasattr(data, "getlist") else data.get("units", ())
+    room = str(units[0]) if data.get("room_scope") == "unit" else "all"
+    quote = resources.quote(db, res, data, staff=True,
+                            exact_day_rent=(room, int(data["tariff"]), exact["amount_cents"]))
+    return quote | {"rule_id": exact["rule_id"], "rule_revision": exact["rule_revision"]}
+
+
 def preview_days(res, data, rules, sources, *, fingerprints=None):
     """Check each calendar day explicitly; an incomplete probe has no total."""
     if fingerprints is None:
