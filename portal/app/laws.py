@@ -77,6 +77,10 @@ AUTO_NORM_LEVEL = 7
 _PROSE_RE = re.compile(r"\b(?:Abs\.|Satz|gilt|gelten|ist|sind|findet|finden|werden|wird|bleibt|bleiben|tritt|treten)\b")
 
 
+def _paragraph_marker(number: str) -> str:
+    return f'<p class="lex-abs"><span class="lex-absnr">({number})</span>'
+
+
 @dataclass
 class Node:
     level: int
@@ -226,7 +230,7 @@ def _render(lines: list[str]) -> tuple[str, str]:
     if not source:
         return "", ""
     html = _md.render(source)
-    html = ABS_RE.sub(lambda m: f'<p class="lex-abs"><span class="lex-absnr">({m.group(1)})</span> ', html)
+    html = ABS_RE.sub(lambda m: _paragraph_marker(m.group(1)) + " ", html)
     plain = htmllib.unescape(re.sub(r"<[^>]+>", " ", html))
     return html, " ".join(plain.split())
 
@@ -532,6 +536,23 @@ def law_counts(db, published_only: bool) -> dict[int, int]:
 
 _CITATION = r"(?:§{1,2}|(?i:Art\.?|Artikel))\s*\d+[a-zA-Z]?(?!\w|\.\d)"
 _CITATION_RE = re.compile(_CITATION)
+_PARAGRAPH_QUERY = re.compile(
+    rf"^\s*(?P<norm>{_CITATION})\s+(?i:Absatz|Abs\.?)\s*"
+    r"(?P<paragraph>[1-9][0-9]{0,3}[a-zA-Z]?)(?=\s|\+|$)\s*\+?\s*(?P<rest>.*)$"
+)
+
+
+def paragraph_citation(query: str) -> tuple[str, str, str] | None:
+    """A single explicit §/article plus Absatz; do not broaden finer citations."""
+    hit = _PARAGRAPH_QUERY.fullmatch(query or "")
+    if not hit:
+        return None
+    norm, paragraph, rest = hit.group("norm", "paragraph", "rest")
+    if norm.startswith("§§") or _CITATION_RE.search(rest) or re.match(
+        r"(?i)(?:Satz|Halbsatz|Nr\.?|Nummer|Ziffer)\s*[0-9]|Buchstabe\s+[a-z]\b", rest
+    ):
+        return None
+    return norm, paragraph.lower(), rest
 
 
 def terms(query: str) -> list[str]:
@@ -563,7 +584,8 @@ def snippet(text: str, words: list[str], width: int = 110) -> Markup:
 def search(db, query: str, published_only: bool = True, level: LawLevel | None = None,
            law: LawText | None = None, limit: int = 200, doc_type: str = "",
            in_force_only: bool = False, include_internal: bool = False) -> tuple[list[LawText], list[tuple[LawSection, Markup]]]:
-    words = terms(query)
+    qualified = paragraph_citation(query)
+    words = [qualified[0], *terms(qualified[2])[:7]] if qualified else terms(query)
     if not words:
         return [], []
     law_q = select(LawText)
@@ -596,6 +618,10 @@ def search(db, query: str, published_only: bool = True, level: LawLevel | None =
         numbers = ("§" + number, "§§" + number) if exact.startswith("§") else ("art." + number, "artikel" + number)
         sec_q = sec_q.where(LawSection.kind == "norm",
                             func.lower(func.replace(LawSection.number, " ", "")).in_(numbers))
+    if qualified:
+        # _render marks actual numbered paragraphs; raw HTML is disabled.
+        # A plain-text reference or a prefix such as (20) cannot satisfy (2).
+        sec_q = sec_q.where(LawSection.html.contains(_paragraph_marker(qualified[1]), autoescape=True))
     for w in words:
         if w == exact:
             continue
@@ -607,6 +633,17 @@ def search(db, query: str, published_only: bool = True, level: LawLevel | None =
     laws = [] if exact else list(db.scalars(law_q.order_by(LawText.title, LawText.id).limit(50)))
     sections = list(db.scalars(sec_q.where(LawSection.kind != "group").order_by(LawText.title, LawText.id, LawSection.position)
                                .limit(limit)))
+    if qualified:
+        number = qualified[1]
+        marker = _paragraph_marker(number)
+        return laws, [
+            (s, snippet(
+                f"({number}) " + " ".join(htmllib.unescape(re.sub(
+                    r"<[^>]+>", " ", s.html.partition(marker)[2].split("</p>", 1)[0]
+                )).split()), [f"({number})"]
+            ))
+            for s in sections
+        ]
     return laws, [(s, snippet(s.plain, words)) for s in sections]
 
 
@@ -1031,6 +1068,14 @@ def quick(db, query: str, published_only: bool = True, limit: int = 8, include_i
     q = (query or "").strip()
     if len(q) < 2:
         return []
+    qualified = paragraph_citation(q)
+    if qualified:
+        _, matches = search(db, q, published_only=published_only, limit=limit, include_internal=include_internal)
+        return [
+            {"label": f"{sec.number} Abs. {qualified[1]} – {sec.law.short_title or sec.law.title} (öffnet ganze Vorschrift)",
+             "slug": sec.law.slug, "anchor": sec.anchor}
+            for sec, _ in matches
+        ]
     like = f"%{q}%"
     out = []
     lq = select(LawText).where(or_(LawText.title.ilike(like), LawText.short_title.ilike(like)))

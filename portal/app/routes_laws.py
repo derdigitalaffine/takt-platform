@@ -123,8 +123,9 @@ def _search(request: Request, db: Session, embed: bool, q: str, ebene: int | Non
     opts = {"published_only": not ctx["editor"], "level": level, "law": law, "doc_type": art,
             "in_force_only": alle != "1" and law is None, "include_internal": user is not None}
     found_laws, hits = lx.search(db, q, **opts)
+    qualified = lx.paragraph_citation(q)
     corrected = ""
-    if q and not hits and not found_laws:
+    if q and not qualified and not hits and not found_laws:
         corrected = lx.did_you_mean(db, q)
         if corrected:   # gleich mit der Korrektur suchen und das anzeigen
             found_laws, hits = lx.search(db, corrected, **opts)
@@ -133,7 +134,8 @@ def _search(request: Request, db: Session, embed: bool, q: str, ebene: int | Non
         grouped.setdefault(section.law_id, {"law": section.law, "hits": []})["hits"].append((section, snip))
     return _cookieless(request, render(request, "recht_search.html", user, q=q, level=level, law=law, found_laws=found_laws,
                   grouped=list(grouped.values()), hit_count=len(hits), words=lx.terms(corrected or q),
-                  corrected=corrected, art=art, alle=alle, level_options=lx.level_options(db), **ctx))
+                  corrected=corrected, paragraph=qualified[1] if qualified else None,
+                  art=art, alle=alle, level_options=lx.level_options(db), **ctx))
 
 
 def _suggest(request: Request, db: Session, embed: bool, q: str):
