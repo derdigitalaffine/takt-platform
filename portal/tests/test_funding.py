@@ -10,7 +10,8 @@ from sqlalchemy import delete, select
 from app import dms
 from app.db import DmsAccess, DmsArea, DmsFile, DmsRecord, Organization, Setting, User
 from app.funding_models import (
-    FundingDeadlineComparison, FundingDeadlineComparisonWithdrawal, FundingDeadlineDraft, FundingDeadlineReview,
+    FundingDeadlineComparison, FundingDeadlineComparisonWithdrawal, FundingDeadlineCorrection,
+    FundingDeadlineDraft, FundingDeadlineReview,
     FundingEvidenceDraft,
     FundingEvent, FundingProcedure, FundingProject,
 )
@@ -60,6 +61,7 @@ def funding_fixture(db):
         db.execute(delete(FundingDeadlineComparisonWithdrawal).where(
             FundingDeadlineComparisonWithdrawal.before_id.in_(deadlines)))
         db.execute(delete(FundingDeadlineComparison).where(FundingDeadlineComparison.before_id.in_(deadlines)))
+        db.execute(delete(FundingDeadlineCorrection).where(FundingDeadlineCorrection.previous_id.in_(deadlines)))
         db.execute(delete(FundingDeadlineDraft).where(FundingDeadlineDraft.evidence_id.in_(drafts)))
         db.execute(delete(FundingEvidenceDraft).where(FundingEvidenceDraft.procedure_id.in_(procedures)))
         db.execute(delete(FundingProcedure).where(FundingProcedure.project_id.in_(projects)))
@@ -1022,6 +1024,50 @@ def test_deadline_comparison_requires_two_currently_readable_checked_sources(
         third = {"before": new.id, "after": latest.id}
         assert reviewer.post(endpoint, data={**form, **third}, follow_redirects=False).status_code == 303
         assert db.get(FundingDeadlineComparison, (new.id, latest.id)).confirmed_by_id == users[3].id
+        # Correct the already checked amendment from the exact same evidence.
+        # This is not a new selected comparison and must not change its history.
+        new_stamp = db.get(FundingDeadlineReview, new.id).reviewed_at
+        comparison_stamp = row.confirmed_at
+        correction_url = f"{source_path}/{new.evidence_id}/frist-entwuerfe/{new.id}/korrektur"
+        correction_form = {**capture_form, "due_on": "2028-03-05", "citation": "Berichtigte Stelle 8"}
+        assert correction_url in capture.get(root).text
+        assert correction_url not in reviewer.get(root).text
+        assert capture.post(correction_url, data={**correction_form, "csrf": "wrong"}).status_code == 400
+        assert capture.post(correction_url, data={**correction_form, "version": "0"}).status_code == 409
+        invalid_correction = capture.post(correction_url, data={**correction_form, "due_on": "14 Tage"})
+        assert invalid_correction.status_code == 422 and 'role="alert"' in invalid_correction.text
+        assert capture.post(correction_url.replace(new.id, old.id), data=correction_form).status_code == 404
+        unchecked_correction = f"{source_path}/{unchecked.evidence_id}/frist-entwuerfe/{unchecked.id}/korrektur"
+        assert capture.post(unchecked_correction, data=correction_form).status_code == 404
+        assert reviewer.post(correction_url, data={**correction_form, **review_form}).status_code == 403
+        assert capture.post(correction_url, data={**correction_form, "due_on": "2028-03-04",
+                                                 "citation": new.citation}).status_code == 409
+        plain_draft = correction_url.rsplit("/", 2)[0]
+        independent_form = {**correction_form, "due_on": "2028-03-14", "citation": "Separater Entwurf"}
+        assert capture.post(plain_draft, data=independent_form).status_code == 303
+        assert capture.post(correction_url, data=independent_form).status_code == 409
+        assert db.get(FundingDeadlineCorrection, new.id) is None
+        for _ in range(2):
+            assert capture.post(correction_url, data=correction_form).status_code == 303
+        db.expire_all()
+        saved_correction = db.get(FundingDeadlineCorrection, new.id)
+        corrected = db.get(FundingDeadlineDraft, saved_correction.successor_id)
+        assert corrected.evidence_id == new.evidence_id and corrected.created_by_id == users[0].id
+        assert corrected.due_on == date(2028, 3, 5) and corrected.citation == correction_form["citation"]
+        assert db.get(FundingDeadlineReview, corrected.id) is None
+        rejected = capture.post(correction_url, data={**correction_form, "due_on": "2028-03-06"})
+        assert rejected.status_code == 409 and 'role="alert"' in rejected.text
+        assert "bereits eine Korrektur" in rejected.text
+        assert correction_url not in capture.get(root).text
+        assert corrected.citation not in reader.get(root).text
+        assert corrected.citation not in neighbor.get(root).text
+        assert "Zur Korrektur" in reviewer.get(root).text
+        assert reviewer.post(f"{plain_draft}/{corrected.id}/pruefung", data=review_form).status_code == 303
+        assert db.get(FundingDeadlineReview, corrected.id).reviewed_by_id == users[3].id
+        assert db.get(FundingDeadlineReview, new.id).reviewed_at == new_stamp
+        assert db.get(FundingDeadlineComparison, (old.id, new.id)).confirmed_at == comparison_stamp
+        assert db.get(FundingDeadlineComparison, (old.id, corrected.id)) is None
+        assert new.due_on == date(2028, 3, 4)
         first_link = f'{endpoint}?before={old.id}&amp;after={new.id}'
         second_link = f'{endpoint}?before={new.id}&amp;after={latest.id}'
         all_visible = capture.get(root).text
@@ -1082,6 +1128,8 @@ def test_deadline_comparison_requires_two_currently_readable_checked_sources(
         db.commit()
         assert capture.get(endpoint, params=params).status_code == 404
         assert capture.get(root).text.find(new.citation) == -1
+        assert corrected.citation not in capture.get(root).text
+        assert capture.post(correction_url, data=correction_form).status_code == 404
         assert "Vergleich bestätigt." not in capture.get(root).text
         assert history not in capture.get(root).text
         assert reviewer.post(endpoint, data=form).status_code == 404
