@@ -1061,9 +1061,24 @@ def test_deadline_comparison_requires_two_currently_readable_checked_sources(
         assert correction_url not in capture.get(root).text
         assert corrected.citation not in reader.get(root).text
         assert corrected.citation not in neighbor.get(root).text
+        stale_pair = {"before": same_file.id, "after": new.id}
+        stale_page = reviewer.get(endpoint, params=stale_pair)
+        assert stale_page.status_code == 200 and label not in stale_page.text
+        assert "Zu dieser Abschrift gibt es eine Korrektur" in stale_page.text
+        assert reviewer.post(endpoint, data={**form, **stale_pair}).status_code == 409
+        assert db.get(FundingDeadlineComparison, (same_file.id, new.id)) is None
+        stale_detail = reviewer.get(root).text
+        assert f'<option value="{new.id}">' not in stale_detail
+        assert f'<option value="{corrected.id}">' not in stale_detail
+        assert f'{endpoint}?before={old.id}&amp;after={new.id}' in stale_detail
+        assert "Vergleich enthält eine korrigierte Abschrift" in stale_detail
         assert "Zur Korrektur" in reviewer.get(root).text
         assert reviewer.post(f"{plain_draft}/{corrected.id}/pruefung", data=review_form).status_code == 303
         assert db.get(FundingDeadlineReview, corrected.id).reviewed_by_id == users[3].id
+        assert f'<option value="{corrected.id}">' in reviewer.get(root).text
+        corrected_pair = {"before": same_file.id, "after": corrected.id}
+        assert label in reviewer.get(endpoint, params=corrected_pair).text
+        assert reviewer.post(endpoint, data={**form, **corrected_pair}, follow_redirects=False).status_code == 303
         assert db.get(FundingDeadlineReview, new.id).reviewed_at == new_stamp
         assert db.get(FundingDeadlineComparison, (old.id, new.id)).confirmed_at == comparison_stamp
         assert db.get(FundingDeadlineComparison, (old.id, corrected.id)) is None
