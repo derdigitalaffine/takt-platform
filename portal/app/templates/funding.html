@@ -264,7 +264,31 @@
                 {% endif %}
                 {% if item.id in checked_deadlines %}
                   {% if item.id in confirmed_deadlines %}
-                    · {% if corrections.get(item.id) %}Früher festgehalten, Abschrift korrigiert. Neue Prüfung nötig.{% else %}Belegtes Datum intern festgehalten{% endif %}
+                    {% if item.id in withdrawn_dates %}
+                      · Festhalten des Datums zurückgenommen{% if withdrawn_dates[item.id] in date_withdraw_reasons %}: {{ date_withdraw_reasons[withdrawn_dates[item.id]] }}{% endif %}
+                    {% else %}
+                      · {% if corrections.get(item.id) %}Früher festgehalten, Abschrift korrigiert. Neue Prüfung nötig.{% else %}Belegtes Datum intern festgehalten{% endif %}
+                      {% if project.applicant_id in scope.review and item.created_by_id is not none and item.created_by_id != deadline_reviewer %}
+                        <details class="mt-2 mb-2">
+                          <summary class="py-2 fw-semibold">Festhalten des Datums vom {{ item.due_on.strftime('%d.%m.%Y') }} zurücknehmen</summary>
+                          <p>Der ursprüngliche Vermerk bleibt nachvollziehbar. Abschriften, Vergleiche und Fristen bleiben unverändert.</p>
+                          <form method="post" class="d-grid gap-2" action="{{ root }}/{{ project.id }}/verfahren/{{ procedure.id }}/belege/{{ draft.id }}/frist-entwuerfe/{{ item.id }}/festhalten">
+                            <input type="hidden" name="csrf" value="{{ csrf }}">
+                            <input type="hidden" name="version" value="{{ project.version }}">
+                            <input type="hidden" name="deadline_action" value="withdraw">
+                            <label>Rücknahmegrund
+                              <select name="date_withdrawal_reason" class="form-select" required>
+                                <option value="">Grund auswählen</option>
+                                {% for code, description in date_withdraw_reasons.items() %}
+                                  <option value="{{ code }}">{{ description }}</option>
+                                {% endfor %}
+                              </select>
+                            </label>
+                            <div><button class="btn btn-outline-primary" type="submit">Festhalten zurücknehmen</button></div>
+                          </form>
+                        </details>
+                      {% endif %}
+                    {% endif %}
                   {% else %}
                     · Abschrift am Bescheid geprüft, keine wirksame Frist festgelegt
                     {% if project.applicant_id in scope.review and item.created_by_id is not none and item.created_by_id != deadline_reviewer and not corrections.get(item.id) %}

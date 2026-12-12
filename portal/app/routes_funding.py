@@ -16,7 +16,7 @@ from . import funding
 from .db import LOCAL_TZ, User
 from .funding_models import (
     FundingDeadlineComparison, FundingDeadlineComparisonWithdrawal, FundingDeadlineCorrection,
-    FundingDeadlineConfirmation, FundingDeadlineDraft, FundingDeadlineReview,
+    FundingDeadlineConfirmation, FundingDeadlineConfirmationWithdrawal, FundingDeadlineDraft, FundingDeadlineReview,
     FundingEvidenceDraft,
     FundingEvent, FundingProcedure, FundingProject,
 )
@@ -29,6 +29,9 @@ LIST_PAGE_SIZE = 50
 DRAFT_TYPES = {"application": "Antrag", "notice": "Bescheid",
                "amendment": "Änderungsbescheid", "receipt": "Eingangsnachweis"}
 DEADLINE_SOURCE_TYPES = frozenset({"notice", "amendment"})
+DATE_WITHDRAW_REASONS = {"wrong_date": "Falsches Datum festgehalten",
+                         "wrong_evidence": "Beleg oder Fundstelle falsch zugeordnet",
+                         "needs_review": "Fachliche Prüfung erneut erforderlich"}
 DMS_FILE_PATH = re.compile(r"/dms/r/([1-9][0-9]{0,17})/files/([1-9][0-9]{0,17})")
 DMS_DIGEST = re.compile(r"[0-9a-f]{64}")
 EVIDENCE_PATH = ROOT + "/{project_id}/verfahren/{procedure_id}/belege"
@@ -75,6 +78,10 @@ def detail(request, user, db, scope, project, **values):
     confirmed_deadlines = set(db.scalars(select(FundingDeadlineConfirmation.deadline_id).where(
         FundingDeadlineConfirmation.deadline_id.in_(checked_deadlines)
     ))) if checked_deadlines else set()
+    withdrawn_dates = dict(db.execute(select(
+        FundingDeadlineConfirmationWithdrawal.deadline_id, FundingDeadlineConfirmationWithdrawal.reason
+    ).where(FundingDeadlineConfirmationWithdrawal.deadline_id.in_(confirmed_deadlines))).all()
+    ) if confirmed_deadlines else {}
     corrections = visible_deadline_corrections(db, deadlines)
     comparison_choices = {pid: comparable_deadlines(pairs, deadlines, checked_deadlines, excluded=corrections)
                           for pid, pairs in evidence.items()}
@@ -91,7 +98,8 @@ def detail(request, user, db, scope, project, **values):
                 deadline_sources=DEADLINE_SOURCE_TYPES, deadlines=deadlines,
                 checked_deadlines=checked_deadlines, deadline_reviewer=user.id, comparison_choices=comparison_choices,
                 comparison_history=comparison_history, corrections=corrections,
-                confirmed_deadlines=confirmed_deadlines,
+                confirmed_deadlines=confirmed_deadlines, withdrawn_dates=withdrawn_dates,
+                date_withdraw_reasons=DATE_WITHDRAW_REASONS,
                 corrected_from={after.id: before for before, after in corrections.items()},
                 evidence_enabled="dms" in enabled_modules(),
                 **values)
@@ -973,7 +981,13 @@ async def funding_deadline_confirmation_create(project_id: UUID, procedure_id: U
     versions = form.getlist("version")
     if len(versions) != 1 or versions[0] != str(project.version):
         raise HTTPException(409, "Vorhabenstand geändert. Bitte neu laden und erneut prüfen.")
-    if form.getlist("deadline_confirmation") != ["yes"]:
+    action = form.getlist("deadline_action")
+    reason = form.getlist("date_withdrawal_reason")
+    withdrawing = action == ["withdraw"]
+    if withdrawing:
+        if form.getlist("deadline_confirmation") or len(reason) != 1 or not isinstance(reason[0], str) or reason[0] not in DATE_WITHDRAW_REASONS:
+            raise HTTPException(422, "Wählen Sie genau einen Grund für die Rücknahme.")
+    elif action or reason or form.getlist("deadline_confirmation") != ["yes"]:
         raise HTTPException(422, "Bestätigen Sie ausdrücklich, dass dieses belegte Datum festgehalten werden soll.")
     guard = db.execute(update(FundingProject).where(
         FundingProject.id == project.id, FundingProject.version == project.version
@@ -991,10 +1005,23 @@ async def funding_deadline_confirmation_create(project_id: UUID, procedure_id: U
         raise HTTPException(404)
     if item.created_by_id is None or item.created_by_id == user.id:
         raise HTTPException(403, "Bestätigung erfordert eine andere Person als die Erfassung.")
-    if db.get(FundingDeadlineCorrection, item.id, populate_existing=True) is not None:
-        raise HTTPException(409, "Die Abschrift wurde korrigiert. Prüfen Sie die neue Abschrift.")
-    if db.get(FundingDeadlineConfirmation, item.id, populate_existing=True) is None:
-        db.add(FundingDeadlineConfirmation(deadline_id=item.id, confirmed_by_id=user.id))
+    confirmation = db.get(FundingDeadlineConfirmation, item.id, populate_existing=True)
+    withdrawal = db.get(FundingDeadlineConfirmationWithdrawal, item.id, populate_existing=True) if confirmation else None
+    event = None
+    if withdrawing:
+        if confirmation is None:
+            raise HTTPException(409, "Nur ein festgehaltenes Datum kann zurückgenommen werden.")
+        if withdrawal is None:
+            event = FundingDeadlineConfirmationWithdrawal(deadline_id=item.id, withdrawn_by_id=user.id, reason=reason[0])
+    else:
+        if withdrawal is not None:
+            raise HTTPException(409, "Dieses Festhalten wurde zurückgenommen und kann nicht erneut bestätigt werden.")
+        if db.get(FundingDeadlineCorrection, item.id, populate_existing=True) is not None:
+            raise HTTPException(409, "Die Abschrift wurde korrigiert. Prüfen Sie die neue Abschrift.")
+        if confirmation is None:
+            event = FundingDeadlineConfirmation(deadline_id=item.id, confirmed_by_id=user.id)
+    if event is not None:
+        db.add(event)
         try:
             db.commit()
         except IntegrityError:
