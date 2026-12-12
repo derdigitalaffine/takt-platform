@@ -1003,6 +1003,15 @@ def planner(request: Request, start: str = "", category: str = "", user: User = 
                   unit_label=rs.unit_label, unit_ids=rs.unit_ids)
 
 
+def _fixed_booking_total_error(q: dict, price: int | None) -> str:
+    if price is None:
+        return ""
+    deposit = q["deposit"]
+    if price < deposit:
+        return f"Der Gesamtpreis muss mindestens die Kaution von {pay.money(deposit)} enthalten."
+    return ""
+
+
 @app.post("/resources/bookings/{bid:int}/move", dependencies=[Depends(check_csrf)])
 async def booking_move(request: Request, bid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Verschieben per Drag & Drop im Planer: auf einen anderen Tag und/oder eine andere Ressource."""
@@ -1020,8 +1029,10 @@ async def booking_move(request: Request, bid: int, user: User = Depends(current_
     q = rs.quote(db, res, q_data, staff=True, exclude_id=b.id)
     if not q["ok"]:
         return JSONResponse({"ok": False, "error": " ".join(q["errors"]) or "Nicht möglich."}, status_code=409)
-    keep_price = data.get("keep_price") == "1"
-    info = rs.change(db, b, res, q, user, price_cents=b.total_cents if keep_price else None,
+    price = b.total_cents if data.get("keep_price") == "1" else None
+    if error := _fixed_booking_total_error(q, price):
+        return JSONResponse({"ok": False, "error": error}, status_code=409)
+    info = rs.change(db, b, res, q, user, price_cents=price,
                      notify_person=data.get("notify", "1") == "1", reason=str(data.get("reason", "")).strip()[:500])
     db.commit()
     return JSONResponse({"ok": True, "when": rs.when_text(b), "info": info})
@@ -1082,7 +1093,16 @@ async def booking_edit_save(request: Request, bid: int, user: User = Depends(cur
         for e in errors + q["errors"]:
             flash(request, e, "error")
         return redirect(f"/resources/bookings/{b.id}/edit?resource={res.id}")
-    price = pay.parse_amount(data.get("price", "")) if str(data.get("price", "")).strip() else None
+    raw_price = str(data.get("price", "")).strip()
+    try:
+        price = pay.parse_amount(raw_price) if raw_price else None
+    except OverflowError:
+        price = None
+    error = ("Bitte einen gültigen Gesamtpreis eingeben oder das Feld für die Neuberechnung leer lassen."
+             if raw_price and price is None else _fixed_booking_total_error(q, price))
+    if error:
+        flash(request, error, "error")
+        return redirect(f"/resources/bookings/{b.id}/edit?resource={res.id}")
     info = rs.change(db, b, res, q, user, contact=contact, price_cents=price, notify_person=data.get("notify") == "1",
                      reason=str(data.get("reason", "")).strip()[:1000])
     db.commit()
