@@ -107,8 +107,10 @@ def law_map_browser(request: Request, law_id: int, version: int | None = None, d
     attachment = law_maps.available_attachment(db, law, data, user)
     if not data or (not saved and not data.get('geometry')):
         raise HTTPException(404, 'Für diese Fassung ist keine zugängliche Karte hinterlegt.')
+    reader_url = f'/recht/{law.slug}'
     plan = dict(title=_historical_title(item) if version is not None else law.title,
-                url=f'/recht/{law.slug}' + (f'/fassung/{item.id}' if version is not None else ''),
+                url=reader_url + (f'/fassung/{item.id}' if version is not None else ''),
+                dated_reader_url=reader_url,
                 edition=('Frühere Fassung' if item.public else 'Nicht veröffentlichter Archivstand')
                 if version is not None else 'Aktueller Bestand',
                 historical=version is not None,

@@ -117,6 +117,44 @@ def test_plan_panel_keeps_exact_edition_and_legal_dates(db, plan, place, area):
     assert 'map-plan-law' not in browser.get('/karte').text
 
 
+def test_map_stichtag_uses_dated_reader_without_changing_exact_edition_link(db, plan):
+    law, _, _, _, _ = plan
+    law.valid_from = '2024-01-15'
+    law.body_md = 'Ursprüngliche Festsetzungen'
+    law.map_json = json.dumps({'geometry': AREA})
+    laws.snapshot(db, law, public=True, valid_until='2026-03-10')
+    db.flush()
+    version = db.scalar(select(LawVersion).where(LawVersion.law_id == law.id))
+    law.valid_from = '2026-03-10'
+    law.body_md = '### § 1 Textliche Festsetzungen\n\nGeänderte Festsetzungen'
+    laws.store(db, law)
+    db.commit()
+
+    browser = client()
+    reader_url = f'/recht/{law.slug}'
+    historic_url = f'{reader_url}/fassung/{version.id}'
+    map_url = f'/karte/recht/{law.id}'
+    historic_map = f'{map_url}?version={version.id}'
+    for plan_url, exact_reader in [(map_url, reader_url), (historic_map, historic_url)]:
+        response = browser.get(plan_url)
+        assert response.status_code == 200
+        assert f'action="{reader_url}" method="get" aria-label="Fassung zum Stichtag suchen"' in response.text
+        assert 'type="date" name="am" required' in response.text
+        assert f'href="{exact_reader}">Rechtstext dieser Fassung lesen</a>' in response.text
+
+    previous = browser.get(reader_url, params={'am': '2026-03-09'}, follow_redirects=False)
+    assert previous.headers['Location'] == historic_url
+    assert historic_map in browser.get(historic_url).text
+    boundary = browser.get(reader_url, params={'am': '2026-03-10'}, follow_redirects=False)
+    assert boundary.status_code == 200 and 'Geänderte Festsetzungen' in boundary.text
+    assert historic_map not in boundary.text
+    assert browser.get(reader_url, params={'am': '2024-01-14'}).status_code == 404
+    version.valid_until = '2026-03-11'
+    db.commit()
+    assert browser.get(reader_url, params={'am': '2026-03-10'}).status_code == 409
+    assert 'Fassung zum Stichtag suchen' not in browser.get('/karte').text
+
+
 def test_no_bypass_through_foreign_map_or_attachment(db,plan):
     law,card,attachment,c,people=plan
     token=csrf_of(c.get(f'/laws/{law.id}/map').text)

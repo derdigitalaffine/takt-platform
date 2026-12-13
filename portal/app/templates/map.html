@@ -31,6 +31,14 @@
           {% if not (bundle.plan.valid_from or bundle.plan.valid_until) %}Kein Geltungszeitraum hinterlegt{% endif %}
         </p>
         <a id="map-plan-law" class="btn btn-primary d-inline-flex align-items-center" href="{{ bundle.plan.url }}">Rechtstext dieser Fassung lesen</a>
+        <form class="mt-3" action="{{ bundle.plan.dated_reader_url }}" method="get" aria-label="Fassung zum Stichtag suchen">
+          <label for="map-plan-valid-day" class="form-label mb-1">Stichtag</label>
+          <div class="d-flex flex-wrap gap-2">
+            <input id="map-plan-valid-day" class="form-control w-auto mw-100" type="date" name="am" required>
+            <button type="submit" class="btn btn-outline-secondary">Fassung zum Stichtag suchen</button>
+          </div>
+          <p class="form-text mb-0">Öffnet den Rechtstext, nicht eine Grundstücksauskunft.</p>
+        </form>
         {% if bundle.plan.geometry %}<p class="small text-secondary mt-2 mb-0">Die eingezeichnete Fläche zeigt den hinterlegten Geltungsbereich. Die Karte ersetzt keine Prüfung für ein konkretes Grundstück.</p>{% endif %}
         {% if bundle.plan.historical and saved %}<p class="small text-secondary mt-2 mb-0">Die verknüpfte Karte kann sich seit der Archivierung geändert haben.</p>{% endif %}
       </section>
