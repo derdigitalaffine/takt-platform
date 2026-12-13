@@ -185,6 +185,13 @@ def list_rules(db, res):
                                      ResourcePriceRule.usage_key, ResourcePriceRule.valid_from)))
 
 
+def bundled_tariff_ids(db, res):
+    """IDs of this resource's tariffs still referenced by an exact bundle price."""
+    return set(db.scalars(select(ResourceBundlePriceRule.tariff_id).where(
+        ResourceBundlePriceRule.resource_id == res.id
+    ).distinct()))
+
+
 def room_choices(res):
     return {"all": "Ganze Ressource", **{str(unit.id): unit.name for unit in res.parts}}
 
