@@ -382,6 +382,33 @@ def preview_bundle_rule(db, res, bundle_id, data):
     return result
 
 
+def probe_bundle_day(db, res, bundle_id, data, sources):
+    """Run the internal exact-day calculator without writing or creating an offer."""
+    day = when(data.get("am") or "")
+    if day == date.max.isoformat():
+        raise ValueError("Bitte ein gültiges Datum wählen.")
+    selected = _exact_bundle_selection(db, res, bundle_id, data)
+    bundle = load_bundle(db, res.id, bundle_id)
+    if bundle is None:
+        raise ValueError("Bitte genau ein vorhandenes Bündel dieser Ressource wählen.")
+    result, rule = _resolve_selected(res, data, _bundle_rules(db, res, bundle_id), sources, selected)
+    if rule is None or rule.state == "manual":
+        return {key: value for key, value in result.items() if key != "source_locator" or result.get("source_url")}
+    amount = result["amount_cents"]
+    if not (type(amount) is int and ((rule.state == "fixed" and amount > 0) or
+                                    (rule.state == "free" and amount == 0))):
+        return {"label": "Preisstatus und Betrag erneut prüfen"}
+    units = bundle.room_unit_ids
+    quote = resources.quote(db, res, {
+        "mode": "day", "date_from": day, "date_to": day, "units": list(map(str, units)), "tariff": str(rule.tariff_id),
+    }, staff=True, exact_day_rent=(units, rule.tariff_id, amount))
+    rents = [line for line in quote["lines"] if line["kind"] == "rent"]
+    if (not quote["ok"] or quote["unit_ids"] != set(units) or len(rents) != 1
+            or rents[0]["qty"] != 1 or rents[0]["cents"] != amount):
+        return {"label": "Für diesen Nutzungstag ist keine eindeutige Grundmiete berechenbar."}
+    return result | {"calculated": True}
+
+
 def booking_base_preview(res, data, rules, sources, *, fingerprints=None):
     """Diagnose für genau einen Buchungstag; kein Angebot und keine Buchungsprüfung.
 
