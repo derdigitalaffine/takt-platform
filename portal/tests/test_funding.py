@@ -1481,7 +1481,29 @@ def test_obligation_uses_authorized_current_source_and_is_idempotent(
         row = db.get(FundingObligationSourceRevision, (obligation_id, 1))
         assert (row.before_id, row.after_id, row.confirmed_by_id) == (deadline.id, amended_date.id, users[3].id)
         assert db.get(FundingDeadlineConfirmation, amended_date.id) is None
+        # A second amendment can follow only the last recorded source, not a branch from the anchor.
+        db.add(FundingDeadlineComparison(before_id=amended_date.id, after_id=alternative_date.id,
+                                         confirmed_by_id=users[3].id))
+        db.commit()
+        continuation = dict(params, before=amended_date.id, after=alternative_date.id)
+        next_link = author.get(root).text.split(f'id="obligation-{obligation_id}"', 1)[1].split("</li>", 1)[0]
+        assert "Änderungsbescheid vergleichen: Weiterer Nachtrag Seite 3" in next_link
+        second_page = review.get(comparison_url, params=continuation)
+        assert second_page.status_code == 200 and name in second_page.text
+        continued_form = dict(continuation, version="1", csrf=csrf_of(second_page.text))
+        sequel = review.post(revision_url, data=continued_form, follow_redirects=False)
+        assert sequel.status_code == 303
+        assert review.post(revision_url, data=continued_form, follow_redirects=False).status_code == 303
+        second_revision = db.get(FundingObligationSourceRevision, (obligation_id, 2))
+        assert (second_revision.before_id, second_revision.after_id) == (amended_date.id, alternative_date.id)
+        assert db.get(FundingDeadlineConfirmation, alternative_date.id) is None
+        shown = author.get(root).text.split(f'id="obligation-{obligation_id}"', 1)[1].split("</li>", 1)[0]
+        assert "Festgehaltenen Quellenwechsel ansehen: Nachtrag Seite 2" in shown and "Stand 1" in shown
+        assert "Festgehaltenen Quellenwechsel ansehen: Weiterer Nachtrag Seite 3" in shown and "Stand 2" in shown
+        assert author.get(comparison_url, params=params).status_code == 200
+        assert author.get(comparison_url, params=continuation).status_code == 200
         (location / amendment_file.file).unlink()
+        assert author.get(comparison_url, params=continuation).status_code == 404
         denied = author.get(comparison_url, params=params)
         assert denied.status_code == 404 and "Eigenständiger Nachweis XYZ" not in denied.text
         assert "Festgehaltenen Quellenwechsel ansehen" not in author.get(root).text
@@ -1492,6 +1514,9 @@ def test_obligation_uses_authorized_current_source_and_is_idempotent(
         assert author.get(comparison_url, params=params).status_code == 404
         assert "Festgehaltenen Quellenwechsel ansehen" not in author.get(root).text
         assert review.post(revision_url, data=revision_form).status_code == 404
+        assert review.post(revision_url, data=continued_form).status_code == 404
+        assert author.get(comparison_url, params=continuation).status_code == 404
+        assert db.get(FundingObligationSourceRevision, (obligation_id, 2)).after_id == alternative_date.id
         assert db.get(FundingObligationSourceRevision, (obligation_id, 1)).after_id == amended_date.id
 
         revoke_form = new_form()
