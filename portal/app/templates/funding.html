@@ -268,6 +268,34 @@
                       · Festhalten des Datums zurückgenommen{% if withdrawn_dates[item.id] in date_withdraw_reasons %}: {{ date_withdraw_reasons[withdrawn_dates[item.id]] }}{% endif %}
                     {% else %}
                       · {% if corrections.get(item.id) %}Früher festgehalten, Abschrift korrigiert. Neue Prüfung nötig.{% else %}Belegtes Datum intern festgehalten{% endif %}
+                      {% if obligations.get(item.id) %}
+                      <ul class="mt-2 mb-2" aria-label="Auflagen zu dieser Fundstelle">
+                        {% for obligation in obligations[item.id] %}
+                        <li id="obligation-{{ obligation.id }}" tabindex="-1" class="text-break">
+                          <strong>{{ obligation.title }}</strong> · {{ obligation_kinds[obligation.kind] }} · Offen zu klären
+                        </li>
+                        {% endfor %}
+                      </ul>
+                      {% endif %}
+                      {% if obligation_forms.get(item.id) %}
+                      <details class="mt-2 mb-2">
+                        <summary class="py-2 fw-semibold">Auflage aus dieser Fundstelle erfassen</summary>
+                        <p>Nur zur Klärung vormerken. TAKT setzt keine Frist, weist keine Person zu und erstellt keine Aufgabe.</p>
+                        <form method="post" class="d-grid gap-2" action="{{ root }}/{{ project.id }}/verfahren/{{ procedure.id }}/belege/{{ draft.id }}/frist-entwuerfe/{{ item.id }}/auflagen">
+                          <input type="hidden" name="csrf" value="{{ csrf }}">
+                          <input type="hidden" name="version" value="{{ project.version }}">
+                          <input type="hidden" name="submission" value="{{ obligation_forms[item.id] }}">
+                          <label>Art der Auflage
+                            <select class="form-select" name="kind" required>
+                              <option value="">Art auswählen</option>
+                              {% for kind, label in obligation_kinds.items() %}<option value="{{ kind }}">{{ label }}</option>{% endfor %}
+                            </select>
+                          </label>
+                          <label>Bezeichnung <input type="text" name="title" class="form-control" maxlength="160" required></label>
+                          <div><button class="btn btn-outline-primary" type="submit">Auflage zur Klärung speichern</button></div>
+                        </form>
+                      </details>
+                      {% endif %}
                       {% if project.applicant_id in scope.review and item.created_by_id is not none and item.created_by_id != deadline_reviewer %}
                         <details class="mt-2 mb-2">
                           <summary class="py-2 fw-semibold">Festhalten des Datums vom {{ item.due_on.strftime('%d.%m.%Y') }} zurücknehmen</summary>

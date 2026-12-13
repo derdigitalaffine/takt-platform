@@ -4,21 +4,23 @@ import re
 from datetime import date, datetime
 from hashlib import sha256
 from urllib.parse import urlencode, urlsplit
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import Depends, HTTPException, Request
+from itsdangerous import BadData, URLSafeTimedSerializer
 from sqlalchemy import func, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
 from . import funding
+from .config import settings
 from .db import LOCAL_TZ, User
 from .funding_models import (
     FundingDeadlineComparison, FundingDeadlineComparisonWithdrawal, FundingDeadlineCorrection,
     FundingDeadlineConfirmation, FundingDeadlineConfirmationWithdrawal, FundingDeadlineDraft, FundingDeadlineReview,
     FundingEvidenceDraft,
-    FundingEvent, FundingProcedure, FundingProject,
+    FundingEvent, FundingObligation, FundingProcedure, FundingProject,
 )
 from .main import app, check_csrf, current_user, enabled_modules, flash, get_db, redirect, render
 
@@ -29,6 +31,8 @@ LIST_PAGE_SIZE = 50
 DRAFT_TYPES = {"application": "Antrag", "notice": "Bescheid",
                "amendment": "Änderungsbescheid", "receipt": "Eingangsnachweis"}
 DEADLINE_SOURCE_TYPES = frozenset({"notice", "amendment"})
+OBLIGATION_KINDS = {"evidence": "Nachweis", "notice": "Mitteilung", "other": "Sonstige Auflage"}
+OBLIGATION_FORM_MAX_AGE = 3600
 DATE_WITHDRAW_REASONS = {"wrong_date": "Falsches Datum festgehalten",
                          "wrong_evidence": "Beleg oder Fundstelle falsch zugeordnet",
                          "needs_review": "Fachliche Prüfung erneut erforderlich"}
@@ -91,7 +95,16 @@ def detail(request, user, db, scope, project, **values):
         pid: saved_deadline_comparisons(db, comparable_deadlines(pairs, deadlines, checked_deadlines))
         for pid, pairs in evidence.items()
     }
+    current_confirmations = confirmed_deadlines - withdrawn_dates.keys() - corrections.keys()
+    obligations = visible_obligations(db, current_confirmations)
+    obligation_forms = {
+        item.id: obligation_signer().dumps([user.id, project.id, project.version, source.procedure_id,
+                                          source.id, item.id, uuid4().hex])
+        for pairs in evidence.values() for source, _ in pairs for item in deadlines.get(source.id, ())
+        if item.id in current_confirmations and project.applicant_id in scope.capture
+    }
     return page(request, user, scope, project=project, procedures=procedures, events=events, assignees=assignees,
+                obligations=obligations, obligation_forms=obligation_forms, obligation_kinds=OBLIGATION_KINDS,
                 review_current=review_current,
                 procedure_names={p.id: p.program for p in procedures}, status_labels=funding.PROCEDURE_STATUSES,
                 evidence=evidence, evidence_kinds=DRAFT_TYPES,
@@ -1030,3 +1043,97 @@ async def funding_deadline_confirmation_create(project_id: UUID, procedure_id: U
     else:
         db.rollback()
     return redirect(f"{ROOT}/{project_id.hex}#deadline-{deadline_id.hex}")
+
+
+def obligation_signer():
+    return URLSafeTimedSerializer(settings.secret_key, salt="takt-funding-obligation-v1",
+                                  signer_kwargs={"digest_method": sha256})
+
+
+def visible_obligations(db, current_confirmations):
+    grouped = {}
+    if current_confirmations:
+        for row in db.scalars(select(FundingObligation).where(
+            FundingObligation.deadline_id.in_(current_confirmations)
+        ).order_by(FundingObligation.created_at, FundingObligation.id)):
+            grouped.setdefault(row.deadline_id, []).append(row)
+    return grouped
+
+
+def current_obligation_source(db, user, procedure, draft_id, deadline_id):
+    source = deadline_source(db, user, procedure, draft_id)
+    current = db.scalar(select(FundingDeadlineDraft.id).join(
+        FundingDeadlineConfirmation, FundingDeadlineConfirmation.deadline_id == FundingDeadlineDraft.id
+    ).where(
+        FundingDeadlineDraft.id == deadline_id.hex, FundingDeadlineDraft.evidence_id == source.id,
+        ~select(FundingDeadlineCorrection.previous_id).where(
+            FundingDeadlineCorrection.previous_id == FundingDeadlineDraft.id).exists(),
+        ~select(FundingDeadlineConfirmationWithdrawal.deadline_id).where(
+            FundingDeadlineConfirmationWithdrawal.deadline_id == FundingDeadlineDraft.id).exists(),
+    ))
+    if current is None:
+        raise HTTPException(404)
+
+
+@app.post(EVIDENCE_PATH + "/{draft_id}/frist-entwuerfe/{deadline_id}/auflagen",
+          dependencies=[Depends(check_csrf)])
+async def funding_obligation_create(project_id: UUID, procedure_id: UUID, draft_id: UUID,
+                                    deadline_id: UUID, request: Request,
+                                    user: User = Depends(current_user), db: Session = Depends(get_db)):
+    scope, project = editable_project(db, user, project_id)
+    procedure = procedure_in_project(db, project, procedure_id)
+    current_obligation_source(db, user, procedure, draft_id, deadline_id)
+    form = await request.form()
+    keys = {"version", "kind", "title", "submission", "csrf"}
+    if set(form) != keys or any(len(form.getlist(key)) != 1 or not isinstance(form[key], str) for key in keys):
+        raise HTTPException(422, "Art und Bezeichnung der Auflage jeweils einmal angeben.")
+    version = allowed_int(form["version"])
+    if version != project.version:
+        raise HTTPException(409, "Vorhabenstand geändert. Bitte neu laden.")
+    kind = form["kind"]
+    title = bounded(form, "title", 160)
+    if kind not in OBLIGATION_KINDS or not 1 <= len(title) <= 160 or any(ord(char) < 32 for char in title):
+        raise HTTPException(422, "Gültige Art und Bezeichnung der Auflage angeben.")
+    expected = [user.id, project.id, version, procedure.id, draft_id.hex, deadline_id.hex]
+    try:
+        if len(form["submission"]) > 500:
+            raise ValueError
+        data = obligation_signer().loads(form["submission"], max_age=OBLIGATION_FORM_MAX_AGE)
+        if not isinstance(data, list) or len(data) != 7 or data[:6] != expected:
+            raise ValueError
+        obligation_id = UUID(data[6]).hex
+    except (BadData, ValueError, TypeError, AttributeError):
+        raise HTTPException(409, "Formular abgelaufen oder unpassend. Bitte neu laden.") from None
+
+    try:
+        # Same guard as source review, correction and withdrawal; no change to
+        # project version or project-wide history that could reveal the source.
+        guard = db.execute(update(FundingProject).where(
+            FundingProject.id == project.id, FundingProject.version == version
+        ).values(version=version).execution_options(synchronize_session=False))
+        if guard.rowcount != 1:
+            raise HTTPException(409, "Vorhabenstand geändert. Bitte neu laden.")
+        scope = access(db, user)
+        project = project_for(db, scope, project_id)
+        if project.applicant_id not in scope.capture:
+            raise HTTPException(404)
+        procedure = procedure_in_project(db, project, procedure_id)
+        current_obligation_source(db, user, procedure, draft_id, deadline_id)
+        current = db.get(FundingObligation, obligation_id, populate_existing=True)
+        if current is not None:
+            if (current.deadline_id, current.created_by_id, current.kind, current.title) != (
+                deadline_id.hex, user.id, kind, title
+            ):
+                raise HTTPException(409, "Das Formular wurde bereits für eine andere Auflage verwendet.")
+            db.rollback()
+        else:
+            db.add(FundingObligation(id=obligation_id, deadline_id=deadline_id.hex,
+                                     kind=kind, title=title, created_by_id=user.id))
+            db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Auflage nicht gespeichert. Bitte den aktuellen Stand prüfen.") from None
+    return redirect(f"{ROOT}/{project_id.hex}#obligation-{obligation_id}")
