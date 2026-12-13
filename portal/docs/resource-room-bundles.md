@@ -1,0 +1,7 @@
+# Exakte Raumbündel: technische Grundlage
+
+Ein Raumbündel verweist auf mindestens zwei bereits vorhandene Teilräume **derselben Ressource**. Es ist kein fiktiver Raum, keine Summe von Einzelpreisen und nicht automatisch mit „ganze Ressource“ gleichzusetzen. Die Mitgliedschaft besteht aus Referenzen auf die vorhandenen Teilraumobjekte, nicht aus Kopien von Raumstammdaten.
+
+Das interne Datenmodell legt die vollständige Menge in einer Transaktion an. Wiederholte Anfragen für dieselben Räume verwenden auch bei anderer Reihenfolge dieselbe Identität. Eine andere Menge bekommt eine eigene Identität; es gibt keinen Anwendungsweg zum Umschreiben einer Mitgliedschaft. Der Resolver prüft die gespeicherte Menge gegen ihren Prüfschlüssel und lehnt widersprüchliche Stände ab. Die Datenbank beschränkt beide Fremdschlüssel auf dieselbe Ressource; ein enthaltener Raum kann nicht einzeln gelöscht werden. Beim vollständigen Löschen einer Ressource werden die zugehörigen Bündel und Mitgliedschaften mit entfernt.
+
+Die SQLite-Inbetriebnahme ergänzt leere Tabellen und den eindeutigen Fremdschlüsselindex, ohne bestehende Preisregeln, Ressourcen- oder Buchungszeilen umzuschreiben. Ein unterbrochener Start vor Anlage der Mitgliedschaftstabelle lässt sich wiederholen. Die Funktion ist zu diesem Zeitpunkt nicht über UI oder API erreichbar: Auswahl, eigener Gültigkeits-/Preisbereich, verbindliche Festsetzung und Bestandsmigration bleiben in #673/#671 offen. Insbesondere ändert diese Grundlage weder Buchungsstatus, Buchungspreise noch Zahlungen.
