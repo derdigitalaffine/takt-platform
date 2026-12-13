@@ -736,8 +736,20 @@ def funding_deadline_compare(project_id: UUID, procedure_id: UUID, request: Requ
     withdrawal = db.get(FundingDeadlineComparisonWithdrawal, pair) if saved else None
     independent_review = bool(comparison and project.applicant_id in scope.review
                               and comparison_is_independent(user, comparison))
+    obligation = None
+    if "auflage" in request.query_params:
+        ids = request.query_params.getlist("auflage")
+        if (len(ids) != 1 or not re.fullmatch(r"[a-f0-9]{32}", ids[0])
+                or not saved or withdrawal or corrected):
+            raise HTTPException(404)
+        obligation = db.get(FundingObligation, ids[0])
+        if obligation is None or obligation.deadline_id != pair[0]:
+            raise HTTPException(404)
+        before_item, before_source, _ = comparison[0]
+        current_obligation_source(db, user, procedure, UUID(before_source.id), UUID(before_item.id))
     response = page(request, user, scope, status=200 if comparison else 422, project=project,
                     comparison_procedure=procedure, comparison=comparison, comparison_saved=bool(saved),
+                    comparison_obligation=obligation,
                     comparison_can_confirm=independent_review and not corrected, comparison_withdrawal=withdrawal,
                     comparison_corrected=corrected,
                     comparison_can_withdraw=bool(independent_review and saved and not withdrawal),

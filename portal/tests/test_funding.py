@@ -1339,9 +1339,27 @@ def test_obligation_uses_authorized_current_source_and_is_idempotent(
     db.add(FundingDeadlineReview(deadline_id=deadline.id, reviewed_by_id=users[3].id))
     db.flush()
     db.add(FundingDeadlineConfirmation(deadline_id=deadline.id, confirmed_by_id=users[3].id))
+    amendment_file = DmsFile(record_id=record.id, name="Nachtrag-Beleg.pdf", file="2" * 24 + ".pdf",
+                             sha256=sha256(payload).hexdigest(), mime="application/pdf")
+    db.add(amendment_file)
+    db.flush()
+    amendment = FundingEvidenceDraft(procedure_id=procedure.id, record_id=record.id, file_id=amendment_file.id,
+                                     source_digest=amendment_file.sha256, source_key=amendment_file.file,
+                                     kind="amendment")
+    db.add(amendment)
+    db.flush()
+    amended_date = FundingDeadlineDraft(evidence_id=amendment.id, due_on=date(2028, 5, 1),
+                                        citation="Nachtrag Seite 2", created_by_id=users[0].id)
+    db.add(amended_date)
+    db.flush()
+    db.add(FundingDeadlineReview(deadline_id=amended_date.id, reviewed_by_id=users[3].id))
+    db.flush()
+    db.add(FundingDeadlineComparison(before_id=deadline.id, after_id=amended_date.id,
+                                     confirmed_by_id=users[3].id))
     location = dms.files_dir(record.id)
     location.mkdir()
     (location / file.file).write_bytes(payload)
+    (location / amendment_file.file).write_bytes(payload)
     db.commit()
 
     url = f"{root}/verfahren/{procedure.id}/belege/{source.id}/frist-entwuerfe/{deadline.id}/auflagen"
@@ -1382,6 +1400,28 @@ def test_obligation_uses_authorized_current_source_and_is_idempotent(
         assert "Eigenständiger Nachweis XYZ" in reader.get(root).text
         assert "Auflage aus dieser Fundstelle" not in reader.get(root).text
 
+        obligation_id = first.headers["location"].split("#obligation-")[1]
+        comparison_url = f"{root}/verfahren/{procedure.id}/fristvergleich"
+        params = {"before": deadline.id, "after": amended_date.id, "auflage": obligation_id}
+        assert "Änderungsbescheid vergleichen: Nachtrag Seite 2" in author.get(root).text
+        preview = author.get(comparison_url, params=params)
+        assert preview.status_code == 200 and preview.headers["cache-control"] == "no-store"
+        assert all(t in preview.text for t in ("Quellenvergleich zur Auflage", "Eigenständiger Nachweis XYZ",
+                                               "Seite 4, Ziffer 3", "Nachtrag Seite 2", "ändert weder die Auflage"))
+        assert author.get(comparison_url, params=dict(params, auflage=uuid4().hex)).status_code == 404
+        assert author.get(comparison_url, params=dict(params, auflage=[obligation_id] * 2)).status_code == 404
+        assert neighbor.get(comparison_url, params=params).status_code == 404
+        (location / amendment_file.file).unlink()
+        denied = author.get(comparison_url, params=params)
+        assert denied.status_code == 404 and "Eigenständiger Nachweis XYZ" not in denied.text
+        assert "Änderungsbescheid vergleichen" not in author.get(root).text
+        (location / amendment_file.file).write_bytes(payload)
+        db.add(FundingDeadlineComparisonWithdrawal(before_id=deadline.id, after_id=amended_date.id,
+                                                   withdrawn_by_id=users[3].id, reason="review_again"))
+        db.commit()
+        assert author.get(comparison_url, params=params).status_code == 404
+        assert "Änderungsbescheid vergleichen" not in author.get(root).text
+
         revoke_form = new_form()
         previous_read = routes_funding.current_obligation_source
         calls = 0
@@ -1417,6 +1457,7 @@ def test_obligation_uses_authorized_current_source_and_is_idempotent(
         assert db.get(FundingDeadlineDraft, confirmation_id).due_on == date(2028, 4, 1)
     finally:
         db.execute(delete(DmsAccess).where(DmsAccess.area_id == area_id))
+        db.delete(amendment_file)
         db.delete(file)
         db.delete(record)
         db.delete(area)
