@@ -1,7 +1,9 @@
 """Actual portal requests exercise default-off and exact funding boundaries."""
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from hashlib import sha256
+from threading import Barrier, local
 from uuid import uuid4
 
 import pytest
@@ -1491,15 +1493,55 @@ def test_obligation_uses_authorized_current_source_and_is_idempotent(
         second_page = review.get(comparison_url, params=continuation)
         assert second_page.status_code == 200 and name in second_page.text
         continued_form = dict(continuation, version="1", csrf=csrf_of(second_page.text))
-        sequel = review.post(revision_url, data=continued_form, follow_redirects=False)
-        assert sequel.status_code == 303
+        # A second valid successor competes from the same head. Both actual
+        # HTTP requests pass initial project lookup before either can write.
+        competing_id = newer.id
+        db.add(FundingDeadlineComparison(before_id=amended_date.id, after_id=competing_id,
+                                         confirmed_by_id=users[3].id))
+        db.commit()
+        other_review = connect(users[3])
+        race = Barrier(2, timeout=8)
+        entry = local()
+        real_project = routes_funding.project_for
+        arrived = []
+
+        def sync_requests(session, scope, project_uuid):
+            result = real_project(session, scope, project_uuid)
+            if not getattr(entry, "entered", False):
+                entry.entered = True
+                arrived.append(str(project_uuid))
+                race.wait()
+            return result
+
+        other_page = other_review.get(comparison_url, params=dict(continuation, after=competing_id))
+        assert other_page.status_code == 200 and name in other_page.text
+        other_data = dict(continued_form, after=competing_id, csrf=csrf_of(other_page.text))
+        with monkeypatch.context() as scoped:
+            scoped.setattr(routes_funding, "project_for", sync_requests)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                tasks = [pool.submit(c.post, revision_url, data=data, follow_redirects=False)
+                         for c, data in ((review, continued_form), (other_review, other_data))]
+                results = [task.result(timeout=15) for task in tasks]
+        codes = [response.status_code for response in results]
+        assert len(arrived) == 2 and arrived[0] == arrived[1]
+        assert sorted(codes) == [303, 409], codes
+        db.expire_all()
+        loser_id = competing_id if codes[0] == 303 else alternative_date.id
+        assert review.get(comparison_url, params=dict(continuation, after=loser_id)).status_code == 404
+        if codes[1] == 303:
+            alternative_date = newer
+            continuation = dict(continuation, after=competing_id)
+            continued_form = dict(continued_form, after=competing_id)
         assert review.post(revision_url, data=continued_form, follow_redirects=False).status_code == 303
+        assert [item.number for item in db.scalars(select(FundingObligationSourceRevision).where(
+            FundingObligationSourceRevision.obligation_id == obligation_id
+        ).order_by(FundingObligationSourceRevision.number))] == [1, 2]
         second_revision = db.get(FundingObligationSourceRevision, (obligation_id, 2))
         assert (second_revision.before_id, second_revision.after_id) == (amended_date.id, alternative_date.id)
         assert db.get(FundingDeadlineConfirmation, alternative_date.id) is None
         shown = author.get(root).text.split(f'id="obligation-{obligation_id}"', 1)[1].split("</li>", 1)[0]
         assert "Festgehaltenen Quellenwechsel ansehen: Nachtrag Seite 2" in shown and "Stand 1" in shown
-        assert "Festgehaltenen Quellenwechsel ansehen: Weiterer Nachtrag Seite 3" in shown and "Stand 2" in shown
+        assert f"Festgehaltenen Quellenwechsel ansehen: {alternative_date.citation}" in shown and "Stand 2" in shown
         assert author.get(comparison_url, params=params).status_code == 200
         assert author.get(comparison_url, params=continuation).status_code == 200
         (location / amendment_file.file).unlink()
