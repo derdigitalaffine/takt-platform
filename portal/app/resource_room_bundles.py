@@ -79,6 +79,29 @@ def _validated_bundle(db: Session, row: ResourceRoomBundle) -> RoomBundle:
     return RoomBundle(row.id, ids)
 
 
+def list_valid_bundles(db: Session, resource_id: int, bundle_ids) -> tuple[RoomBundle, ...]:
+    """Resolve canonical bundle memberships in one batched query."""
+    rows = db.execute(select(ResourceRoomBundle.id, ResourceRoomBundle.membership_digest,
+                             ResourceRoomBundleMember.room_unit_id)
+        .join(ResourceRoomBundleMember,
+              (ResourceRoomBundleMember.bundle_id == ResourceRoomBundle.id) &
+              (ResourceRoomBundleMember.resource_id == ResourceRoomBundle.resource_id))
+        .where(ResourceRoomBundle.resource_id == resource_id, ResourceRoomBundle.id.in_(bundle_ids))
+        .order_by(ResourceRoomBundle.id, ResourceRoomBundleMember.room_unit_id))
+    grouped = {}
+    for bundle_id, digest, room in rows:
+        grouped.setdefault((bundle_id, digest), []).append(room)
+    bundles = []
+    for (bundle_id, digest), rooms in grouped.items():
+        try:
+            ids = _canonical_ids(rooms)
+        except ValueError:
+            continue
+        if _digest(ids) == digest:
+            bundles.append(RoomBundle(bundle_id, ids))
+    return tuple(bundles)
+
+
 def load_bundle(db: Session, resource_id: int, bundle_id: int) -> RoomBundle | None:
     """Resolve an exact set only in a resource already authorized by the caller."""
     row = db.scalar(select(ResourceRoomBundle).where(
