@@ -15,7 +15,8 @@ from app.funding_models import (
     FundingDeadlineComparison, FundingDeadlineComparisonWithdrawal, FundingDeadlineCorrection,
     FundingDeadlineConfirmation, FundingDeadlineConfirmationWithdrawal, FundingDeadlineDraft, FundingDeadlineReview,
     FundingEvidenceDraft,
-    FundingEvent, FundingObligation, FundingObligationSourceRevision, FundingProcedure, FundingProject,
+    FundingEvent, FundingObligation, FundingObligationSourceRevision, FundingObligationSourceWithdrawal,
+    FundingProcedure, FundingProject,
 )
 from app.org_models import OrgAudit, OrgMembership, OrgRoleGrant, OrgState
 from app.security import hash_password
@@ -61,6 +62,8 @@ def funding_fixture(db):
         drafts = select(FundingEvidenceDraft.id).where(FundingEvidenceDraft.procedure_id.in_(procedures))
         deadlines = select(FundingDeadlineDraft.id).where(FundingDeadlineDraft.evidence_id.in_(drafts))
         obligations = select(FundingObligation.id).where(FundingObligation.deadline_id.in_(deadlines))
+        db.execute(delete(FundingObligationSourceWithdrawal).where(
+            FundingObligationSourceWithdrawal.obligation_id.in_(obligations)))
         db.execute(delete(FundingObligationSourceRevision).where(
             FundingObligationSourceRevision.obligation_id.in_(obligations)))
         db.execute(delete(FundingObligation).where(FundingObligation.deadline_id.in_(deadlines)))
@@ -1550,6 +1553,66 @@ def test_obligation_uses_authorized_current_source_and_is_idempotent(
         assert denied.status_code == 404 and "Eigenständiger Nachweis XYZ" not in denied.text
         assert "Festgehaltenen Quellenwechsel ansehen" not in author.get(root).text
         (location / amendment_file.file).write_bytes(payload)
+        action_name = "Quellenwechsel zur Auflage zurücknehmen"
+        review_second = review.get(comparison_url, params=continuation)
+        assert action_name in review_second.text
+        assert action_name not in author.get(comparison_url, params=continuation).text
+        assert action_name not in review.get(comparison_url, params=params).text
+        withdraw = dict(continued_form, csrf=csrf_of(review_second.text), action="withdraw",
+                        withdrawal_reason="wrong_evidence")
+        assert review.post(revision_url, data=dict(withdraw, withdrawal_reason="missing")).status_code == 422
+        assert author.post(revision_url, data=dict(withdraw,
+            csrf=csrf_of(author.get(comparison_url, params=continuation).text))).status_code == 403
+        assert review.post(revision_url, data=dict(withdraw, before=deadline.id, after=amended_date.id)).status_code == 409
+        (location / amendment_file.file).unlink()
+        denied_withdraw = review.post(revision_url, data=withdraw, follow_redirects=False)
+        assert denied_withdraw.status_code == 404 and "Eigenständiger Nachweis XYZ" not in denied_withdraw.text
+        assert db.get(FundingObligationSourceWithdrawal, (obligation_id, 2)) is None
+        (location / amendment_file.file).write_bytes(payload)
+        first_withdraw = review.post(revision_url, data=withdraw, follow_redirects=False)
+        same_withdraw = review.post(revision_url, data=withdraw, follow_redirects=False)
+        assert first_withdraw.status_code == same_withdraw.status_code == 303
+        assert first_withdraw.headers["location"] == same_withdraw.headers["location"]
+        assert review.post(revision_url, data=dict(withdraw, withdrawal_reason="needs_review")).status_code == 409
+        assert review.post(revision_url, data=continued_form).status_code == 409
+        withdrawal_event = db.get(FundingObligationSourceWithdrawal, (obligation_id, 2))
+        assert withdrawal_event.reason == "wrong_evidence" and withdrawal_event.withdrawn_by_id == users[3].id
+        assert db.get(FundingObligationSourceWithdrawal, (obligation_id, 1)) is None
+        assert db.get(FundingDeadlineComparisonWithdrawal, (amended_date.id, alternative_date.id)) is None
+        standalone = {key: value for key, value in continuation.items() if key != "auflage"}
+        assert reader.get(comparison_url, params=standalone).status_code == 200
+        assert "Quellenwechsel zur Auflage zurückgenommen" in reader.get(comparison_url, params=continuation).text
+        assert "Zurückgenommen. Quellenstand neu klären." in reader.get(root).text
+        # A genuinely different third DMS file, not just another transcription
+        # of the preceding amendment, would otherwise be eligible.
+        later_file = DmsFile(record_id=record.id, name="Dritter-Nachtrag.pdf", file="4" * 24 + ".pdf",
+                             sha256=sha256(payload).hexdigest(), mime="application/pdf")
+        db.add(later_file)
+        db.flush()
+        (location / later_file.file).write_bytes(payload)
+        later_evidence = FundingEvidenceDraft(procedure_id=procedure.id, record_id=record.id, file_id=later_file.id,
+             source_digest=later_file.sha256, source_key=later_file.file, kind="amendment")
+        db.add(later_evidence)
+        db.flush()
+        later = FundingDeadlineDraft(evidence_id=later_evidence.id, due_on=date(2028, 8, 1),
+                                     citation="Nachtrag drei", created_by_id=users[0].id)
+        db.add(later)
+        db.flush()
+        db.add(FundingDeadlineReview(deadline_id=later.id, reviewed_by_id=users[3].id))
+        db.flush()
+        db.add(FundingDeadlineComparison(before_id=alternative_date.id, after_id=later.id,
+                                         confirmed_by_id=users[3].id))
+        db.commit()
+        successor = dict(continuation, before=alternative_date.id, after=later.id)
+        assert review.get(comparison_url, params={k: v for k, v in successor.items() if k != "auflage"}).status_code == 200
+        assert review.get(comparison_url, params=successor).status_code == 404
+        assert review.post(revision_url, data=dict(continued_form, before=alternative_date.id,
+                                                   after=later.id)).status_code == 409
+        assert db.get(FundingObligationSourceRevision, (obligation_id, 3)) is None
+        (location / amendment_file.file).unlink()
+        assert review.get(comparison_url, params=continuation).status_code == 404
+        assert "Zurückgenommen. Quellenstand neu klären." not in review.get(root).text
+        (location / amendment_file.file).write_bytes(payload)
         db.add(FundingDeadlineComparisonWithdrawal(before_id=deadline.id, after_id=amended_date.id,
                                                    withdrawn_by_id=users[3].id, reason="review_again"))
         db.commit()
@@ -1599,7 +1662,9 @@ def test_obligation_uses_authorized_current_source_and_is_idempotent(
         db.delete(alternative_file)
         db.delete(amendment_file)
         db.delete(file)
+        db.flush()
         db.delete(record)
+        db.flush()
         db.delete(area)
         db.commit()
 
@@ -1612,8 +1677,9 @@ def test_obligations_table_is_additive_on_existing_database(tmp_path, monkeypatc
     try:
         table = FundingObligation.__table__
         revision = FundingObligationSourceRevision.__table__
+        withdrawal = FundingObligationSourceWithdrawal.__table__
         database.Base.metadata.create_all(scratch, tables=[
-            existing for existing in database.Base.metadata.sorted_tables if existing not in (table, revision)
+            existing for existing in database.Base.metadata.sorted_tables if existing not in (table, revision, withdrawal)
         ])
         with scratch.begin() as conn:
             conn.exec_driver_sql(
@@ -1622,6 +1688,7 @@ def test_obligations_table_is_additive_on_existing_database(tmp_path, monkeypatc
             )
         assert not inspect(scratch).has_table(table.name)
         assert not inspect(scratch).has_table(revision.name)
+        assert not inspect(scratch).has_table(withdrawal.name)
         from sqlalchemy.orm import sessionmaker
         monkeypatch.setattr(database, "engine", scratch)
         monkeypatch.setattr(database, "SessionLocal", sessionmaker(scratch))
@@ -1630,6 +1697,9 @@ def test_obligations_table_is_additive_on_existing_database(tmp_path, monkeypatc
         assert {fk["referred_table"] for fk in inspect(scratch).get_foreign_keys(table.name)} == {
             "funding_deadline_confirmations", "users"
         }
+        assert any(key["referred_table"] == revision.name
+                   and key["constrained_columns"] == ["obligation_id", "number"]
+                   for key in inspect(scratch).get_foreign_keys(withdrawal.name))
         keys = inspect(scratch).get_foreign_keys(revision.name)
         assert any(key["referred_table"] == "funding_deadline_comparisons"
                    and key["constrained_columns"] == ["before_id", "after_id"] for key in keys)
