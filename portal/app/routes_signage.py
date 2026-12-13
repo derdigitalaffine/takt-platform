@@ -18,7 +18,7 @@ from .calendar_models import Calendar, CalendarEvent
 from .signage_models import (SignageBuilding, SignageDevice, SignageFloor, SignageLink,
                              SignageOffice, SignageRoom, SignageScreen, SignageRevision,
                              SignageWayNode, SignageWayEdge, SignageDisplayAnchor, SignagePassiveConfig,
-                             SignagePublicDestination, SignageDestinationOverride, SignageSpecial,
+                             SignagePublicDestination, SignageDestinationOverride, SignageInternalFloorTarget, SignageSpecial,
                              SignageDeviceTelemetry)
 
 class _RedactSignageLinks(logging.Filter):
@@ -174,6 +174,13 @@ def signage_edit(sid: int, request: Request, user: User = Depends(manage_user), 
     candidate_building = passive_config.building_id if passive_config and screen.kind in signage_passive.KINDS else None
     destinations = db.execute(signage_passive.destination_rows(db, screen, candidate_building).order_by(
         SignageBuilding.name, SignageFloor.level, SignageRoom.number)).all()
+    from .signage_offices import display_scope
+    floor_choices = signage_passive.private_floor_room_choices(db, screen, passive_config)
+    private_floor_targets = None
+    if floor_choices is not None and display_scope(db, screen, public=False, viewer=user) == "internal":
+        selected = select(SignageInternalFloorTarget.room_id).where(SignageInternalFloorTarget.screen_id == sid)
+        private_floor_targets = db.execute(floor_choices.add_columns(SignageRoom.id.in_(selected)).order_by(
+            SignageRoom.number, SignageRoom.id)).all()
     source_calendars = [cal for cal in db.scalars(select(Calendar).where(
         Calendar.source == "free").order_by(Calendar.title)) if calendars.access(db, user, cal)]
     specials = list(db.scalars(select(SignageSpecial).where(SignageSpecial.screen_id == sid)
@@ -206,6 +213,7 @@ def signage_edit(sid: int, request: Request, user: User = Depends(manage_user), 
     return render(request, "signage_editor.html", user, screen=screen, widgets=signage.WIDGETS,
         passive_config=passive_config, passive_kinds=signage_passive.KINDS, facings=signage_passive.FACINGS,
         arrows=signage_passive.ARROWS, destinations=destinations, presets=signage_passive.PRESETS,
+        private_floor_targets=private_floor_targets,
         buildings=list(db.scalars(select(SignageBuilding).where(SignageBuilding.active.is_(True)).order_by(SignageBuilding.name))),
         floors=list(db.scalars(select(SignageFloor).order_by(SignageFloor.level))),
         overrides=list(db.scalars(select(SignageDestinationOverride).where(SignageDestinationOverride.screen_id == sid))),
@@ -929,6 +937,38 @@ async def signage_publish_destination(room_id: int, request: Request, user: User
     db.commit()
     flash(request, "Raumfreigabe gespeichert.")
     return redirect("/signage/buildings")
+
+
+@app.post("/signage/{sid:int}/internal-floor-target", dependencies=[Depends(check_csrf)])
+async def signage_internal_floor_target(sid: int, request: Request, user: User = Depends(manage_user),
+                                       db: Session = Depends(get_db)):
+    from .signage_offices import display_scope
+
+    screen = _screen(db, sid)
+    config = db.get(SignagePassiveConfig, sid)
+    choices = signage_passive.private_floor_room_choices(db, screen, config)
+    if choices is None or display_scope(db, screen, public=False, viewer=user) != "internal":
+        raise HTTPException(404)
+    form = await request.form()
+    ids, actions = form.getlist("room_id"), form.getlist("action")
+    if (len(ids) != 1 or not isinstance(ids[0], str) or not re.fullmatch(r"[1-9][0-9]{0,9}", ids[0])
+            or actions not in (["add"], ["remove"])):
+        raise HTTPException(422, "Genau einen Raum und eine Aktion auswählen.")
+    room_id = int(ids[0])
+    if not db.execute(choices.where(SignageRoom.id == room_id)).first():
+        raise HTTPException(422, "Der benannte Raum gehört nicht zum internen Anzeigebereich.")
+    entry = db.get(SignageInternalFloorTarget, (sid, room_id))
+    if actions == ["remove"] and entry:
+        db.delete(entry)
+    elif actions == ["add"] and not entry:
+        db.add(SignageInternalFloorTarget(screen_id=sid, room_id=room_id))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Auswahl wurde geändert. Bitte Studio neu laden.") from None
+    flash(request, "Interne Zielauswahl gespeichert. Raumfreigaben und Personennamen bleiben unverändert.")
+    return redirect(f"/signage/{sid}/edit#internal-floor-targets")
 
 
 @app.post("/signage/{sid:int}/destination", dependencies=[Depends(check_csrf)])

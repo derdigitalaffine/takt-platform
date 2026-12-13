@@ -184,6 +184,13 @@ class SignagePublicDestination(Base):
     label: Mapped[str] = mapped_column(String(120), default="")
 
 
+class SignageInternalFloorTarget(Base):
+    """Explicit marker for a private floor preview, never a public release."""
+    __tablename__ = "signage_internal_floor_targets"
+    screen_id: Mapped[int] = mapped_column(ForeignKey("signage_screens.id", ondelete="CASCADE"), primary_key=True)
+    room_id: Mapped[int] = mapped_column(ForeignKey("signage_rooms.id", ondelete="CASCADE"), primary_key=True)
+
+
 class SignageDestinationOverride(Base):
     __tablename__ = "signage_destination_overrides"
     screen_id: Mapped[int] = mapped_column(ForeignKey("signage_screens.id", ondelete="CASCADE"), primary_key=True)
