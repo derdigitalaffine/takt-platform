@@ -21,7 +21,8 @@ from .funding_models import (
     FundingDeadlineComparison, FundingDeadlineComparisonWithdrawal, FundingDeadlineCorrection,
     FundingDeadlineConfirmation, FundingDeadlineConfirmationWithdrawal, FundingDeadlineDraft, FundingDeadlineReview,
     FundingEvidenceDraft,
-    FundingEvent, FundingObligation, FundingObligationSourceRevision, FundingProcedure, FundingProject,
+    FundingEvent, FundingObligation, FundingObligationSourceRevision, FundingObligationSourceWithdrawal,
+    FundingProcedure, FundingProject,
 )
 from .main import app, check_csrf, current_user, enabled_modules, flash, get_db, redirect, render
 
@@ -37,6 +38,7 @@ OBLIGATION_FORM_MAX_AGE = 3600
 DATE_WITHDRAW_REASONS = {"wrong_date": "Falsches Datum festgehalten",
                          "wrong_evidence": "Beleg oder Fundstelle falsch zugeordnet",
                          "needs_review": "Fachliche Prüfung erneut erforderlich"}
+OBLIGATION_WITHDRAW_REASONS = {key: DATE_WITHDRAW_REASONS[key] for key in ("wrong_evidence", "needs_review")}
 DMS_FILE_PATH = re.compile(r"/dms/r/([1-9][0-9]{0,17})/files/([1-9][0-9]{0,17})")
 DMS_DIGEST = re.compile(r"[0-9a-f]{64}")
 EVIDENCE_PATH = ROOT + "/{project_id}/verfahren/{procedure_id}/belege"
@@ -99,6 +101,13 @@ def detail(request, user, db, scope, project, **values):
             FundingObligationSourceRevision.obligation_id.in_(visible_obligation_ids)
         ).order_by(FundingObligationSourceRevision.number)):
             revisions_by_obligation.setdefault(row.obligation_id, []).append(row)
+    source_withdrawals = {}
+    if visible_obligation_ids:
+        source_withdrawals = {(row.obligation_id, row.number): row.reason for row in db.scalars(
+            select(FundingObligationSourceWithdrawal).where(
+                FundingObligationSourceWithdrawal.obligation_id.in_(visible_obligation_ids)
+            )
+        )}
     comparison_history = {}
     obligation_source_links = {}
     for pid, pairs in evidence.items():
@@ -124,10 +133,13 @@ def detail(request, user, db, scope, project, **values):
                     break
                 tail = revision.after_id
                 seen.add(tail)
-                links.append((number, pair[2], pair[1].citation))
-            # Never offer a branch or fall back after an inaccessible or superseded revision.
-            if len(links) == len(chain):
-                links.extend((None, query, after.citation) for before, after, query, withdrawn in history
+                reason = source_withdrawals.get((item.id, number))
+                links.append((number, pair[2], pair[1].citation, reason))
+                if reason:
+                    break
+            # Never offer a branch or fall back after an inaccessible or retracted revision.
+            if len(links) == len(chain) and (not links or not links[-1][3]):
+                links.extend((None, query, after.citation, None) for before, after, query, withdrawn in history
                              if before.id == tail and not withdrawn and after.id not in corrections
                              and after.id not in withdrawn_dates
                              and after.id not in seen)
@@ -141,6 +153,7 @@ def detail(request, user, db, scope, project, **values):
     return page(request, user, scope, project=project, procedures=procedures, events=events, assignees=assignees,
                 obligations=obligations, obligation_forms=obligation_forms, obligation_kinds=OBLIGATION_KINDS,
                 obligation_source_links=obligation_source_links,
+                obligation_withdraw_reasons=OBLIGATION_WITHDRAW_REASONS,
                 review_current=review_current,
                 procedure_names={p.id: p.program for p in procedures}, status_labels=funding.PROCEDURE_STATUSES,
                 evidence=evidence, evidence_kinds=DRAFT_TYPES,
@@ -797,6 +810,8 @@ def exact_obligation_comparison(db, user, procedure, values, comparison, *, save
             raise HTTPException(404)
         if key == pair:
             return obligation, revision, revision.number
+        if db.get(FundingObligationSourceWithdrawal, (obligation.id, revision.number), populate_existing=True):
+            raise HTTPException(409 if writing else 404)
         next_number += 1
         tail = key[1]
         seen.add(tail)
@@ -826,12 +841,18 @@ def funding_deadline_compare(project_id: UUID, procedure_id: UUID, request: Requ
             db, user, procedure, request.query_params, comparison,
             saved=saved, withdrawal=withdrawal, corrected=corrected,
         )
+    source_withdrawn = (db.get(FundingObligationSourceWithdrawal, (obligation.id, revision.number))
+                        if revision else None)
+    can_retract_source = bool(revision and not source_withdrawn and independent_review
+                             and latest_obligation_revision(db, obligation.id) == revision.number)
     record_source_allowed = bool(obligation and revision is None and independent_review
                                  and db.get(FundingDeadlineConfirmationWithdrawal, pair[1]) is None)
     response = page(request, user, scope, status=200 if comparison else 422, project=project,
                     comparison_procedure=procedure, comparison=comparison, comparison_saved=bool(saved),
                     comparison_obligation=obligation, comparison_source_recorded=bool(revision),
-                    comparison_source_number=next_number,
+                    comparison_source_number=next_number, comparison_source_withdrawn=source_withdrawn,
+                    comparison_can_retract_source=can_retract_source,
+                    obligation_withdraw_reasons=OBLIGATION_WITHDRAW_REASONS,
                     comparison_can_record_source=record_source_allowed,
                     comparison_can_confirm=independent_review and not corrected, comparison_withdrawal=withdrawal,
                     comparison_corrected=corrected,
@@ -906,6 +927,12 @@ async def funding_deadline_comparison_confirm(project_id: UUID, procedure_id: UU
 
 
 
+def latest_obligation_revision(db, obligation_id):
+    return db.scalar(select(func.max(FundingObligationSourceRevision.number)).where(
+        FundingObligationSourceRevision.obligation_id == obligation_id
+    ))
+
+
 @app.post(COMPARE_PATH + "/auflagenquelle", dependencies=[Depends(check_csrf)])
 async def funding_obligation_source_record(project_id: UUID, procedure_id: UUID, request: Request,
                                            user: User = Depends(current_user), db: Session = Depends(get_db)):
@@ -915,9 +942,15 @@ async def funding_obligation_source_record(project_id: UUID, procedure_id: UUID,
     if project.applicant_id not in scope.review:
         raise HTTPException(403)
     form = await request.form()
-    keys = ("version", "before", "after", "auflage", "csrf")
-    if set(form) != set(keys) or any(len(form.getlist(key)) != 1 or not isinstance(form[key], str) for key in keys):
+    keys = {"version", "before", "after", "auflage", "csrf"}
+    withdrawing = form.getlist("action") == ["withdraw"]
+    if withdrawing:
+        keys.update(("action", "withdrawal_reason"))
+    if set(form) != keys or any(len(form.getlist(key)) != 1 or not isinstance(form[key], str) for key in keys):
         raise HTTPException(422, "Genau eine Auflage und einen bestätigten Vergleich angeben.")
+    reason = form.get("withdrawal_reason") if withdrawing else None
+    if withdrawing and reason not in OBLIGATION_WITHDRAW_REASONS:
+        raise HTTPException(422, "Bitte einen Rücknahmegrund wählen.")
     version = project.version
     if form["version"] != str(version):
         raise HTTPException(409, "Vorhabenstand geändert. Bitte neu laden.")
@@ -948,10 +981,24 @@ async def funding_obligation_source_record(project_id: UUID, procedure_id: UUID,
         if db.get(FundingDeadlineConfirmationWithdrawal, after, populate_existing=True):
             raise HTTPException(409, "Die neue Belegangabe muss erneut geprüft werden.")
         oid = obligation.id
-        if current is None:
+        if withdrawing:
+            if current is None or latest_obligation_revision(db, oid) != current.number:
+                raise HTTPException(409, "Nur der letzte festgehaltene Quellenwechsel kann zurückgenommen werden.")
+            event = db.get(FundingObligationSourceWithdrawal, (oid, current.number), populate_existing=True)
+            if event is None:
+                db.add(FundingObligationSourceWithdrawal(obligation_id=oid, number=current.number,
+                                                         reason=reason, withdrawn_by_id=user.id))
+                db.commit()
+            elif event.reason != reason:
+                raise HTTPException(409, "Der Quellenwechsel ist bereits zurückgenommen.")
+            else:
+                db.rollback()
+        elif current is None:
             db.add(FundingObligationSourceRevision(obligation_id=oid, number=next_number, before_id=before,
                                                    after_id=after, confirmed_by_id=user.id))
             db.commit()
+        elif db.get(FundingObligationSourceWithdrawal, (oid, current.number), populate_existing=True):
+            raise HTTPException(409, "Der Quellenwechsel ist zurückgenommen. Bitte erneut fachlich prüfen.")
         else:
             db.rollback()
     except HTTPException:

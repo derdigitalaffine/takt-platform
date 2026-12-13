@@ -202,3 +202,21 @@ class FundingObligationSourceRevision(Base):
     after_id: Mapped[str] = mapped_column(String(32))
     confirmed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     confirmed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class FundingObligationSourceWithdrawal(Base):
+    """Append-only retraction of one recorded allocation, not of its shared comparison."""
+    __tablename__ = "funding_obligation_source_withdrawals"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ("obligation_id", "number"),
+            ("funding_obligation_source_revisions.obligation_id", "funding_obligation_source_revisions.number"),
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("reason IN ('wrong_evidence', 'needs_review')", name="ck_funding_obligation_withdrawal"),
+    )
+    obligation_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    number: Mapped[int] = mapped_column(Integer, primary_key=True)
+    reason: Mapped[str] = mapped_column(String(24))
+    withdrawn_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    withdrawn_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

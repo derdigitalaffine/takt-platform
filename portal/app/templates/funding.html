@@ -96,8 +96,29 @@
       <button class="btn btn-primary" type="submit">Diesen Vergleich bestätigen</button>
     </form>
     {% endif %}
-    {% if comparison_source_recorded %}
+    {% if comparison_source_withdrawn %}
+    <p class="mt-3 mb-0" role="status"><strong>Quellenwechsel zur Auflage zurückgenommen.</strong> Stand {{ comparison_source_number }} · {{ obligation_withdraw_reasons[comparison_source_withdrawn.reason] }}. Der Quellenstand muss erneut geklärt werden. Es wird kein früherer Beleg automatisch wieder gültig. Vergleich und Fristen bleiben unverändert.</p>
+    {% elif comparison_source_recorded %}
     <p class="mt-3 mb-0"><strong>Quellenwechsel zur Auflage festgehalten.</strong> Stand {{ comparison_source_number }}. Der bisherige Beleg bleibt nachvollziehbar. Es wurde keine Frist festgelegt.</p>
+    {% if comparison_can_retract_source %}
+    <details class="mt-3">
+      <summary class="py-2 fw-semibold">Rücknahme des Quellenwechsels vorbereiten</summary>
+      <p>Nur diese Zuordnung wird zurückgenommen. Der Vergleich, frühere Stände, Fristen und Aufgaben ändern sich nicht.</p>
+      <form method="post" class="d-grid gap-2" action="{{ root }}/{{ project.id }}/verfahren/{{ comparison_procedure.id }}/fristvergleich/auflagenquelle">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="version" value="{{ project.version }}">
+        <input type="hidden" name="before" value="{{ comparison[0][0].id }}">
+        <input type="hidden" name="after" value="{{ comparison[1][0].id }}">
+        <input type="hidden" name="auflage" value="{{ comparison_obligation.id }}">
+        <label for="obligation-withdrawal-reason">Grund für die Rücknahme</label>
+        <select id="obligation-withdrawal-reason" class="form-select" name="withdrawal_reason" required>
+          <option value="">Bitte wählen</option>
+          {% for key, label in obligation_withdraw_reasons.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+        </select>
+        <div><button name="action" value="withdraw" class="btn btn-outline-danger" type="submit">Quellenwechsel zur Auflage zurücknehmen</button></div>
+      </form>
+    </details>
+    {% endif %}
     {% elif comparison_can_record_source %}
     <form method="post" class="mt-3" action="{{ root }}/{{ project.id }}/verfahren/{{ comparison_procedure.id }}/fristvergleich/auflagenquelle">
       <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -292,8 +313,8 @@
                         {% for obligation in obligations[item.id] %}
                         <li id="obligation-{{ obligation.id }}" tabindex="-1" class="text-break">
                           <strong>{{ obligation.title }}</strong> · {{ obligation_kinds[obligation.kind] }} · Offen zu klären
-                          {% for number, query, citation in obligation_source_links.get(obligation.id, ()) %}
-                          <div><a href="{{ root }}/{{ project.id }}/verfahren/{{ procedure.id }}/fristvergleich?{{ query }}&amp;auflage={{ obligation.id }}">{{ "Festgehaltenen Quellenwechsel ansehen:" if number else "Änderungsbescheid vergleichen:" }} {{ citation }}</a>{% if number %} · Stand {{ number }}{% endif %}</div>
+                          {% for number, query, citation, reason in obligation_source_links.get(obligation.id, ()) %}
+                          <div><a href="{{ root }}/{{ project.id }}/verfahren/{{ procedure.id }}/fristvergleich?{{ query }}&amp;auflage={{ obligation.id }}">{{ "Festgehaltenen Quellenwechsel ansehen:" if number else "Änderungsbescheid vergleichen:" }} {{ citation }}</a>{% if number %} · Stand {{ number }}{% endif %}{% if reason %} · <strong>Zurückgenommen. Quellenstand neu klären.</strong>{% endif %}</div>
                           {% endfor %}
                         </li>
                         {% endfor %}
