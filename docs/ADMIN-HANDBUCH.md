@@ -1186,19 +1186,36 @@ chmod 750 data && chmod 700 data/portal data/caddy/data
 
 ## Sicherung und Wiederherstellung
 
-**Was sichern?** Den Ordner `data/portal/` (Datenbank mit Benutzern, Meetings, Kurzlinks, Formularen und Antworten; MP3-Dateien; Logo; Formular-Uploads; Ablage/DMS), `data/caddy/` (Zertifikate) und die Datei `.env`. Bei Bedarf zusätzlich `data/recordings/` (Videos).
+Eine intakte SQLite-Datei ist noch keine vollständige TAKT-Sicherung. Sichern Sie Datenbank, zugehörige Dateien, Konfiguration und Schlüssel aus **einem nachgewiesenen Wiederherstellungspunkt**. Im Folgenden ist `data/` der Standard: Entscheidend ist der tatsächlich konfigurierte Hostpfad `CONFIG` und die Zuordnung zum Pfad **im Container**.
 
-**Sauber sichern (Datenbank im laufenden Betrieb):**
+| Installationsumfang | Sicherungsumfang und Prüfung |
+| --- | --- |
+| Portal in jedem Profil | `data/portal/` → `/data`: konsistenter SQLite-Snapshot und persistente Dateien, z. B. DMS, Formular- und Rechtstextanlagen, Ressourcenfotos, Branding und ggf. MP3 unter `/data/audio/`. Zusätzlich `data/caddy/` plus passende `.env`, Compose-Dateien und profilbezogene Konfiguration bzw. dauerhafte Zusatzspeicher. |
+| Konferenzprofil | Zusätzlich die tatsächlich verwendeten Jitsi-/Prosody-Konfigurations- und Dauerdateien sowie `data/portal-chat/` → `/portal-chat`, wenn nicht übernommene Chat- oder Umfragedaten Teil des zulässigen Wiederherstellungsumfangs sind. Die Portal-Raumliste unter `/portal-rooms` wird aus der Datenbank erzeugt. Laufende Sitzungen und flüchtige Zustände sind kein Bestandteil einer normalen Datensicherung. |
+| Aufzeichnungsprofil oder noch aufbewahrte Aufnahmen | Zusätzlich `data/recordings/` → `/recordings` im Portal. MP4 und MP3 über ihre regulären Downloads prüfen; der interne Pfad muss zu den in der Datenbank gespeicherten Pfaden passen. Den Hostpfad dürfen Sie ändern, wenn die Container-Zuordnung gleich bleibt. Chatprotokoll und Transkript einer abgeschlossenen Aufnahme können trotz fehlender Medien verfügbar sein. |
+| Zusätzliche Module oder eigene Einbindungen | Eigene dauerhafte Volumes, Konfigurationsdateien, getrennte Schlüssel und ggf. externe Originalspeicher je Profil erfassen. Der mitgelieferte flüchtige Qdrant-Index ist neu aufzubauen, nicht aus einer Dateikopie wiederherzustellen. Rebuild und Treffer-/Rechtesteuerung getrennt prüfen. |
 
-```bash
-docker compose exec portal python -c "import sqlite3; s=sqlite3.connect('/data/portal.db'); d=sqlite3.connect('/data/backup.db'); s.backup(d)"
-```
+### Konsistent sichern
 
-Danach `data/portal/backup.db` sowie die Ordner `data/portal/audio/`, `data/portal/forms/`, `data/portal/dms/`, `data/portal/resources/` und `data/portal/branding/` wegkopieren, am einfachsten alles mit `rsync -a data/portal/ /pfad/zur/sicherung/`.
+- Abgleichen, welche Speicher die **tatsächlich gestartete** Installation nutzt. Commit bzw. Release, wirksames Compose-Profil, Host- und Container-Zuordnung, Schlüsselreferenz ohne Schlüsselwert sowie UTC-Zeitpunkt im geschützten Sicherungsjournal festhalten.
+- Für einen konsistenten Stand zusammengehöriger Daten und Dateien die schreibenden Dienste und Aufnahmen in einem vereinbarten Wartungsfenster kontrolliert anhalten oder einen koordinierten und praktisch geprüften Snapshot aller beteiligten Speicher einsetzen. Ein SQLite-Online-Backup liefert nur für die Datenbank einen konsistenten Stand. Ein anschließendes Kopieren im laufenden Betrieb garantiert keinen gemeinsamen Zeitpunkt mit Dateien.
+- SQLite über die Backup-API als neue Snapshot-Datei sichern, nicht die laufende `portal.db` als einzelne Datei kopieren: bestätigte Änderungen können noch im WAL stehen. Bei der Dateisicherung den kanonischen Datenbank-Snapshot im Manifest eindeutig benennen. Eine betriebswarme `portal.db`, `portal.db-wal`, `portal.db-shm` oder alte `backup.db` nicht als Ersatz für den Snapshot ins Wiederherstellungsset übernehmen.
+- Datenbankintegrität sowie Anzahl, Größe und SHA-256 der dauerhaft zu erhaltenden Dateien festhalten. Schlüssel, Sicherungen und Protokolle nicht in öffentliche Ablagen kopieren. Geschützte Sicherung, Schlüsselzugriff und Wiederherstellungsrechte getrennt absichern.
+- Den **tatsächlich geplanten** Sicherungsweg prüfen: reguläre Zeitsteuerung und Dienstidentität, nachweislich erzeugter neuer vollständiger Sicherungssatz, Erfolg bzw. sichtbarer Fehler in der Überwachung. Ein manuell gestartetes Backup beweist keinen erfolgreichen geplanten Lauf.
 
-**Wiederherstellen:** `docker compose down`, gesicherten Ordner `data/portal/` zurückkopieren (`backup.db` als `portal.db`), dieselbe `.env` verwenden, `docker compose up -d`.
+### Auf einem separaten Testhost wiederherstellen und abnehmen
 
-> Die `.env` muss **dieselbe** sein wie zum Zeitpunkt der Sicherung (besonders `PORTAL_SECRET_KEY`). Sonst sind gespeicherte Passwörter (SMTP, IMAP), der SpeechMind-Key und die Authenticator-Schlüssel der Zwei-Faktor-Anmeldung unlesbar. Mail-Zugänge und Key müssen dann neu eingegeben, die Zwei-Faktor-Anmeldung aller Personen zurückgesetzt werden.
+1. **Ziel isolieren.** Separater Testhost mit leerem Ziel und demselben dokumentierten Softwarestand und Installationsprofil. Ausschließlich synthetische Testdaten nutzen. DNS, Mailversand, Webhooks, externe KI-/Transkriptionsdienste und weitere produktive Integrationen nicht auf echte Ziele zeigen lassen. Auf keinen Fall eine Bestandsdatenbank überschreiben oder mit vorgefundenen WAL-/SHM-Dateien starten.
+2. **Satz vollständig einspielen.** Beim stillstehenden Teststack den verifizierten Snapshot als `/data/portal.db`, die Dateien an ihre dokumentierten Mounts und die passende geschützte Konfiguration einspielen. Berechtigungen der Dateispeicher prüfen. Geschützte Inhalte nur mit den zu diesem Sicherungspunkt passenden Originalschlüsseln prüfen, einschließlich `PORTAL_SECRET_KEY` und ggf. separatem Modulschlüssel. Schlüsselwerte nie in das Abnahmeprotokoll übernehmen; fehlende oder falsche Schlüssel sind ein Abnahmefehler, kein Anlass für pauschale Konto- oder Schlüsseländerungen.
+3. **Fachlich prüfen.** `integrity_check` und `foreign_key_check` auf der wiederhergestellten SQLite-Datenbank ausführen. Dateianzahl und Prüfsummen gegen das Sicherungsmanifest vergleichen. Mit regulärer Testanmeldung Dateien tatsächlich herunterladen: DMS-Datei, Formular-/Rechtstextanlage und, falls enthalten, MP3/MP4 und gespeichertes Chatprotokoll/Transkript. Mit den passenden Rechten einen geschützten Formularentwurf öffnen und mit einem Testkonto ohne diese Rechte den verweigerten Zugriff bestätigen. Pro Profil bei vorhandenen Funktionen: Ressourcenbild, Portal-Raumliste sowie ggf. vollständigen Index-Neuaufbau überprüfen. `/healthz` und `/readyz` allein belegen weder vorhandene Dateien noch deren Integrität.
+4. **Zeiten und Rückfall dokumentieren.** Startzeit `t0` für den gewählten simulierten Ausfall, UTC-Zeitpunkt des jüngsten nachweislich vollständig wiederhergestellten konsistenten Stands `t1`, abgeschlossene fachliche Abnahme `t2` protokollieren. Datenverlustfenster (RPO) = `t0 − t1`; Wiederanlaufzeit (RTO) = `t2 − t0`. Bei alten oder fehlenden Artefakten nur den tatsächlich abgedeckten Stand bewerten. Pilotziele sind höchstens 24 Stunden RPO und 4 Stunden RTO, keine SLA. Betreiberfreigabe, fehlgeschlagene Stichproben und Rückfall auf die unveränderte Bestandsinstallation ausdrücklich festhalten. Die Übung ändert oder aktiviert keine Produktivinstallation.
+
+| Abnahmeprotokoll (ohne Geheimnisse oder Personendaten) | Eintrag |
+| --- | --- |
+| Release/Commit, Profil, getrenntes Testziel, zuständige Betriebsrolle | … |
+| Geplanter Backup-Lauf, Sicherungs-ID, Zeitgrenze, Integrität/Dateiprüfsummen | … |
+| Rollen-/Download-/Entwurfsstichproben nach Profil, fehlende Komponenten | … |
+| `t0`, `t1`, `t2`, gemessene Zeiten, Rückfall, dokumentierte Betreiberentscheidung | … |
 
 ## Speicherplatz
 
