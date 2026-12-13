@@ -13,7 +13,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from . import resources
-from .resource_room_bundles import load_bundle
+from .resource_room_bundles import list_valid_bundles, load_bundle
 from .db import Base, LawText, Resource, ResourceTariff, to_local, utcnow
 
 STATES = {"fixed": "Festbetrag", "free": "Unentgeltlich", "manual": "Manuell prüfen"}
@@ -65,6 +65,10 @@ _TARIFF_SCOPE_INDEX = Index("uq_resource_tariff_scope", ResourceTariff.resource_
                             ResourceTariff.id, unique=True)
 
 
+def bundle_room_key(bundle_id: int) -> str:
+    return f"bundle:{bundle_id}"
+
+
 class ResourceBundlePriceRule(_PriceRuleData, Base):
     __tablename__ = "resource_bundle_price_rules"
     __table_args__ = (
@@ -92,7 +96,7 @@ class ResourceBundlePriceRule(_PriceRuleData, Base):
 
     @property
     def room_key(self):
-        return f"bundle:{self.bundle_id}"
+        return bundle_room_key(self.bundle_id)
 
 
 @event.listens_for(ResourceBundlePriceRule.__table__, "before_create")
@@ -112,7 +116,7 @@ class ResourceBookingRentReview(Base):
     rule_revision: Mapped[str] = mapped_column(String(64))
     revision: Mapped[str] = mapped_column(String(64))
     tariff_id: Mapped[int]
-    room_key: Mapped[str] = mapped_column(String(20))
+    room_key: Mapped[str] = mapped_column(String(32))
     usage: Mapped[str] = mapped_column(String(80))
     day: Mapped[str] = mapped_column(String(10))
     amount_cents: Mapped[int]
@@ -344,7 +348,7 @@ def _exact_bundle_selection(db, res, bundle_id, data):
     if (type(bundle_id) is not int or not 1 <= bundle_id < 2**63
             or "room_key" in data or load_bundle(db, res.id, bundle_id) is None):
         raise ValueError("Bitte genau ein vorhandenes Bündel dieser Ressource wählen.")
-    key = f"bundle:{bundle_id}"
+    key = bundle_room_key(bundle_id)
     return _selection(res, data | {"room_key": key}, {key})
 
 
@@ -463,6 +467,41 @@ def quote_reviewed_day(db, res, data, rules, sources, *, fingerprints=None, excl
                     "source_locator": exact["source_locator"]}
 
 
+def native_request_rooms(db, res):
+    """Use the existing room model and only configured, consistent bundles."""
+    choices = room_choices(res)
+    names = {unit.id: unit.name for unit in res.parts}
+    configured = select(ResourceBundlePriceRule.bundle_id).where(
+        ResourceBundlePriceRule.resource_id == res.id
+    ).distinct()
+    for bundle in list_valid_bundles(db, res.id, configured):
+        if set(bundle.room_unit_ids) <= names.keys():
+            choices[bundle_room_key(bundle.id)] = "Raumbündel: " + " + ".join(names[i] for i in bundle.room_unit_ids)
+    return choices
+
+
+def _quote_bundle_request(db, res, bundle, selected, day, persons):
+    result, rule = _resolve_selected(res, {"am": day}, _bundle_rules(db, res, bundle.id),
+                                     source_choices(db, res), selected)
+    amount = result.get("amount_cents")
+    if (rule is None or type(amount) is not int or
+            not ((rule.state == "fixed" and amount > 0) or (rule.state == "free" and amount == 0))):
+        return None
+    ids = bundle.room_unit_ids
+    quote = resources.quote(db, res, {"mode": "day", "date_from": day, "date_to": day,
+                                    "units": list(map(str, ids)), "tariff": str(rule.tariff_id), "persons": persons},
+                            staff=True, exact_day_rent=(ids, rule.tariff_id, amount))
+    if quote["unit_ids"] != set(ids):
+        return None
+    identity = ("bundle-day-v1", res.id, bundle.id, ids, rule.id, rule.tariff_id, rule.usage_key,
+                rule.state, amount, rule.valid_from, rule.valid_until, rule.law_id,
+                rule.source_anchor, rule.source_locator, rule.source_digest)
+    rule_revision = sha256(json.dumps(identity, ensure_ascii=False).encode("utf-8")).hexdigest()
+    return quote | {"rule_id": rule.id, "rule_revision": rule_revision, "law_id": rule.law_id,
+                    "source_anchor": rule.source_anchor, "source_digest": rule.source_digest,
+                    "source_locator": rule.source_locator}
+
+
 def quote_native_request(db, res, values, actor_id):
     """Price a new staff request with a canonical exact rent quote, never a fallback."""
     from . import res_wait
@@ -470,7 +509,18 @@ def quote_native_request(db, res, values, actor_id):
     day = when(values["am"])
     if day < to_local(utcnow()).date().isoformat() or day == date.max.isoformat():
         raise ValueError("Bitte einen anstehenden Nutzungstag wählen.")
-    tariff_id, room, usage, usage_key = selection(res, values)
+    room_option = values.get("room_key", "")
+    match = re.fullmatch(r"bundle:([1-9][0-9]{0,18})", room_option)
+    bundle = None
+    if match:
+        bundle_id = int(match[1])
+        bundle = load_bundle(db, res.id, bundle_id) if bundle_id < 2**63 else None
+        if bundle is None:
+            raise ValueError("Das ausgewählte Raumbündel ist nicht verfügbar.")
+        selected = _selection(res, values, {bundle_room_key(bundle.id)})
+    else:
+        selected = selection(res, values)
+    tariff_id, room, usage, usage_key = selected
     tariff = next(row for row in res.tariffs if row.id == tariff_id)
     if tariff.needs_proof:
         raise ValueError("Tarife mit Nachweispflicht können in diesem Ablauf noch nicht verwendet werden.")
@@ -481,7 +531,8 @@ def quote_native_request(db, res, values, actor_id):
         raise ValueError("Bitte die Personenzahl für die Pflichtzuschläge angeben.")
     data = {"mode": "day", "date_from": day, "room_scope": "whole" if room == "all" else "unit",
             "units": [] if room == "all" else [room], "tariff": str(tariff_id), "usage": usage, "persons": persons}
-    quote = quote_reviewed_day(db, res, data, list_rules(db, res), source_choices(db, res))
+    quote = (_quote_bundle_request(db, res, bundle, selected, day, persons) if bundle is not None
+             else quote_reviewed_day(db, res, data, list_rules(db, res), source_choices(db, res)))
     if not quote:
         raise ValueError("Kein eindeutig belegter Buchungspreis für diese Auswahl. Die Anfrage wird nicht angelegt.")
     if not quote["ok"]:
@@ -520,6 +571,7 @@ def has_native_request_price(db, booking):
 def can_review_request(booking):
     """The pilot cannot reinterpret grouped, settled, or non-day requests."""
     return (booking.status == "requested" and booking.mode == "day" and booking.tariff_id is not None
+            and "," not in (booking.unit_ids or "")
             and not (booking.group_ref or booking.series_id or booking.club_id or booking.billing
                      or booking.payment_id or booking.deposit_payment_id or booking.billed_payment_id))
 

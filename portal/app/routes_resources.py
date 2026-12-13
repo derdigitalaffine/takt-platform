@@ -1562,7 +1562,7 @@ def _priced_request_resource(db, rid, user):
 
 def _priced_request_page(request, db, user, res, values, *, quote=None, error="", status=200):
     response = render(request, "resource_priced_request.html", user, res=res, values=values, quote=quote,
-                      error=error, money=pay.money, rooms=price_rules.room_choices(res),
+                      error=error, money=pay.money, rooms=price_rules.native_request_rooms(db, res),
                       has_person_price=rs.needs_persons(res), when=rs.when_text)
     response.headers["Cache-Control"] = "no-store"
     response.headers["Referrer-Policy"] = "no-referrer"
