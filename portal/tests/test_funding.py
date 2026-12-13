@@ -1569,14 +1569,40 @@ def test_obligation_uses_authorized_current_source_and_is_idempotent(
         assert denied_withdraw.status_code == 404 and "Eigenständiger Nachweis XYZ" not in denied_withdraw.text
         assert db.get(FundingObligationSourceWithdrawal, (obligation_id, 2)) is None
         (location / amendment_file.file).write_bytes(payload)
-        first_withdraw = review.post(revision_url, data=withdraw, follow_redirects=False)
-        same_withdraw = review.post(revision_url, data=withdraw, follow_redirects=False)
-        assert first_withdraw.status_code == same_withdraw.status_code == 303
-        assert first_withdraw.headers["location"] == same_withdraw.headers["location"]
-        assert review.post(revision_url, data=dict(withdraw, withdrawal_reason="needs_review")).status_code == 409
+        # Both sessions load the same reviewed stand while it is still active.
+        # Distinct reasons compete; two audit records or an overwritten reason
+        # would both be wrong even if the second client saw a redirect.
+        second_session = other_review.get(comparison_url, params=continuation)
+        assert action_name in second_session.text
+        other_withdraw = dict(withdraw, csrf=csrf_of(second_session.text), withdrawal_reason="needs_review")
+        withdrawal_commands = ((review, withdraw), (other_review, other_withdraw))
+        race = Barrier(2, timeout=8)
+        entry = local()
+        arrived.clear()
+        with monkeypatch.context() as scoped:
+            scoped.setattr(routes_funding, "project_for", sync_requests)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                tasks = [pool.submit(c.post, revision_url, data=data, follow_redirects=False)
+                         for c, data in withdrawal_commands]
+                results = [task.result(timeout=15) for task in tasks]
+        codes = [response.status_code for response in results]
+        assert len(arrived) == 2 and arrived[0] == arrived[1]
+        assert sorted(codes) == [303, 409], codes
+        winner, loser = codes.index(303), codes.index(409)
+        winning_reason = withdrawal_commands[winner][1]["withdrawal_reason"]
+        losing_client, losing_form = withdrawal_commands[loser]
+        same_withdraw = losing_client.post(revision_url, data=dict(losing_form, withdrawal_reason=winning_reason),
+                                           follow_redirects=False)
+        assert same_withdraw.status_code == 303
+        assert same_withdraw.headers["location"] == results[winner].headers["location"]
+        assert losing_client.post(revision_url, data=losing_form).status_code == 409
         assert review.post(revision_url, data=continued_form).status_code == 409
-        withdrawal_event = db.get(FundingObligationSourceWithdrawal, (obligation_id, 2))
-        assert withdrawal_event.reason == "wrong_evidence" and withdrawal_event.withdrawn_by_id == users[3].id
+        db.expire_all()
+        withdrawal_event = db.scalars(select(FundingObligationSourceWithdrawal).where(
+            FundingObligationSourceWithdrawal.obligation_id == obligation_id,
+        )).one()
+        assert withdrawal_event.number == 2 and withdrawal_event.reason == winning_reason
+        assert withdrawal_event.withdrawn_by_id == users[3].id
         assert db.get(FundingObligationSourceWithdrawal, (obligation_id, 1)) is None
         assert db.get(FundingDeadlineComparisonWithdrawal, (amended_date.id, alternative_date.id)) is None
         standalone = {key: value for key, value in continuation.items() if key != "auflage"}
