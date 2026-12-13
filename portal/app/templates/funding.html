@@ -50,6 +50,12 @@
   <section class="card card-body mb-3">
     {% if comparison %}
     <p>Die Reihenfolge wurde von Ihnen gewählt. Auch eine Bestätigung dieses Vergleichs legt keine wirksame Frist fest.</p>
+    {% if comparison_obligation %}
+    <div class="alert alert-info">
+      <strong>Quellenvergleich zur Auflage: {{ comparison_obligation.title }}</strong>
+      <p class="mb-0">Hier prüfen Sie die bisherigen und die neuen Belegangaben. Diese Ansicht ändert weder die Auflage noch eine Frist.</p>
+    </div>
+    {% endif %}
     {% set before_issued = comparison[0][1].issued_on %}
     {% set after_issued = comparison[1][1].issued_on %}
     {% if before_issued and after_issued and before_issued > after_issued %}
@@ -90,7 +96,7 @@
       <button class="btn btn-primary" type="submit">Diesen Vergleich bestätigen</button>
     </form>
     {% endif %}
-    {% if comparison_can_withdraw %}
+    {% if comparison_can_withdraw and not comparison_obligation %}
     <details class="mt-3">
       <summary class="py-2 fw-semibold">Rücknahme vorbereiten</summary>
       <p>Die ursprüngliche Bestätigung bleibt nachvollziehbar. Beide Abschriften und alle Fristen bleiben unverändert.</p>
@@ -273,6 +279,9 @@
                         {% for obligation in obligations[item.id] %}
                         <li id="obligation-{{ obligation.id }}" tabindex="-1" class="text-break">
                           <strong>{{ obligation.title }}</strong> · {{ obligation_kinds[obligation.kind] }} · Offen zu klären
+                          {% for before, after, query, withdrawn in comparison_history.get(procedure.id, ()) if before.id == item.id and not withdrawn and not corrections.get(after.id) %}
+                          <div><a href="{{ root }}/{{ project.id }}/verfahren/{{ procedure.id }}/fristvergleich?{{ query }}&amp;auflage={{ obligation.id }}">Änderungsbescheid vergleichen: {{ after.citation }}</a></div>
+                          {% endfor %}
                         </li>
                         {% endfor %}
                       </ul>
