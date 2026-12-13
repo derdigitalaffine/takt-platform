@@ -697,3 +697,34 @@ def test_external_dotted_reference_uses_authorized_source_not_raw_permalink():
     result = client().get("/recht/beispiel-verweis")
     assert "Verweis BeispielEXT Art. 2.2." in result.text
     assert 'href="/recht/beispiel-extern' not in result.text
+
+
+def test_admin_level_filter_accepts_all_after_a_specific_level():
+    with SessionLocal() as db:
+        parent = LawLevel(name="Filter-Mustergemeinde", kind="og")
+        peer = LawLevel(name="Andere Mustergemeinde", kind="og")
+        db.add_all([parent, peer])
+        db.flush()
+        child = LawLevel(name="Filter-Musterverband", kind="zv", parent_id=parent.id)
+        db.add(child)
+        db.commit()
+        parent_id, peer_id, child_id = parent.id, peer.id, child.id
+
+    make_law("filter-parent", "# Musterregelung A\n\n## § 1 Text\n\nA", level_id=parent_id)
+    make_law("filter-child", "# Musterregelung B\n\n## § 1 Text\n\nB", level_id=child_id)
+    make_law("filter-peer", "# Musterregelung C\n\n## § 1 Text\n\nC", level_id=peer_id)
+    c = editor()
+    filtered = c.get("/laws", params={"level": parent_id})
+    assert filtered.status_code == 200
+    assert "/recht/filter-parent" in filtered.text and "/recht/filter-child" in filtered.text
+    assert "/recht/filter-peer" not in filtered.text
+    assert c.get("/laws?level=").status_code == 200
+    assert '<a class="btn btn-sm btn-outline-secondary" href="/laws">Alle Ebenen anzeigen</a>' in filtered.text
+    for url in ("/laws", "/laws?level="):
+        unfiltered = c.get(url)
+        assert unfiltered.status_code == 200
+        assert 'name="level"' in unfiltered.text and 'type="submit">Filtern' in unfiltered.text
+        assert "Alle Ebenen anzeigen</a>" not in unfiltered.text
+        assert all(f"/recht/filter-{suffix}" in unfiltered.text for suffix in ("parent", "child", "peer"))
+    assert c.get("/laws?level=keine-ebene").status_code == 422
+    assert client().get("/laws?level=").status_code in (303, 401, 403)
