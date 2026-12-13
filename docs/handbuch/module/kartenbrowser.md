@@ -55,6 +55,10 @@ Unter **Meine Karten** kann der Eigentümer eine Karte intern für einzelne Benu
 
 Formularersteller können bei Kartenfeldern mit erlaubten Flächen **Öffentliche Flurstücke suchen und übernehmen** aktivieren. Ausgewählte Flächen werden mit Kennzeichen, Quelle und Abrufzeit in der Antwort gespeichert und über die bestehenden Antrags- und Ablagewege weitergeführt. JSON und die Geometriespalte der CSV erhalten diese Angaben. Die Anzahl der Teilflächen zählt gegen das Limit des Feldes. Übernommene Katasterflächen lassen sich nicht durch Ziehen von Eckpunkten verfälschen; freie Zeichnungen bleiben verfügbar.
 
+## Planansicht: Rechtstext zum Stichtag finden
+
+Bei einer aus dem Rechtsbereich geöffneten Planansicht führt **Rechtstext dieser Fassung lesen** zu genau der angezeigten Fassung. Über **Stichtag** und **Fassung zum Stichtag suchen** öffnest du den zu diesem Datum belegten Rechtstext. Wenn keine eindeutige Fassung vorliegt, siehst du einen Hinweis statt einer ersatzweise ausgewählten Fassung. Zur Karte gelangst du aus dem Rechtstext, sofern für diese Fassung eine Karte hinterlegt ist. Die Suche beurteilt nicht die Geltung für ein einzelnes Grundstück oder den Stand eines externen Kartendienstes.
+
 ## Hilfe, Rechte und weiterführende Informationen
 
 - [Allgemeine Bedienung, Sicherheit und Problemlösung](../grundlagen.md)
