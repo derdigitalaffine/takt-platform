@@ -7,12 +7,14 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from hashlib import sha256
 
-from sqlalchemy import ForeignKey, Index, String, UniqueConstraint, func, select
+from sqlalchemy import (
+    CheckConstraint, ForeignKey, ForeignKeyConstraint, Index, String, UniqueConstraint, event, func, select, update,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from . import resources
-from . import resource_room_bundles  # noqa: F401 – register additive exact room-set tables
-from .db import Base, LawText, to_local, utcnow
+from .resource_room_bundles import load_bundle
+from .db import Base, LawText, Resource, ResourceTariff, to_local, utcnow
 
 STATES = {"fixed": "Festbetrag", "free": "Unentgeltlich", "manual": "Manuell prüfen"}
 MAX_RULES = 250
@@ -23,14 +25,7 @@ AMOUNT = re.compile(r"[0-9]{1,7}(?:[,.][0-9]{1,2})?")
 ISO = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
-class ResourcePriceRule(Base):
-    __tablename__ = "resource_price_rules"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    resource_id: Mapped[int] = mapped_column(ForeignKey("resources.id", ondelete="CASCADE"), index=True)
-    # NO ACTION schützt Teilräume/Tarife vor Einzellöschung, die ganze Ressource kann mitsamt ihren Regeln gelöscht werden.
-    tariff_id: Mapped[int] = mapped_column(ForeignKey("resource_tariffs.id"))
-    room_unit_id: Mapped[int | None] = mapped_column(ForeignKey("resource_units.id"))
+class _PriceRuleData:
     usage: Mapped[str] = mapped_column(String(80))
     usage_key: Mapped[str] = mapped_column(String(160))
     state: Mapped[str] = mapped_column(String(8))
@@ -43,6 +38,16 @@ class ResourcePriceRule(Base):
     source_locator: Mapped[str] = mapped_column(String(160))
     source_digest: Mapped[str] = mapped_column(String(64))
 
+
+class ResourcePriceRule(_PriceRuleData, Base):
+    __tablename__ = "resource_price_rules"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    resource_id: Mapped[int] = mapped_column(ForeignKey("resources.id", ondelete="CASCADE"), index=True)
+    # NO ACTION schützt Teilräume/Tarife vor Einzellöschung, die ganze Ressource kann mitsamt ihren Regeln gelöscht werden.
+    tariff_id: Mapped[int] = mapped_column(ForeignKey("resource_tariffs.id"))
+    room_unit_id: Mapped[int | None] = mapped_column(ForeignKey("resource_units.id"))
+
     @property
     def room_key(self):
         return "all" if self.room_unit_id is None else str(self.room_unit_id)
@@ -52,6 +57,47 @@ class ResourcePriceRule(Base):
 Index("uq_resource_price_rule_start", ResourcePriceRule.resource_id, ResourcePriceRule.tariff_id,
       func.coalesce(ResourcePriceRule.room_unit_id, 0), ResourcePriceRule.usage_key,
       ResourcePriceRule.valid_from, unique=True)
+
+
+# Separate target storage ensures an older release can never mistake an exact
+# bundle amount for a whole-resource amount after a binary rollback.
+_TARIFF_SCOPE_INDEX = Index("uq_resource_tariff_scope", ResourceTariff.resource_id,
+                            ResourceTariff.id, unique=True)
+
+
+class ResourceBundlePriceRule(_PriceRuleData, Base):
+    __tablename__ = "resource_bundle_price_rules"
+    __table_args__ = (
+        ForeignKeyConstraint(("resource_id", "bundle_id"),
+                             ("resource_room_bundles.resource_id", "resource_room_bundles.id"),
+                             ondelete="CASCADE", name="fk_bundle_price_bundle_scope"),
+        ForeignKeyConstraint(("resource_id", "tariff_id"),
+                             ("resource_tariffs.resource_id", "resource_tariffs.id"),
+                             deferrable=True, initially="DEFERRED", name="fk_bundle_price_tariff_scope"),
+        UniqueConstraint("resource_id", "bundle_id", "tariff_id", "usage_key", "valid_from",
+                         name="uq_bundle_price_rule_start"),
+        CheckConstraint(
+            "(state = 'fixed' AND amount_cents IS NOT NULL AND amount_cents > 0) OR "
+            "(state = 'free' AND amount_cents IS NOT NULL AND amount_cents = 0) OR "
+            "(state = 'manual' AND amount_cents IS NULL)", name="ck_bundle_price_state"),
+        CheckConstraint("length(valid_from) = 10 AND "
+                        "(valid_until = '' OR (length(valid_until) = 10 AND valid_until > valid_from))",
+                        name="ck_bundle_price_interval"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    resource_id: Mapped[int]
+    bundle_id: Mapped[int]
+    tariff_id: Mapped[int]
+
+    @property
+    def room_key(self):
+        return f"bundle:{self.bundle_id}"
+
+
+@event.listens_for(ResourceBundlePriceRule.__table__, "before_create")
+def _ensure_existing_tariff_scope(table, connection, **kwargs):
+    _TARIFF_SCOPE_INDEX.create(connection, checkfirst=True)
 
 
 class ResourceBookingRentReview(Base):
@@ -171,11 +217,15 @@ def when(raw):
 
 
 def selection(res, data):
+    return _selection(res, data, room_choices(res))
+
+
+def _selection(res, data, available_rooms):
     tariff = next((tariff for tariff in res.tariffs if str(tariff.id) == data.get("tariff_id")), None)
     if tariff is None:
         raise ValueError("Bitte eine Tarifgruppe dieser Ressource wählen.")
     room = data.get("room_key") or ""
-    if room not in room_choices(res):
+    if room not in available_rooms:
         raise ValueError("Bitte genau eine Raumoption wählen.")
     usage = " ".join(unicodedata.normalize("NFKC", data.get("usage") or "").split())
     if not usage or len(usage) > 80:
@@ -184,7 +234,15 @@ def selection(res, data):
 
 
 def validate(res, data, sources, existing, editing_id=None):
-    tariff_id, room, usage, usage_key = selection(res, data)
+    selected = selection(res, data)
+    room = selected[1]
+    return _validated_price(data, sources, existing, selected, editing_id) | {
+        "room_unit_id": None if room == "all" else int(room),
+    }
+
+
+def _validated_price(data, sources, existing, selected, editing_id=None):
+    tariff_id, room, usage, usage_key = selected
     start, end = when(data.get("valid_from") or ""), (data.get("valid_until") or "")
     if end and when(end) <= start:
         raise ValueError("Das Ende muss nach dem ersten Geltungstag liegen.")
@@ -218,7 +276,7 @@ def validate(res, data, sources, existing, editing_id=None):
             (not other.valid_until or start < other.valid_until) and (not end or other.valid_from < end)
         ):
             raise ValueError("Für diesen Tarif, Raum und Nutzungsart überschneidet sich die Geltung mit einer anderen Regel.")
-    return dict(tariff_id=tariff_id, room_unit_id=None if room == "all" else int(room), usage=usage, usage_key=usage_key, state=state,
+    return dict(tariff_id=tariff_id, usage=usage, usage_key=usage_key, state=state,
                 amount_cents=amount, valid_from=start, valid_until=end, law_id=law.id, source_anchor=anchor,
                 source_locator=locator, source_digest=fingerprint(law))
 
@@ -247,7 +305,11 @@ def row_status(rule, choices, rooms, *, fingerprints=None):
 
 
 def _resolve(res, data, rules, sources, *, fingerprints=None):
-    tariff_id, room, _usage, usage_key = selection(res, data)
+    return _resolve_selected(res, data, rules, sources, selection(res, data), fingerprints=fingerprints)
+
+
+def _resolve_selected(res, data, rules, sources, selected, *, fingerprints=None):
+    tariff_id, room, _usage, usage_key = selected
     day = when(data.get("am") or "")
     hits = [rule for rule in rules if rule.resource_id == res.id
             and (rule.tariff_id, rule.room_key, rule.usage_key) == (tariff_id, room, usage_key)
@@ -268,6 +330,48 @@ def _resolve(res, data, rules, sources, *, fingerprints=None):
 
 def preview(res, data, rules, sources, *, fingerprints=None):
     result, _ = _resolve(res, data, rules, sources, fingerprints=fingerprints)
+    return result
+
+
+def _exact_bundle_selection(db, res, bundle_id, data):
+    if (type(bundle_id) is not int or not 1 <= bundle_id < 2**63
+            or "room_key" in data or load_bundle(db, res.id, bundle_id) is None):
+        raise ValueError("Bitte genau ein vorhandenes Bündel dieser Ressource wählen.")
+    key = f"bundle:{bundle_id}"
+    return _selection(res, data | {"room_key": key}, {key})
+
+
+def _bundle_rules(db, res, bundle_id):
+    return list(db.scalars(select(ResourceBundlePriceRule).where(
+        ResourceBundlePriceRule.resource_id == res.id,
+        ResourceBundlePriceRule.bundle_id == bundle_id,
+    ).order_by(ResourceBundlePriceRule.id)))
+
+
+def store_bundle_rule(db, res, bundle_id, data):
+    """For an already authorized resource. Caller commits; no booking write."""
+    guard = db.execute(update(Resource).where(Resource.id == res.id).values(id=Resource.id)
+                       .execution_options(synchronize_session=False))
+    if guard.rowcount != 1:
+        raise ValueError("Ressource nicht gefunden.")
+    selected = _exact_bundle_selection(db, res, bundle_id, data)
+    count = db.scalar(select(func.count()).select_from(ResourceBundlePriceRule)
+                      .where(ResourceBundlePriceRule.resource_id == res.id))
+    if count >= MAX_RULES:
+        raise ValueError("Für diese Ressource sind bereits zu viele Bündelpreisregeln hinterlegt.")
+    sources = source_choices(db, res)
+    values = _validated_price(data, sources, _bundle_rules(db, res, bundle_id), selected)
+    row = ResourceBundlePriceRule(resource_id=res.id, bundle_id=bundle_id, **values)
+    db.add(row)
+    db.flush()
+    return row
+
+
+def preview_bundle_rule(db, res, bundle_id, data):
+    """Advisory lookup for the exact bundle only, never a native quote fallback."""
+    selected = _exact_bundle_selection(db, res, bundle_id, data)
+    result, _ = _resolve_selected(res, data, _bundle_rules(db, res, bundle_id),
+                                  source_choices(db, res), selected)
     return result
 
 
