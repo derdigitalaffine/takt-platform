@@ -20,7 +20,7 @@ from .funding_models import (
     FundingDeadlineComparison, FundingDeadlineComparisonWithdrawal, FundingDeadlineCorrection,
     FundingDeadlineConfirmation, FundingDeadlineConfirmationWithdrawal, FundingDeadlineDraft, FundingDeadlineReview,
     FundingEvidenceDraft,
-    FundingEvent, FundingObligation, FundingProcedure, FundingProject,
+    FundingEvent, FundingObligation, FundingObligationSourceRevision, FundingProcedure, FundingProject,
 )
 from .main import app, check_csrf, current_user, enabled_modules, flash, get_db, redirect, render
 
@@ -97,6 +97,13 @@ def detail(request, user, db, scope, project, **values):
     }
     current_confirmations = confirmed_deadlines - withdrawn_dates.keys() - corrections.keys()
     obligations = visible_obligations(db, current_confirmations)
+    visible_obligation_ids = [obligation.id for rows in obligations.values() for obligation in rows]
+    recorded_sources = {
+        row.obligation_id: row.after_id for row in db.scalars(select(FundingObligationSourceRevision).where(
+            FundingObligationSourceRevision.obligation_id.in_(visible_obligation_ids),
+            FundingObligationSourceRevision.number == 1,
+        ))
+    } if visible_obligation_ids else {}
     obligation_forms = {
         item.id: obligation_signer().dumps([user.id, project.id, project.version, source.procedure_id,
                                           source.id, item.id, uuid4().hex])
@@ -105,6 +112,7 @@ def detail(request, user, db, scope, project, **values):
     }
     return page(request, user, scope, project=project, procedures=procedures, events=events, assignees=assignees,
                 obligations=obligations, obligation_forms=obligation_forms, obligation_kinds=OBLIGATION_KINDS,
+                recorded_sources=recorded_sources,
                 review_current=review_current,
                 procedure_names={p.id: p.program for p in procedures}, status_labels=funding.PROCEDURE_STATUSES,
                 evidence=evidence, evidence_kinds=DRAFT_TYPES,
@@ -723,6 +731,19 @@ def comparison_is_independent(user, comparison):
                for item, _, _ in comparison)
 
 
+def exact_obligation_comparison(db, user, procedure, values, comparison, *, saved, withdrawal, corrected):
+    ids = values.getlist("auflage")
+    if (len(ids) != 1 or not isinstance(ids[0], str) or not re.fullmatch(r"[a-f0-9]{32}", ids[0])
+            or not saved or withdrawal or corrected):
+        raise HTTPException(404)
+    obligation = db.get(FundingObligation, ids[0], populate_existing=True)
+    before, source, _ = comparison[0]
+    if obligation is None or obligation.deadline_id != before.id:
+        raise HTTPException(404)
+    current_obligation_source(db, user, procedure, UUID(source.id), UUID(before.id))
+    return obligation
+
+
 @app.get(COMPARE_PATH)
 def funding_deadline_compare(project_id: UUID, procedure_id: UUID, request: Request,
                              user: User = Depends(current_user), db: Session = Depends(get_db)):
@@ -736,20 +757,19 @@ def funding_deadline_compare(project_id: UUID, procedure_id: UUID, request: Requ
     withdrawal = db.get(FundingDeadlineComparisonWithdrawal, pair) if saved else None
     independent_review = bool(comparison and project.applicant_id in scope.review
                               and comparison_is_independent(user, comparison))
-    obligation = None
+    obligation = revision = None
     if "auflage" in request.query_params:
-        ids = request.query_params.getlist("auflage")
-        if (len(ids) != 1 or not re.fullmatch(r"[a-f0-9]{32}", ids[0])
-                or not saved or withdrawal or corrected):
+        obligation = exact_obligation_comparison(db, user, procedure, request.query_params, comparison,
+                                                 saved=saved, withdrawal=withdrawal, corrected=corrected)
+        revision = db.get(FundingObligationSourceRevision, (obligation.id, 1))
+        if revision is not None and revision.after_id != pair[1]:
             raise HTTPException(404)
-        obligation = db.get(FundingObligation, ids[0])
-        if obligation is None or obligation.deadline_id != pair[0]:
-            raise HTTPException(404)
-        before_item, before_source, _ = comparison[0]
-        current_obligation_source(db, user, procedure, UUID(before_source.id), UUID(before_item.id))
+    record_source_allowed = bool(obligation and revision is None and independent_review
+                                 and db.get(FundingDeadlineConfirmationWithdrawal, pair[1]) is None)
     response = page(request, user, scope, status=200 if comparison else 422, project=project,
                     comparison_procedure=procedure, comparison=comparison, comparison_saved=bool(saved),
-                    comparison_obligation=obligation,
+                    comparison_obligation=obligation, comparison_source_recorded=bool(revision),
+                    comparison_can_record_source=record_source_allowed,
                     comparison_can_confirm=independent_review and not corrected, comparison_withdrawal=withdrawal,
                     comparison_corrected=corrected,
                     comparison_can_withdraw=bool(independent_review and saved and not withdrawal),
@@ -821,6 +841,66 @@ async def funding_deadline_comparison_confirm(project_id: UUID, procedure_id: UU
     return redirect(f"{ROOT}/{project_id.hex}/verfahren/{procedure_id.hex}/fristvergleich?"
                     + urlencode({"before": before, "after": after}))
 
+
+
+@app.post(COMPARE_PATH + "/auflagenquelle", dependencies=[Depends(check_csrf)])
+async def funding_obligation_source_record(project_id: UUID, procedure_id: UUID, request: Request,
+                                           user: User = Depends(current_user), db: Session = Depends(get_db)):
+    scope = access(db, user)
+    project = project_for(db, scope, project_id)
+    procedure_in_project(db, project, procedure_id)
+    if project.applicant_id not in scope.review:
+        raise HTTPException(403)
+    form = await request.form()
+    keys = ("version", "before", "after", "auflage", "csrf")
+    if set(form) != set(keys) or any(len(form.getlist(key)) != 1 or not isinstance(form[key], str) for key in keys):
+        raise HTTPException(422, "Genau eine Auflage und einen bestätigten Vergleich angeben.")
+    version = project.version
+    if form["version"] != str(version):
+        raise HTTPException(409, "Vorhabenstand geändert. Bitte neu laden.")
+    try:
+        # The same guard as comparison withdrawal and transcription correction.
+        guard = db.execute(update(FundingProject).where(
+            FundingProject.id == project.id, FundingProject.version == version
+        ).values(version=version).execution_options(synchronize_session=False))
+        if guard.rowcount != 1:
+            raise HTTPException(409, "Vorhabenstand geändert. Bitte neu laden.")
+        scope = access(db, user)
+        project = project_for(db, scope, project_id)
+        if project.applicant_id not in scope.review:
+            raise HTTPException(404)
+        procedure = procedure_in_project(db, project, procedure_id)
+        comparison = selected_comparison(db, user, procedure, form)
+        if not comparison:
+            raise HTTPException(404)
+        before, after = (part[0].id for part in comparison)
+        saved = db.get(FundingDeadlineComparison, (before, after), populate_existing=True)
+        withdrawal = db.get(FundingDeadlineComparisonWithdrawal, (before, after), populate_existing=True)
+        obligation = exact_obligation_comparison(db, user, procedure, form, comparison, saved=saved,
+                                                 withdrawal=withdrawal,
+                                                 corrected=corrected_comparison_ids(db, comparison))
+        if not comparison_is_independent(user, comparison):
+            raise HTTPException(403, "Abschriften nicht selbst als Quellenwechsel bestätigen.")
+        if db.get(FundingDeadlineConfirmationWithdrawal, after, populate_existing=True):
+            raise HTTPException(409, "Die neue Belegangabe muss erneut geprüft werden.")
+        oid = obligation.id
+        current = db.get(FundingObligationSourceRevision, (oid, 1), populate_existing=True)
+        if current is None:
+            db.add(FundingObligationSourceRevision(obligation_id=oid, number=1, before_id=before,
+                                                   after_id=after, confirmed_by_id=user.id))
+            db.commit()
+        elif (current.before_id, current.after_id) == (before, after):
+            db.rollback()
+        else:
+            raise HTTPException(409, "Ein anderer Quellenwechsel wurde bereits festgehalten.")
+    except HTTPException:
+        db.rollback()
+        raise
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Quellenwechsel nicht gespeichert. Bitte neu laden.") from None
+    return redirect(f"{ROOT}/{project_id.hex}/verfahren/{procedure_id.hex}/fristvergleich?"
+                    + urlencode({"before": before, "after": after, "auflage": oid}))
 
 
 def deadline_source(db, user, procedure, draft_id):

@@ -96,6 +96,19 @@
       <button class="btn btn-primary" type="submit">Diesen Vergleich bestätigen</button>
     </form>
     {% endif %}
+    {% if comparison_source_recorded %}
+    <p class="mt-3 mb-0"><strong>Quellenwechsel zur Auflage festgehalten.</strong> Der bisherige Beleg bleibt nachvollziehbar. Es wurde keine Frist festgelegt.</p>
+    {% elif comparison_can_record_source %}
+    <form method="post" class="mt-3" action="{{ root }}/{{ project.id }}/verfahren/{{ comparison_procedure.id }}/fristvergleich/auflagenquelle">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="version" value="{{ project.version }}">
+      <input type="hidden" name="before" value="{{ comparison[0][0].id }}">
+      <input type="hidden" name="after" value="{{ comparison[1][0].id }}">
+      <input type="hidden" name="auflage" value="{{ comparison_obligation.id }}">
+      <p class="small mb-2">Vermerkt nur, welche Quelle zur Auflage geprüft wurde. Die Auflage bleibt offen; es entsteht keine Frist oder Aufgabe.</p>
+      <button class="btn btn-outline-primary" type="submit">Quellenwechsel zur Auflage festhalten</button>
+    </form>
+    {% endif %}
     {% if comparison_can_withdraw and not comparison_obligation %}
     <details class="mt-3">
       <summary class="py-2 fw-semibold">Rücknahme vorbereiten</summary>
@@ -279,8 +292,8 @@
                         {% for obligation in obligations[item.id] %}
                         <li id="obligation-{{ obligation.id }}" tabindex="-1" class="text-break">
                           <strong>{{ obligation.title }}</strong> · {{ obligation_kinds[obligation.kind] }} · Offen zu klären
-                          {% for before, after, query, withdrawn in comparison_history.get(procedure.id, ()) if before.id == item.id and not withdrawn and not corrections.get(after.id) %}
-                          <div><a href="{{ root }}/{{ project.id }}/verfahren/{{ procedure.id }}/fristvergleich?{{ query }}&amp;auflage={{ obligation.id }}">Änderungsbescheid vergleichen: {{ after.citation }}</a></div>
+                          {% for before, after, query, withdrawn in comparison_history.get(procedure.id, ()) if before.id == item.id and not withdrawn and not corrections.get(after.id) and recorded_sources.get(obligation.id, after.id) == after.id %}
+                          <div><a href="{{ root }}/{{ project.id }}/verfahren/{{ procedure.id }}/fristvergleich?{{ query }}&amp;auflage={{ obligation.id }}">{{ "Festgehaltenen Quellenwechsel ansehen:" if recorded_sources.get(obligation.id) else "Änderungsbescheid vergleichen:" }} {{ after.citation }}</a></div>
                           {% endfor %}
                         </li>
                         {% endfor %}
