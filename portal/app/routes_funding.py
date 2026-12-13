@@ -12,6 +12,7 @@ from sqlalchemy import func, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
+from starlette.datastructures import QueryParams
 
 from . import funding
 from .config import settings
@@ -92,27 +93,45 @@ def detail(request, user, db, scope, project, **values):
     current_confirmations = confirmed_deadlines - withdrawn_dates.keys() - corrections.keys()
     obligations = visible_obligations(db, current_confirmations)
     visible_obligation_ids = [obligation.id for rows in obligations.values() for obligation in rows]
-    recorded_sources = {
-        row.obligation_id: (row.before_id, row.after_id)
+    revisions_by_obligation = {}
+    if visible_obligation_ids:
         for row in db.scalars(select(FundingObligationSourceRevision).where(
-            FundingObligationSourceRevision.obligation_id.in_(visible_obligation_ids),
-            FundingObligationSourceRevision.number == 1,
-        ))
-    } if visible_obligation_ids else {}
+            FundingObligationSourceRevision.obligation_id.in_(visible_obligation_ids)
+        ).order_by(FundingObligationSourceRevision.number)):
+            revisions_by_obligation.setdefault(row.obligation_id, []).append(row)
     comparison_history = {}
-    recorded_comparisons = {}
-    # History may include already corrected pairs; the obligation view applies
-    # the current correction rules. A recorded pair is not limited by recency.
+    obligation_source_links = {}
     for pid, pairs in evidence.items():
         choices = comparable_deadlines(pairs, deadlines, checked_deadlines)
-        comparison_history[pid] = saved_deadline_comparisons(db, choices)
-        if recorded_sources:
-            recorded_comparisons.update({
-                (before.id, after.id): (before, after, query, withdrawn)
-                for before, after, query, withdrawn in saved_deadline_comparisons(
-                    db, choices, exact_pairs=recorded_sources.values()
-                )
-            })
+        history = saved_deadline_comparisons(db, choices)
+        comparison_history[pid] = history
+        items = [obligation for row, _, _ in choices for obligation in obligations.get(row.id, ())]
+        revisions = [revision for item in items for revision in revisions_by_obligation.get(item.id, ())]
+        exact = {(before.id, after.id): (before, after, query, withdrawn)
+                 for before, after, query, withdrawn in saved_deadline_comparisons(
+                     db, choices, exact_pairs=[(r.before_id, r.after_id) for r in revisions]
+                 )} if revisions else {}
+        for item in items:
+            tail = item.deadline_id
+            links = []
+            chain = revisions_by_obligation.get(item.id, ())
+            seen = {tail}
+            for number, revision in enumerate(chain, 1):
+                pair = exact.get((tail, revision.after_id))
+                if (revision.number != number or revision.before_id != tail or not pair or pair[3]
+                        or revision.after_id in seen or revision.after_id in corrections
+                        or revision.after_id in withdrawn_dates):
+                    break
+                tail = revision.after_id
+                seen.add(tail)
+                links.append((number, pair[2], pair[1].citation))
+            # Never offer a branch or fall back after an inaccessible or superseded revision.
+            if len(links) == len(chain):
+                links.extend((None, query, after.citation) for before, after, query, withdrawn in history
+                             if before.id == tail and not withdrawn and after.id not in corrections
+                             and after.id not in withdrawn_dates
+                             and after.id not in seen)
+            obligation_source_links[item.id] = links
     obligation_forms = {
         item.id: obligation_signer().dumps([user.id, project.id, project.version, source.procedure_id,
                                           source.id, item.id, uuid4().hex])
@@ -121,7 +140,7 @@ def detail(request, user, db, scope, project, **values):
     }
     return page(request, user, scope, project=project, procedures=procedures, events=events, assignees=assignees,
                 obligations=obligations, obligation_forms=obligation_forms, obligation_kinds=OBLIGATION_KINDS,
-                recorded_sources=recorded_sources, recorded_comparisons=recorded_comparisons,
+                obligation_source_links=obligation_source_links,
                 review_current=review_current,
                 procedure_names={p.id: p.program for p in procedures}, status_labels=funding.PROCEDURE_STATUSES,
                 evidence=evidence, evidence_kinds=DRAFT_TYPES,
@@ -744,17 +763,48 @@ def comparison_is_independent(user, comparison):
                for item, _, _ in comparison)
 
 
-def exact_obligation_comparison(db, user, procedure, values, comparison, *, saved, withdrawal, corrected):
+def exact_obligation_comparison(db, user, procedure, values, comparison, *, saved, withdrawal, corrected,
+                                writing=False):
+    """Match an already recorded pair, or the only possible end of the chain."""
     ids = values.getlist("auflage")
     if (len(ids) != 1 or not isinstance(ids[0], str) or not re.fullmatch(r"[a-f0-9]{32}", ids[0])
             or not saved or withdrawal or corrected):
         raise HTTPException(404)
     obligation = db.get(FundingObligation, ids[0], populate_existing=True)
-    before, source, _ = comparison[0]
-    if obligation is None or obligation.deadline_id != before.id:
+    if obligation is None:
         raise HTTPException(404)
-    current_obligation_source(db, user, procedure, UUID(source.id), UUID(before.id))
-    return obligation
+    anchor = db.get(FundingDeadlineDraft, obligation.deadline_id, populate_existing=True)
+    if anchor is None:
+        raise HTTPException(404)
+    current_obligation_source(db, user, procedure, UUID(anchor.evidence_id), UUID(anchor.id))
+    tail = anchor.id
+    seen = {tail}
+    pair = tuple(part[0].id for part in comparison)
+    chain = db.scalars(select(FundingObligationSourceRevision).where(
+        FundingObligationSourceRevision.obligation_id == obligation.id
+    ).order_by(FundingObligationSourceRevision.number).execution_options(populate_existing=True))
+    next_number = 1
+    for revision in chain:
+        if revision.number != next_number or revision.before_id != tail or revision.after_id in seen:
+            raise HTTPException(404)
+        key = (revision.before_id, revision.after_id)
+        previous = comparison if key == pair else selected_comparison(
+            db, user, procedure, QueryParams({"before": key[0], "after": key[1]})
+        )
+        if (not previous or corrected_comparison_ids(db, previous)
+                or db.get(FundingDeadlineComparisonWithdrawal, key, populate_existing=True)
+                or db.get(FundingDeadlineConfirmationWithdrawal, key[1], populate_existing=True)):
+            raise HTTPException(404)
+        if key == pair:
+            return obligation, revision, revision.number
+        next_number += 1
+        tail = key[1]
+        seen.add(tail)
+    if pair[0] != tail or pair[1] in seen:
+        if writing and next_number > 1:
+            raise HTTPException(409, "Quellenstand geändert. Bitte den letzten festgehaltenen Beleg prüfen.")
+        raise HTTPException(404)
+    return obligation, None, next_number
 
 
 @app.get(COMPARE_PATH)
@@ -770,18 +820,18 @@ def funding_deadline_compare(project_id: UUID, procedure_id: UUID, request: Requ
     withdrawal = db.get(FundingDeadlineComparisonWithdrawal, pair) if saved else None
     independent_review = bool(comparison and project.applicant_id in scope.review
                               and comparison_is_independent(user, comparison))
-    obligation = revision = None
+    obligation = revision = next_number = None
     if "auflage" in request.query_params:
-        obligation = exact_obligation_comparison(db, user, procedure, request.query_params, comparison,
-                                                 saved=saved, withdrawal=withdrawal, corrected=corrected)
-        revision = db.get(FundingObligationSourceRevision, (obligation.id, 1))
-        if revision is not None and revision.after_id != pair[1]:
-            raise HTTPException(404)
+        obligation, revision, next_number = exact_obligation_comparison(
+            db, user, procedure, request.query_params, comparison,
+            saved=saved, withdrawal=withdrawal, corrected=corrected,
+        )
     record_source_allowed = bool(obligation and revision is None and independent_review
                                  and db.get(FundingDeadlineConfirmationWithdrawal, pair[1]) is None)
     response = page(request, user, scope, status=200 if comparison else 422, project=project,
                     comparison_procedure=procedure, comparison=comparison, comparison_saved=bool(saved),
                     comparison_obligation=obligation, comparison_source_recorded=bool(revision),
+                    comparison_source_number=next_number,
                     comparison_can_record_source=record_source_allowed,
                     comparison_can_confirm=independent_review and not corrected, comparison_withdrawal=withdrawal,
                     comparison_corrected=corrected,
@@ -889,23 +939,21 @@ async def funding_obligation_source_record(project_id: UUID, procedure_id: UUID,
         before, after = (part[0].id for part in comparison)
         saved = db.get(FundingDeadlineComparison, (before, after), populate_existing=True)
         withdrawal = db.get(FundingDeadlineComparisonWithdrawal, (before, after), populate_existing=True)
-        obligation = exact_obligation_comparison(db, user, procedure, form, comparison, saved=saved,
-                                                 withdrawal=withdrawal,
-                                                 corrected=corrected_comparison_ids(db, comparison))
+        obligation, current, next_number = exact_obligation_comparison(
+            db, user, procedure, form, comparison, saved=saved, withdrawal=withdrawal,
+            corrected=corrected_comparison_ids(db, comparison), writing=True,
+        )
         if not comparison_is_independent(user, comparison):
             raise HTTPException(403, "Abschriften nicht selbst als Quellenwechsel bestätigen.")
         if db.get(FundingDeadlineConfirmationWithdrawal, after, populate_existing=True):
             raise HTTPException(409, "Die neue Belegangabe muss erneut geprüft werden.")
         oid = obligation.id
-        current = db.get(FundingObligationSourceRevision, (oid, 1), populate_existing=True)
         if current is None:
-            db.add(FundingObligationSourceRevision(obligation_id=oid, number=1, before_id=before,
+            db.add(FundingObligationSourceRevision(obligation_id=oid, number=next_number, before_id=before,
                                                    after_id=after, confirmed_by_id=user.id))
             db.commit()
-        elif (current.before_id, current.after_id) == (before, after):
-            db.rollback()
         else:
-            raise HTTPException(409, "Ein anderer Quellenwechsel wurde bereits festgehalten.")
+            db.rollback()
     except HTTPException:
         db.rollback()
         raise
