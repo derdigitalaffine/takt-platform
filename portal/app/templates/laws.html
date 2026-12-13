@@ -34,12 +34,14 @@
 
 <div class="card">
   <div class="card-header d-flex flex-wrap align-items-center gap-2">
-    <form method="get" class="d-flex gap-2 align-items-center">
+    <form method="get" action="/laws" class="d-flex flex-wrap gap-2 align-items-center">
       <label class="small text-secondary" for="lvl">Ebene</label>
-      <select class="form-select form-select-sm" id="lvl" name="level" onchange="this.form.submit()">
-        <option value="">alle</option>
+      <select class="form-select form-select-sm w-auto mw-100" id="lvl" name="level">
+        <option value="">Alle Ebenen</option>
         {% for lv, depth in level_options %}<option value="{{ lv.id }}" {% if selected and selected.id == lv.id %}selected{% endif %}>{{ '  ' * depth }}{{ lv.name }} ({{ counts.get(lv.id, 0) }})</option>{% endfor %}
       </select>
+      <button class="btn btn-sm btn-outline-primary" type="submit">Filtern</button>
+      {% if selected %}<a class="btn btn-sm btn-outline-secondary" href="/laws">Alle Ebenen anzeigen</a>{% endif %}
     </form>
   </div>
   <div class="card-body">

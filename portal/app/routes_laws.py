@@ -3,10 +3,12 @@
 import re
 import json
 from datetime import date
+from typing import Annotated
 from urllib.parse import urlencode
 
 from fastapi import Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
+from pydantic import BeforeValidator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -390,8 +392,12 @@ def _ascii(name: str) -> str:
 
 # --- Pflege: Rechtstexte -----------------------------------------------------
 
+# A native GET form sends an empty string for its "all levels" option.
+LawListLevel = Annotated[int | None, BeforeValidator(lambda value: None if value == "" else value)]
+
+
 @app.get("/laws")
-def laws_list(request: Request, level: int | None = None, user: User = Depends(law_user),
+def laws_list(request: Request, level: LawListLevel = None, user: User = Depends(law_user),
               db: Session = Depends(get_db)):
     q = select(LawText).order_by(LawText.title)
     selected = db.get(LawLevel, level) if level else None
