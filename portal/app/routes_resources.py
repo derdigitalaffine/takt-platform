@@ -209,13 +209,15 @@ def resource_edit(request: Request, rid: int, user: User = Depends(current_user)
     rule_refs = price_rules.list_rules(db, res)
     ruled_units = {row.room_unit_id for row in rule_refs}
     ruled_tariffs = {row.tariff_id for row in rule_refs}
+    bundled_tariffs = price_rules.bundled_tariff_ids(db, res)
     editor = {
         "units": [{"id": u.id, "name": u.name, "description": u.description, "capacity": u.capacity,
                    "price_rule_linked": u.id in ruled_units,
                    **{k: rs.money_input(getattr(u, k)) for k in ("price_day", "price_block", "price_hour", "wkd_day", "wkd_block", "wkd_hour")}}
                   for u in res.parts],
         "tariffs": [{"id": t.id, "name": t.name, "percent": t.percent, "description": t.description,
-                     "needs_proof": t.needs_proof, "price_rule_linked": t.id in ruled_tariffs}
+                     "needs_proof": t.needs_proof, "price_rule_linked": t.id in ruled_tariffs,
+                     "bundle_price_rule_linked": t.id in bundled_tariffs}
                     for t in res.tariffs],
         "extras": [{"id": x.id, "name": x.name, "description": x.description, "price": rs.money_input(x.price_cents), "per": x.per,
                     "stock": x.stock, "max_qty": x.max_qty, "mandatory": x.mandatory, "active": x.active, "per_n": x.per_n or "",
@@ -386,6 +388,12 @@ async def resource_save(request: Request, rid: int, user: User = Depends(current
     rules = price_rules.list_rules(db, res)
     missing_parts = {row.room_unit_id for row in rules if row.room_unit_id is not None} - live_part_ids
     missing_tariffs = {row.tariff_id for row in rules} - live_tariff_ids
+    missing_bundled = price_rules.bundled_tariff_ids(db, res) - live_tariff_ids
+    if missing_bundled:
+        used_names = [t.name for t in res.tariffs if t.id in missing_bundled]
+        flash(request, "Nicht gespeichert: Bündelpreisregeln verweisen noch auf " + ", ".join(used_names[:8])
+              + ". Solange die Verknüpfung besteht, können diese Tarife nicht entfernt werden.", "error")
+        return redirect(f"/resources/{rid}/edit")
     if missing_parts or missing_tariffs:
         used_names = [p.name for p in res.parts if p.id in missing_parts] + [t.name for t in res.tariffs if t.id in missing_tariffs]
         flash(request, "Nicht gespeichert: Preisregeln verweisen noch auf " + ", ".join(used_names[:8])
