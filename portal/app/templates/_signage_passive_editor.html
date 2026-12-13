@@ -39,5 +39,26 @@
     <label class="sg-check"><input type="checkbox" name="hidden" value="1"> Im Normalbetrieb ausblenden</label>
     <div class="d-flex flex-wrap gap-2"><button class="btn btn-outline-primary" type="submit">Ausnahme speichern</button><button class="btn btn-outline-secondary" type="submit" name="action" value="reset">Zurücksetzen</button></div>
   </form>
-  {% else %}<div class="sg-form-stack"><p>Für diesen Bereich sind noch keine Räume freigegeben.</p><a href="/signage#buildings">Raumfreigaben bearbeiten</a></div>{% endif %}
+  {% else %}<div class="sg-form-stack"><p>Für diesen Bereich sind noch keine Räume öffentlich freigegeben.</p>{% if private_floor_targets is not none %}<a href="#internal-floor-targets">Interne Ziele getrennt auswählen</a>{% else %}<a href="/signage#buildings">Raumfreigaben bearbeiten</a>{% endif %}</div>{% endif %}
 </section>
+{% if private_floor_targets is not none %}
+<section class="sg-panel" id="internal-floor-targets">
+  <div class="sg-panel-head"><div><h2>Interne Raumziele</h2>
+    <p>Auch Räume ohne Personenzuordnung. Nur in der angemeldeten Vorschau dieser privaten Geschossübersicht. Die Auswahl gibt weder Räume noch Personennamen öffentlich frei.</p></div></div>
+  {% if private_floor_targets %}
+  <form method="post" action="/signage/{{ screen.id }}/internal-floor-target" class="sg-form-stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Benannter Raum im Geschoss<select class="form-select" name="room_id" required>
+      <option value="">Raum wählen</option>
+      {% for room, floor, building, release, selected in private_floor_targets %}
+      <option value="{{ room.id }}">{{ room.number }} · {{ room.name }}{% if selected %} (intern ausgewählt){% endif %}</option>
+      {% endfor %}
+    </select></label>
+    <div class="d-flex flex-wrap gap-2">
+      <button class="btn btn-outline-primary" type="submit" name="action" value="add">In interner Vorschau anzeigen</button>
+      <button class="btn btn-outline-secondary" type="submit" name="action" value="remove">Aus interner Vorschau entfernen</button>
+    </div>
+  </form>
+  {% else %}<p class="sg-muted">Für dieses Geschoss gibt es keine benannten, nicht öffentlich freigegebenen Räume zur Auswahl.</p>{% endif %}
+</section>
+{% endif %}

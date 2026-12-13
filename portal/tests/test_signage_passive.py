@@ -456,3 +456,94 @@ def test_signage_upgrade_does_not_promote_legacy_flags(tmp_path, monkeypatch):
         assert next(row for row in columns if row[1] == "signage_names_visible")[3:5] == (1, "1")
     finally:
         scratch.dispose()
+
+
+def test_private_floor_target_is_explicit_and_never_part_of_released_displays(place):
+    from app import signage
+    from app.signage_models import (SignageDevice, SignageInternalFloorTarget, SignageLink,
+                                    SignageOffice, SignagePublicDestination)
+    from test_signage_rooms_picker import _person
+
+    c = _admin()
+    building, floor, _, _ = place
+    created = _post(c, "/signage/new", {"name": "Private Testetage", "kind": "sign_floor",
+                                        "building_id": building, "floor_id": floor})
+    assert created.status_code == 303
+    edit = created.headers["location"]
+    sid = int(edit.split("/")[2])
+    preview = f"/signage/{sid}/preview"
+    save = f"/signage/{sid}/internal-floor-target"
+    label = "Interner benannter Prüfraum"
+    token = "synthetic-private-floor-device-auth-00000"
+    link_token = "synthetic-private-floor-link-token-00000"
+    opted_out = _person("Nicht sichtbare Musterperson", "internal-target-optout")
+    with SessionLocal() as db:
+        other_building = SignageBuilding(name="Separates Gebäude")
+        db.add(other_building)
+        db.flush()
+        elsewhere = SignageFloor(building_id=other_building.id, name="Anderes Gebäude")
+        db.add(elsewhere)
+        later = SignageFloor(building_id=building, name="Anderes Geschoss", level=1)
+        db.add(later)
+        db.flush()
+        target = SignageRoom(floor_id=floor, number="IN-01", name=label)
+        excluded = SignageRoom(floor_id=later.id, number="IN-02", name="Anderer Bereich bleibt draußen")
+        foreign = SignageRoom(floor_id=elsewhere.id, number="IN-03", name="Fremdes Gebäude")
+        device = SignageDevice(screen_id=sid, name="Testgerät", secret_hash=signage.digest(token))
+        db.add_all([target, excluded, foreign, device])
+        db.flush()
+        target_id, excluded_id, foreign_id, device_id, later_id = target.id, excluded.id, foreign.id, device.id, later.id
+        db.add(SignageOffice(user_id=opted_out, room_id=target_id, public=True, display_visible=False))
+        db.add(SignageLink(screen_id=sid, token_hash=signage.digest(link_token),
+                           expires_at=utcnow() + timedelta(hours=1)))
+        db.commit()
+
+    browser = client()
+    assert label not in c.get(preview).text
+    studio = c.get(edit).text.split('id="internal-floor-targets"', 1)[1]
+    assert label in studio and "Anderer Bereich bleibt draußen" not in studio
+    assert "Fremdes Gebäude" not in studio
+    for invalid_id in (excluded_id, foreign_id):
+        assert _post(c, save, {"room_id": invalid_id, "action": "add"}, edit).status_code == 422
+    assert _post(c, f"/signage/{sid}/special", {"room_id": target_id, "published": "1"}, edit).status_code == 422
+    assert c.post(save, data={"room_id": target_id, "action": "add"}).status_code == 400
+    assert browser.get(preview).status_code != 200
+    assert _post(c, save, {"room_id": target_id, "action": "add"}, edit).status_code == 303
+    assert _post(c, save, {"room_id": target_id, "action": "add"}, edit).status_code == 303
+    private = c.get(preview).text
+    assert label in private and "IN-01" in private and "Nicht sichtbare Musterperson" not in private
+    assert label in _post(c, f"/signage/{sid}/preview-live", {"kind": "sign_floor"}, edit).text
+    headers = {"Authorization": f"Bearer {token}"}
+    for path in ("display", "manifest"):
+        response = browser.get(f"/signage/api/device/{device_id}/{path}", headers=headers)
+        assert response.status_code == 200 and label not in response.text and "IN-01" not in response.text
+    with SessionLocal() as db:
+        assert db.get(SignagePublicDestination, target_id) is None
+        assert db.get(SignageInternalFloorTarget, (sid, target_id)) is not None
+        db.get(SignageRoom, target_id).floor_id = later_id
+        db.commit()
+    assert label not in c.get(preview).text
+    assert _post(c, save, {"room_id": target_id, "action": "add"}, edit).status_code == 422
+    with SessionLocal() as db:
+        db.get(SignageRoom, target_id).floor_id = floor
+        db.get(SignageScreen, sid).visibility = "public"
+        db.commit()
+    assert label not in c.get(preview).text
+    assert label not in browser.get(f"/signage/view/{sid}").text
+    assert _post(c, save, {"room_id": target_id, "action": "add"}, edit).status_code == 404
+    with SessionLocal() as db:
+        db.get(SignageScreen, sid).visibility = "link"
+        db.commit()
+    linked = browser.get(f"/signage/l/{sid}/{link_token}", follow_redirects=True)
+    assert linked.status_code == 200 and label not in linked.text and "IN-01" not in linked.text
+    with SessionLocal() as db:
+        db.get(SignageScreen, sid).visibility = "private"
+        db.get(SignageBuilding, building).active = False
+        db.commit()
+    assert label not in c.get(preview).text
+    assert _post(c, save, {"room_id": target_id, "action": "add"}, edit).status_code == 422
+    with SessionLocal() as db:
+        db.get(SignageBuilding, building).active = True
+        db.commit()
+    assert _post(c, save, {"room_id": target_id, "action": "remove"}, edit).status_code == 303
+    assert label not in c.get(preview).text

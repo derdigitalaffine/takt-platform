@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 from math import atan2, degrees, hypot
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from . import calendars, calendar_recurrence
 from .person_picker import surname_key
@@ -11,7 +11,7 @@ from .signage_offices import display_assignments
 from .calendar_models import Calendar, CalendarEvent
 from .db import LOCAL_TZ, User
 from .signage_models import (
-    SignageBuilding, SignageDestinationOverride, SignageDisplayAnchor, SignageFloor,
+    SignageBuilding, SignageDestinationOverride, SignageDisplayAnchor, SignageFloor, SignageInternalFloorTarget,
     SignagePassiveConfig, SignagePublicDestination, SignageRoom, SignageSpecial,
     SignageWayEdge, SignageWayNode, SignageOffice,
 )
@@ -70,6 +70,18 @@ def destination_rows(db, screen, building_id=None, *, include_internal=False):
     if screen.org_id is not None:
         query = query.where(SignageBuilding.org_id == screen.org_id)
     return query
+
+
+def private_floor_room_choices(db, screen, config):
+    """Share the exact candidate boundary between studio and write route."""
+    if screen.kind != "sign_floor" or screen.visibility != "private" or not config or config.floor_id is None:
+        return None
+    return destination_rows(db, screen, config.building_id, include_internal=True).where(
+        SignageFloor.id == config.floor_id,
+        SignageBuilding.org_id == screen.org_id,
+        SignagePublicDestination.room_id.is_(None),
+        func.trim(SignageRoom.name) != "",
+    )
 
 
 def source_access(db, actor, event, screen):
@@ -137,8 +149,13 @@ def project(db, screen, now, *, name_scope="consent"):
         SignageDestinationOverride.screen_id == screen.id))}
     points = {room.id: (room, floor, building, publication)
               for room, floor, building, publication in rows}
-    # Publicly released room markers are independent of names. Internal-only
-    # markers are meaningful here only when an eligible colleague occupies them.
+    # This additional relation is read only in an authorized private floor preview.
+    # It cannot supply any targets to a public, link or device display.
+    internal_floor_targets = set()
+    if name_scope == "internal" and screen.kind == "sign_floor" and screen.visibility == "private":
+        internal_floor_targets = set(db.scalars(select(SignageInternalFloorTarget.room_id).where(
+            SignageInternalFloorTarget.screen_id == screen.id
+        )))
     occupants = {room_id: [] for room_id in points}
     if points:
         approved = db.execute(
@@ -187,8 +204,8 @@ def project(db, screen, now, *, name_scope="consent"):
 
     regular = []
     if passive and not (manual and config.manual_only):
-        for room_id, (_, floor, _, publication) in points.items():
-            if publication is None and not occupants[room_id]:
+        for room_id, (room, floor, _, publication) in points.items():
+            if publication is None and not occupants[room_id] and not (room_id in internal_floor_targets and (room.name or "").strip()):
                 continue
             if room_id in overrides and overrides[room_id].hidden:
                 continue
