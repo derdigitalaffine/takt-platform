@@ -10,12 +10,13 @@ from fastapi import Depends, Form, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 from starlette.datastructures import UploadFile  # das liefert request.form() (nicht fastapi.UploadFile)
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import forms as fm, holidays, links, payments as pay, photos, res_admin, res_clubs, res_wait, resources as rs, shares as sh
 from . import resource_price_rules as price_rules
+from .resource_room_bundles import ResourceRoomBundle, create_bundle, load_bundle
 from .config import settings
 from .db import (
     CustomHoliday, Group, Resource, ResourceBooking, ResourceCalendar, ResourceClosure, ResourceClub, ResourceExtra,
@@ -361,6 +362,119 @@ async def resource_price_rule_save(request: Request, rid: int, user: User = Depe
         return _price_rule_page(request, db, user, res, rules, selected=selected, draft=data, error=reason)
     flash(request, "Preisregel gespeichert. Buchungspreise sind unverändert.", "success")
     return redirect(f"/resources/{rid}/preisregeln")
+
+
+BUNDLE_PRICE_PATH = "/resources/{rid:int}/raumbuendelpreise"
+BUNDLE_PRICE_FIELDS = {"tariff_id", "usage", "state", "amount", "valid_from", "valid_until",
+                       "source", "source_locator"}
+
+
+def _bundle_price_page(request, db, user, res, *, data=None, selected_rooms=(), error=""):
+    sources = price_rules.source_choices(db, res) if "laws" in enabled_modules() else {}
+    names = {room.id: room.name for room in res.parts}
+    tariff_names = {tariff.id: tariff.name for tariff in res.tariffs}
+    rules = db.scalars(select(price_rules.ResourceBundlePriceRule).where(
+        price_rules.ResourceBundlePriceRule.resource_id == res.id
+    ).order_by(price_rules.ResourceBundlePriceRule.valid_from,
+               price_rules.ResourceBundlePriceRule.id)).all()
+    bundles = {}
+    fingerprints = {}
+    saved = []
+    for rule in rules:
+        if rule.bundle_id not in bundles:
+            try:
+                bundle = load_bundle(db, res.id, rule.bundle_id)
+            except ValueError:
+                bundle = None
+            bundles[rule.bundle_id] = (
+                [names[unit] for unit in bundle.room_unit_ids]
+                if bundle and set(bundle.room_unit_ids) <= names.keys() else []
+            )
+        rooms = bundles[rule.bundle_id]
+        source_url = price_rules.current_source(rule, sources, fingerprints=fingerprints) if rooms else ""
+        saved.append({"rule": rule, "rooms": rooms, "source_url": source_url,
+                      "status": ("Raumbündel erneut prüfen" if not rooms else
+                                 "Rechtsquelle erneut prüfen" if not source_url else
+                                 price_rules.STATES.get(rule.state, "Manuell prüfen"))})
+    response = render(request, "resource_bundle_prices.html", user, res=res, room_names=names,
+                      tariffs=tariff_names, sources=sources, saved=saved, states=price_rules.STATES,
+                      data=data or {}, selected_rooms=selected_rooms, error=error, money=pay.money)
+    response.headers["Cache-Control"] = "no-store"
+    if error:
+        response.status_code = 422
+    return response
+
+
+@app.get(BUNDLE_PRICE_PATH)
+def resource_bundle_prices(request: Request, rid: int, user: User = Depends(current_user),
+                           db: Session = Depends(get_db)):
+    res, _ = _res(db, rid, user, 3)
+    return _bundle_price_page(request, db, user, res)
+
+
+@app.post(BUNDLE_PRICE_PATH, dependencies=[Depends(check_csrf)])
+async def resource_bundle_prices_save(request: Request, rid: int, user: User = Depends(current_user),
+                                     db: Session = Depends(get_db)):
+    res, _ = _res(db, rid, user, 3)
+    raw = await request.form()
+    fields = {key: value for key, value in raw.items() if isinstance(value, str) and key in BUNDLE_PRICE_FIELDS}
+    room_values = raw.getlist("rooms")
+    selected = {value for value in room_values if isinstance(value, str)}
+    deleting = "remove_rule" in raw
+    try:
+        if deleting:
+            value = raw.get("remove_rule")
+            if (set(raw) != {"csrf", "remove_rule"} or len(raw.getlist("remove_rule")) != 1
+                    or not isinstance(value, str) or not re.fullmatch(r"[1-9][0-9]{0,18}", value)
+                    or int(value) >= 2**63):
+                raise ValueError("Bitte genau eine vorhandene Bündelpreisregel wählen.")
+        else:
+            if (set(raw) != BUNDLE_PRICE_FIELDS | {"csrf", "rooms"} or set(fields) != BUNDLE_PRICE_FIELDS
+                    or any(len(raw.getlist(key)) != 1 for key in BUNDLE_PRICE_FIELDS)):
+                raise ValueError("Bitte eine Regel mit genau einer Angabe je Preisfeld ausfüllen.")
+            if "laws" not in enabled_modules():
+                raise ValueError("Für Bündelpreise muss das Ortsrecht verfügbar sein.")
+            if (not 2 <= len(room_values) <= 50 or any(not isinstance(room, str)
+                    or not re.fullmatch(r"[1-9][0-9]{0,18}", room) for room in room_values)):
+                raise ValueError("Bitte zwei bis 50 verschiedene Teilräume dieser Ressource auswählen.")
+        # Serialize the write with other bundle and rule operations, then check live rights again.
+        lock = db.execute(update(Resource).where(Resource.id == rid).values(id=Resource.id)
+                          .execution_options(synchronize_session=False))
+        if lock.rowcount != 1:
+            raise HTTPException(404, "Ressource nicht gefunden.")
+        db.expire(res)
+        res, _ = _res(db, rid, user, 3)
+        if deleting:
+            rule = db.scalar(select(price_rules.ResourceBundlePriceRule).where(
+                price_rules.ResourceBundlePriceRule.id == int(value),
+                price_rules.ResourceBundlePriceRule.resource_id == rid,
+            ))
+            if rule is None:
+                raise HTTPException(404, "Bündelpreisregel nicht gefunden.")
+            bundle_id = rule.bundle_id
+            db.delete(rule)
+            db.flush()
+            if db.scalar(select(price_rules.ResourceBundlePriceRule.id).where(
+                price_rules.ResourceBundlePriceRule.resource_id == rid,
+                price_rules.ResourceBundlePriceRule.bundle_id == bundle_id,
+            ).limit(1)) is None:
+                bundle = db.get(ResourceRoomBundle, bundle_id)
+                if bundle is not None:
+                    db.delete(bundle)
+        else:
+            bundle = create_bundle(db, rid, [int(room) for room in room_values])
+            price_rules.store_bundle_rule(db, res, bundle.id, fields)
+        db.commit()
+    except (ValueError, IntegrityError) as exc:
+        db.rollback()
+        reason = "Bündelpreis zwischenzeitlich geändert. Bitte nochmals prüfen." if isinstance(exc, IntegrityError) else str(exc)
+        return _bundle_price_page(request, db, user, res, data=fields, selected_rooms=selected, error=reason)
+    except HTTPException:
+        db.rollback()
+        raise
+    flash(request, ("Bündelpreis entfernt." if deleting else "Bündelpreis gespeichert.")
+          + " Buchungspreise sind unverändert.", "success")
+    return redirect(f"/resources/{rid}/raumbuendelpreise")
 
 
 def _clean_list(raw: str, limit: int = 100) -> list:

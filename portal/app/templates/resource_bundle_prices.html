@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% import "_res_macros.html" as rm with context %}
+{% block title %}Preise für Raumbündel · {{ res.name }}{% endblock %}
+{% block content %}
+{% set base = '/resources/' ~ res.id ~ '/raumbuendelpreise' %}
+{% call rm.head('list-check', [(res.name, '/resources/' ~ res.id), ('Bündelpreise', '')], 'Preise für Raumbündel', res.name) %}
+  <a class="btn btn-outline-secondary" href="/resources/{{ res.id }}/edit#preise">Zurück zu Räume &amp; Preise</a>
+{% endcall %}
+<p class="alert alert-info"><strong>Noch nicht im Buchungsrechner aktiv.</strong> Hier pflegen Sie belegte Preise für eine exakte Kombination von Teilräumen. Das Speichern ändert keine Buchungen, Angebote, Kautionen oder Zahlungen.</p>
+<section class="mb-4" aria-labelledby="bundle-saved">
+  <h2 class="h5" id="bundle-saved">Gespeicherte Bündelpreise</h2>
+  {% if not saved %}<p>Noch keine Bündelpreise hinterlegt.</p>{% endif %}
+  {% for entry in saved %}{% set rule = entry.rule %}
+  <article class="card mb-2"><div class="card-body">
+    <h3 class="h6 text-break">{{ entry.rooms | join(' + ') if entry.rooms else 'Raumbündel nicht verfügbar' }}</h3>
+    <p class="mb-1 text-break">{{ tariffs.get(rule.tariff_id, 'Tarifgruppe fehlt') }} · {{ rule.usage }}</p>
+    <p class="mb-1">Ab <time datetime="{{ rule.valid_from }}">{{ rule.valid_from }}</time>{% if rule.valid_until %} bis vor <time datetime="{{ rule.valid_until }}">{{ rule.valid_until }}</time>{% endif %} · <strong>{{ entry.status }}</strong>{% if entry.source_url and entry.status in ('Festbetrag','Unentgeltlich') and rule.amount_cents is not none %}: {{ money(rule.amount_cents) }}{% endif %}</p>
+    {% if entry.source_url %}<p class="mb-2"><a class="text-break" href="{{ entry.source_url }}">Fundstelle: {{ rule.source_locator }}</a></p>{% endif %}
+    <details><summary>Gespeicherten Preis entfernen<span class="visually-hidden">: {{ entry.rooms | join(' + ') }} · {{ tariffs.get(rule.tariff_id, 'Tarifgruppe fehlt') }} · {{ rule.usage }} · {{ rule.valid_from }}</span></summary>
+      <form class="mt-2" method="post" action="{{ base }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="btn btn-outline-danger" name="remove_rule" value="{{ rule.id }}">Diesen Bündelpreis entfernen</button>
+      </form>
+    </details>
+  </div></article>
+  {% endfor %}
+</section>
+<section class="card" aria-labelledby="bundle-new"><div class="card-body">
+  <h2 class="h5" id="bundle-new">Bündelpreis anlegen</h2>
+  {% if error %}<p role="alert" class="alert alert-danger">{{ error }}</p>{% endif %}
+  {% if room_names|length < 2 or not tariffs or not sources %}
+  <p>Benötigt werden mindestens zwei Teilräume, eine Tarifgruppe und ein veröffentlichter, verknüpfter Rechtstext. <a href="/resources/{{ res.id }}/edit">Ressourceneinstellungen öffnen</a>.</p>
+  {% else %}
+  <form class="row g-3" action="{{ base }}" method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <fieldset class="col-12"><legend class="h6">Teilräume im Bündel</legend>
+      <p class="small text-secondary mb-2">Mindestens zwei auswählen. Der Preis gilt nur für diese Teilräume zusammen.</p>
+      {% for id, name in room_names.items() %}<label class="d-flex align-items-center gap-2 py-2 text-break" for="bundle-room-{{ id }}"><input id="bundle-room-{{ id }}" class="form-check-input flex-shrink-0 mt-0" type="checkbox" name="rooms" value="{{ id }}" {% if id|string in selected_rooms %}checked{% endif %}>{{ name }}</label>{% endfor %}
+    </fieldset>
+    <div class="col-sm-6"><label class="form-label" for="bundle-tariff">Tarifgruppe</label><select class="form-select" name="tariff_id" id="bundle-tariff" required><option value="">Bitte wählen</option>{% for id, name in tariffs.items() %}<option value="{{ id }}" {% if id|string == data.get('tariff_id') %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>
+    <div class="col-sm-6"><label class="form-label" for="bundle-usage">Nutzungsart</label><input class="form-control" name="usage" id="bundle-usage" maxlength="80" value="{{ data.get('usage', '') }}" required></div>
+    <div class="col-sm-6"><label class="form-label" for="bundle-status">Preisstatus</label><select class="form-select" id="bundle-status" name="state">{% for key, name in states.items() %}<option value="{{ key }}" {% if key == data.get('state', 'manual') %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>
+    <div class="col-sm-6"><label class="form-label" for="bundle-fee">Festbetrag in Euro</label><input class="form-control" id="bundle-fee" name="amount" inputmode="decimal" maxlength="10" value="{{ data.get('amount', '') }}" aria-describedby="bundle-fee-help"><small class="form-text" id="bundle-fee-help">Nur bei „Festbetrag“ ausfüllen.</small></div>
+    <div class="col-sm-6"><label class="form-label" for="bundle-from">Gültig ab</label><input class="form-control" id="bundle-from" type="date" name="valid_from" value="{{ data.get('valid_from', '') }}" required></div>
+    <div class="col-sm-6"><label class="form-label" for="bundle-until">Nicht mehr gültig ab</label><input class="form-control" id="bundle-until" type="date" name="valid_until" value="{{ data.get('valid_until', '') }}"></div>
+    <div class="col-sm-6"><label class="form-label" for="bundle-law">Verknüpfter Rechtstext</label><select class="form-select" id="bundle-law" name="source" required><option value="">Bitte wählen</option>{% for key, source in sources.items() %}<option value="{{ key }}" {% if key == data.get('source') %}selected{% endif %}>{{ source[0].title }}{% if source[1] %} · {{ source[1] }}{% endif %}</option>{% endfor %}</select></div>
+    <div class="col-sm-6"><label class="form-label" for="bundle-locator">Konkrete Fundstelle</label><input class="form-control" id="bundle-locator" name="source_locator" maxlength="160" value="{{ data.get('source_locator', '') }}" placeholder="z. B. Anlage 2, Zeile 4" required></div>
+    <div class="col-12"><button class="btn btn-primary" type="submit">Bündelpreis speichern</button></div>
+  </form>
+  {% endif %}
+</div></section>
+{% endblock %}
