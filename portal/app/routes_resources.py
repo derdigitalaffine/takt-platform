@@ -369,7 +369,7 @@ BUNDLE_PRICE_FIELDS = {"tariff_id", "usage", "state", "amount", "valid_from", "v
                        "source", "source_locator"}
 
 
-def _bundle_price_page(request, db, user, res, *, data=None, selected_rooms=(), error=""):
+def _bundle_price_page(request, db, user, res, *, data=None, selected_rooms=(), error="", probe=None):
     sources = price_rules.source_choices(db, res) if "laws" in enabled_modules() else {}
     names = {room.id: room.name for room in res.parts}
     tariff_names = {tariff.id: tariff.name for tariff in res.tariffs}
@@ -396,9 +396,22 @@ def _bundle_price_page(request, db, user, res, *, data=None, selected_rooms=(), 
                       "status": ("Raumbündel erneut prüfen" if not rooms else
                                  "Rechtsquelle erneut prüfen" if not source_url else
                                  price_rules.STATES.get(rule.state, "Manuell prüfen"))})
+    choices = {key: " + ".join(rooms) for key, rooms in bundles.items() if rooms}
+    outcome = None
+    if probe:
+        try:
+            keys = {"bundle", "tariff_id", "usage", "am"}
+            if (set(probe) != keys or any(len(probe.getlist(key)) != 1 for key in keys)
+                    or not re.fullmatch(r"[1-9][0-9]{0,18}", probe["bundle"])
+                    or len(probe["usage"]) > 80):
+                raise ValueError("Bitte genau ein Bündel, eine Tarifgruppe, eine Nutzungsart und einen Tag wählen.")
+            outcome = price_rules.probe_bundle_day(db, res, int(probe["bundle"]), dict(probe), sources)
+        except ValueError as exc:
+            outcome = {"label": str(exc)}
     response = render(request, "resource_bundle_prices.html", user, res=res, room_names=names,
                       tariffs=tariff_names, sources=sources, saved=saved, states=price_rules.STATES,
-                      data=data or {}, selected_rooms=selected_rooms, error=error, money=pay.money)
+                      data=data or {}, selected_rooms=selected_rooms, error=error, money=pay.money,
+                      bundle_choices=choices, bundle_probe=probe or {}, bundle_outcome=outcome)
     response.headers["Cache-Control"] = "no-store"
     if error:
         response.status_code = 422
@@ -409,7 +422,7 @@ def _bundle_price_page(request, db, user, res, *, data=None, selected_rooms=(), 
 def resource_bundle_prices(request: Request, rid: int, user: User = Depends(current_user),
                            db: Session = Depends(get_db)):
     res, _ = _res(db, rid, user, 3)
-    return _bundle_price_page(request, db, user, res)
+    return _bundle_price_page(request, db, user, res, probe=request.query_params)
 
 
 @app.post(BUNDLE_PRICE_PATH, dependencies=[Depends(check_csrf)])

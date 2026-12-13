@@ -25,6 +25,25 @@
   </div></article>
   {% endfor %}
 </section>
+{% if bundle_choices and tariffs %}
+<section class="card mb-4" aria-labelledby="bundle-probe"><div class="card-body">
+  <h2 class="h5" id="bundle-probe">Grundmiete für einen Nutzungstag prüfen</h2>
+  <p>Nur interne Rechenprobe. Zusatzleistungen und Kaution sind nicht enthalten. Es wird keine Buchung oder Forderung angelegt.</p>
+  <form class="row g-3" action="{{ base }}#bundle-probe" method="get">
+    <div class="col-sm-6"><label class="form-label" for="probe-bundle">Gespeichertes Raumbündel</label><select class="form-select" name="bundle" id="probe-bundle" required><option value="">Bitte wählen</option>{% for id, name in bundle_choices.items() %}<option value="{{ id }}" {% if id|string == bundle_probe.get('bundle') %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>
+    <div class="col-sm-6"><label class="form-label" for="probe-tariff">Tarifgruppe für die Probe</label><select class="form-select" name="tariff_id" id="probe-tariff" required><option value="">Bitte wählen</option>{% for id, name in tariffs.items() %}<option value="{{ id }}" {% if id|string == bundle_probe.get('tariff_id') %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>
+    <div class="col-sm-6"><label class="form-label" for="probe-usage">Nutzungsart für die Probe</label><input class="form-control" id="probe-usage" name="usage" maxlength="80" value="{{ bundle_probe.get('usage', '') }}" required></div>
+    <div class="col-sm-6"><label class="form-label" for="probe-day">Nutzungstag</label><input class="form-control" id="probe-day" name="am" type="date" value="{{ bundle_probe.get('am', '') }}" required></div>
+    <div class="col-12"><button class="btn btn-outline-primary" type="submit">Grundmiete prüfen</button></div>
+  </form>
+  {% if bundle_outcome %}
+  <div id="bundle-probe-outcome" role="status" class="alert alert-info mt-3 mb-0">
+    {% if bundle_outcome.calculated %}<strong>Geprüfte Grundmiete: {{ money(bundle_outcome.amount_cents) }}</strong> · {% endif %}{{ bundle_outcome.label }}
+    {% if bundle_outcome.source_url %}<div><a class="text-break" href="{{ bundle_outcome.source_url }}">Fundstelle: {{ bundle_outcome.source_locator }}</a></div>{% endif %}
+  </div>
+  {% endif %}
+</div></section>
+{% endif %}
 <section class="card" aria-labelledby="bundle-new"><div class="card-body">
   <h2 class="h5" id="bundle-new">Bündelpreis anlegen</h2>
   {% if error %}<p role="alert" class="alert alert-danger">{{ error }}</p>{% endif %}

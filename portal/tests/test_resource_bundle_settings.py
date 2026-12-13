@@ -102,3 +102,44 @@ def test_bundle_settings_authorization_and_foreign_deletion(matrix):
                       data={"csrf": admin_token, "remove_rule": str(rule_id)}).status_code == 404
     with SessionLocal() as db:
         assert db.get(ResourceBundlePriceRule, rule_id).resource_id == rid
+
+
+def test_bundle_day_probe_uses_exact_rooms_without_booking_or_legacy_fallback(matrix):
+    admin, legacy, data = session(matrix)
+    rid, slug, law_id, rooms, tariffs, _foreign_room, foreign_tariff = matrix
+    url = f"/resources/{rid}/raumbuendelpreise"
+    assert admin.post(legacy, data=data | {"amount": "79"}).status_code == 303
+    payload = {key: value for key, value in data.items() if key != "room_key"}
+    payload |= {"rooms": list(map(str, rooms)), "csrf": csrf_of(admin.get(url).text)}
+    assert admin.post(url, data=payload).status_code == 303
+    assert admin.post(url, data=payload | {"tariff_id": str(tariffs[1]), "state": "free", "amount": ""}).status_code == 303
+    with SessionLocal() as db:
+        bundle = db.scalar(select(ResourceRoomBundle.id).where(ResourceRoomBundle.resource_id == rid))
+    params = {"bundle": str(bundle), "tariff_id": str(tariffs[0]), "usage": "Kurs", "am": "2035-02-01"}
+
+    def displayed(changes=None):
+        response = admin.get(url, params=params | (changes or {}))
+        assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+        return response.text.split('id="bundle-probe-outcome"', 1)[1].split("</section>", 1)[0]
+
+    assert "Geprüfte Grundmiete" in displayed() and "111,20" in displayed()
+    assert "0,00" in displayed({"tariff_id": str(tariffs[1])})
+    no_match = displayed({"am": "2040-01-01"})
+    assert "Keine passende Regel erfasst" in no_match and "79,00" not in no_match
+    assert not any(value in displayed({"bundle": str(bundle + 100)}) for value in ("79,00", "111,20"))
+    assert "Tarifgruppe dieser Ressource" in displayed({"tariff_id": str(foreign_tariff)})
+    assert "Bitte genau" in displayed({"tariff_id": [str(tariffs[0]), str(tariffs[1])]})
+    assert client().get(url, params=params).status_code == 303
+
+    with SessionLocal() as db, db.begin():
+        assert db.scalar(select(ResourceBooking).where(ResourceBooking.resource_id == rid)) is None
+        assert db.scalar(select(Payment).where(Payment.purpose.like("%Fiktives Kurszentrum%"))) is None
+        db.get(LawText, law_id).internal = True
+    stale = displayed()
+    assert "Rechtsquelle erneut prüfen" in stale
+    assert "111,20" not in stale and "Anlage A, Zeile 1" not in stale
+    visitor = client()
+    when = (utcnow() + timedelta(days=3)).date().isoformat()
+    public_data = {"date_from": when, "date_to": when, "mode": "day", "tariff": str(tariffs[0]),
+                   "csrf": csrf_of(visitor.get(f"/r/{slug}").text)}
+    assert visitor.post(f"/r/{slug}/quote", data=public_data).json()["total_cents"] == 13000
