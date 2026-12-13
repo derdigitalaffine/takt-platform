@@ -413,6 +413,35 @@ def probe_bundle_day(db, res, bundle_id, data, sources):
     return result | {"calculated": True}
 
 
+def probe_bundle_days(db, res, bundle_id, data, sources):
+    """Explain sourced rent per day for one exact bundle, not a booking quote."""
+    first, days, subsequent = _probe_calendar_range(data)
+    if days == 1:
+        return probe_bundle_day(db, res, bundle_id, data, sources)
+    first_selection = _exact_bundle_selection(db, res, bundle_id, data)
+    follow_selection = _selection(
+        res, data | {"room_key": first_selection[1], "usage": subsequent}, {first_selection[1]},
+    )
+    rules = _bundle_rules(db, res, bundle_id)
+    fingerprints, rows = {}, []
+    for offset in range(days):
+        day = (first + timedelta(days=offset)).isoformat()
+        selected = follow_selection if offset else first_selection
+        result, rule = _resolve_selected(res, data | {"am": day}, rules, sources, selected,
+                                         fingerprints=fingerprints)
+        amount = result.get("amount_cents")
+        if rule is not None and rule.state != "manual" and not (
+            type(amount) is int and ((rule.state == "fixed" and amount > 0) or
+                                     (rule.state == "free" and amount == 0))
+        ):
+            result = {"label": "Preisstatus und Betrag erneut prüfen"}
+        row = dict(result, day=day, usage=selected[2])
+        if not row.get("source_url"):
+            row.pop("source_locator", None)
+        rows.append(row)
+    return _sum_probed_days(rows)
+
+
 def booking_base_preview(res, data, rules, sources, *, fingerprints=None):
     """Diagnose für genau einen Buchungstag; kein Angebot und keine Buchungsprüfung.
 
@@ -689,10 +718,7 @@ def remember_request_offer(db, review, offer, actor_id):
     return existing is None
 
 
-def preview_days(res, data, rules, sources, *, fingerprints=None):
-    """Check each calendar day explicitly; an incomplete probe has no total."""
-    if fingerprints is None:
-        fingerprints = {}
+def _probe_calendar_range(data):
     first = date.fromisoformat(when(data.get("am") or ""))
     last = date.fromisoformat(when(data.get("bis") or first.isoformat()))
     days = (last - first).days + 1
@@ -703,6 +729,25 @@ def preview_days(res, data, rules, sources, *, fingerprints=None):
         raise ValueError("Bitte die Nutzungsart für die Folgetage ausdrücklich wählen.")
     if days == 1 and subsequent:
         raise ValueError("Eine Nutzungsart für Folgetage braucht einen mehrtägigen Zeitraum.")
+    return first, days, subsequent
+
+
+def _sum_probed_days(rows):
+    amounts = [row.get("amount_cents") for row in rows]
+    complete = all(value is not None for value in amounts)
+    return {
+        "state": "summary" if complete else "manual",
+        "label": "Summe der geprüften Tagessätze" if complete else "Keine Summe: Mindestens ein Tag ist offen",
+        "amount_cents": sum(amounts) if complete else None,
+        "rows": rows,
+    }
+
+
+def preview_days(res, data, rules, sources, *, fingerprints=None):
+    """Check each calendar day explicitly; an incomplete probe has no total."""
+    if fingerprints is None:
+        fingerprints = {}
+    first, days, subsequent = _probe_calendar_range(data)
     if days == 1:
         return preview(res, data, rules, sources, fingerprints=fingerprints)
     rows = []
@@ -711,11 +756,4 @@ def preview_days(res, data, rules, sources, *, fingerprints=None):
         probe = dict(data) | {"am": day, "usage": subsequent if offset else data.get("usage")}
         rows.append(preview(res, probe, rules, sources, fingerprints=fingerprints)
                     | {"day": day, "usage": selection(res, probe)[2]})
-    amounts = [row["amount_cents"] for row in rows]
-    complete = all(value is not None for value in amounts)
-    return {
-        "state": "summary" if complete else "manual",
-        "label": "Summe der geprüften Tagessätze" if complete else "Keine Summe: Mindestens ein Tag ist offen",
-        "amount_cents": sum(amounts) if complete else None,
-        "rows": rows,
-    }
+    return _sum_probed_days(rows)

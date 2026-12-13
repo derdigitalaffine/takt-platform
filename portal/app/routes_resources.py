@@ -401,11 +401,12 @@ def _bundle_price_page(request, db, user, res, *, data=None, selected_rooms=(), 
     if probe:
         try:
             keys = {"bundle", "tariff_id", "usage", "am"}
-            if (set(probe) != keys or any(len(probe.getlist(key)) != 1 for key in keys)
+            allowed = keys | {"bis", "folge_nutzung"}
+            if (not keys <= set(probe) <= allowed or any(len(probe.getlist(key)) != 1 for key in probe)
                     or not re.fullmatch(r"[1-9][0-9]{0,18}", probe["bundle"])
-                    or len(probe["usage"]) > 80):
-                raise ValueError("Bitte genau ein Bündel, eine Tarifgruppe, eine Nutzungsart und einen Tag wählen.")
-            outcome = price_rules.probe_bundle_day(db, res, int(probe["bundle"]), dict(probe), sources)
+                    or any(len(probe.get(key, "")) > 80 for key in ("usage", "folge_nutzung"))):
+                raise ValueError("Bitte genau ein Bündel, eine Tarifgruppe, eine Nutzungsart und einen gültigen Zeitraum wählen.")
+            outcome = price_rules.probe_bundle_days(db, res, int(probe["bundle"]), dict(probe), sources)
         except ValueError as exc:
             outcome = {"label": str(exc)}
     response = render(request, "resource_bundle_prices.html", user, res=res, room_names=names,
