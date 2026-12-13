@@ -11,6 +11,7 @@ from sqlalchemy import ForeignKey, Index, String, UniqueConstraint, func, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from . import resources
+from . import resource_room_bundles  # noqa: F401 – register additive exact room-set tables
 from .db import Base, LawText, to_local, utcnow
 
 STATES = {"fixed": "Festbetrag", "free": "Unentgeltlich", "manual": "Manuell prüfen"}
