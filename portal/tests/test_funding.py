@@ -13,7 +13,7 @@ from app.funding_models import (
     FundingDeadlineComparison, FundingDeadlineComparisonWithdrawal, FundingDeadlineCorrection,
     FundingDeadlineConfirmation, FundingDeadlineConfirmationWithdrawal, FundingDeadlineDraft, FundingDeadlineReview,
     FundingEvidenceDraft,
-    FundingEvent, FundingObligation, FundingProcedure, FundingProject,
+    FundingEvent, FundingObligation, FundingObligationSourceRevision, FundingProcedure, FundingProject,
 )
 from app.org_models import OrgAudit, OrgMembership, OrgRoleGrant, OrgState
 from app.security import hash_password
@@ -58,6 +58,9 @@ def funding_fixture(db):
         procedures = select(FundingProcedure.id).where(FundingProcedure.project_id.in_(projects))
         drafts = select(FundingEvidenceDraft.id).where(FundingEvidenceDraft.procedure_id.in_(procedures))
         deadlines = select(FundingDeadlineDraft.id).where(FundingDeadlineDraft.evidence_id.in_(drafts))
+        obligations = select(FundingObligation.id).where(FundingObligation.deadline_id.in_(deadlines))
+        db.execute(delete(FundingObligationSourceRevision).where(
+            FundingObligationSourceRevision.obligation_id.in_(obligations)))
         db.execute(delete(FundingObligation).where(FundingObligation.deadline_id.in_(deadlines)))
         db.execute(delete(FundingDeadlineConfirmationWithdrawal).where(
             FundingDeadlineConfirmationWithdrawal.deadline_id.in_(deadlines)))
@@ -1356,10 +1359,28 @@ def test_obligation_uses_authorized_current_source_and_is_idempotent(
     db.flush()
     db.add(FundingDeadlineComparison(before_id=deadline.id, after_id=amended_date.id,
                                      confirmed_by_id=users[3].id))
+    alternative_file = DmsFile(record_id=record.id, name="Weiterer-Nachtrag.pdf", file="3" * 24 + ".pdf",
+                               sha256=sha256(payload).hexdigest(), mime="application/pdf")
+    db.add(alternative_file)
+    db.flush()
+    alternative = FundingEvidenceDraft(procedure_id=procedure.id, record_id=record.id, file_id=alternative_file.id,
+                                       source_digest=alternative_file.sha256, source_key=alternative_file.file,
+                                       kind="amendment")
+    db.add(alternative)
+    db.flush()
+    alternative_date = FundingDeadlineDraft(evidence_id=alternative.id, due_on=date(2028, 6, 1),
+                                            citation="Weiterer Nachtrag Seite 3", created_by_id=users[0].id)
+    db.add(alternative_date)
+    db.flush()
+    db.add(FundingDeadlineReview(deadline_id=alternative_date.id, reviewed_by_id=users[3].id))
+    db.flush()
+    db.add(FundingDeadlineComparison(before_id=deadline.id, after_id=alternative_date.id,
+                                     confirmed_by_id=users[3].id))
     location = dms.files_dir(record.id)
     location.mkdir()
     (location / file.file).write_bytes(payload)
     (location / amendment_file.file).write_bytes(payload)
+    (location / alternative_file.file).write_bytes(payload)
     db.commit()
 
     url = f"{root}/verfahren/{procedure.id}/belege/{source.id}/frist-entwuerfe/{deadline.id}/auflagen"
@@ -1411,16 +1432,51 @@ def test_obligation_uses_authorized_current_source_and_is_idempotent(
         assert author.get(comparison_url, params=dict(params, auflage=uuid4().hex)).status_code == 404
         assert author.get(comparison_url, params=dict(params, auflage=[obligation_id] * 2)).status_code == 404
         assert neighbor.get(comparison_url, params=params).status_code == 404
+        review = connect(users[3])
+        db.add_all([OrgRoleGrant(org_id=vg.id, user_id=users[3].id,
+                                 role="funding_review", include_children=False),
+                    DmsAccess(area_id=area_id, user_id=users[3].id, level=dms.READ)])
+        db.commit()
+        revision_url = comparison_url + "/auflagenquelle"
+        name = "Quellenwechsel zur Auflage festhalten"
+        assert name not in preview.text
+        review_page = review.get(comparison_url, params=params)
+        assert review_page.status_code == 200 and name in review_page.text
+        revision_form = dict(params, version="1", csrf=csrf_of(review_page.text))
+        assert review.post(revision_url, data=dict(revision_form, due_on="2028-07-07")).status_code == 422
+        assert review.post(revision_url, data=dict(revision_form, version="0")).status_code == 409
+        assert author.post(revision_url, data=dict(revision_form, csrf=csrf_of(preview.text))).status_code == 403
+        assert neighbor.post(revision_url, data=dict(revision_form, csrf=csrf_of(neighbor.get(foreign).text))).status_code == 404
+        (location / amendment_file.file).unlink()
+        denied_write = review.post(revision_url, data=revision_form)
+        assert denied_write.status_code == 404 and "Eigenständiger Nachweis XYZ" not in denied_write.text
+        assert db.get(FundingObligationSourceRevision, (obligation_id, 1)) is None
+        (location / amendment_file.file).write_bytes(payload)
+        first_source = review.post(revision_url, data=revision_form, follow_redirects=False)
+        repeat = review.post(revision_url, data=revision_form, follow_redirects=False)
+        assert first_source.status_code == repeat.status_code == 303
+        assert first_source.headers["location"] == repeat.headers["location"]
+        assert "Quellenwechsel zur Auflage festgehalten" in reader.get(comparison_url, params=params).text
+        assert "Festgehaltenen Quellenwechsel ansehen: Nachtrag Seite 2" in author.get(root).text
+        assert review.post(revision_url, data=dict(revision_form, after=alternative_date.id)).status_code == 409
+        assert review.get(comparison_url, params=dict(params, after=alternative_date.id)).status_code == 404
+        assert "Änderungsbescheid vergleichen: Weiterer Nachtrag Seite 3" not in author.get(root).text.split(
+            f'id="obligation-{obligation_id}"', 1)[1].split("</li>", 1)[0]
+        row = db.get(FundingObligationSourceRevision, (obligation_id, 1))
+        assert (row.before_id, row.after_id, row.confirmed_by_id) == (deadline.id, amended_date.id, users[3].id)
+        assert db.get(FundingDeadlineConfirmation, amended_date.id) is None
         (location / amendment_file.file).unlink()
         denied = author.get(comparison_url, params=params)
         assert denied.status_code == 404 and "Eigenständiger Nachweis XYZ" not in denied.text
-        assert "Änderungsbescheid vergleichen" not in author.get(root).text
+        assert "Festgehaltenen Quellenwechsel ansehen" not in author.get(root).text
         (location / amendment_file.file).write_bytes(payload)
         db.add(FundingDeadlineComparisonWithdrawal(before_id=deadline.id, after_id=amended_date.id,
                                                    withdrawn_by_id=users[3].id, reason="review_again"))
         db.commit()
         assert author.get(comparison_url, params=params).status_code == 404
-        assert "Änderungsbescheid vergleichen" not in author.get(root).text
+        assert "Festgehaltenen Quellenwechsel ansehen" not in author.get(root).text
+        assert review.post(revision_url, data=revision_form).status_code == 404
+        assert db.get(FundingObligationSourceRevision, (obligation_id, 1)).after_id == amended_date.id
 
         revoke_form = new_form()
         previous_read = routes_funding.current_obligation_source
@@ -1457,6 +1513,7 @@ def test_obligation_uses_authorized_current_source_and_is_idempotent(
         assert db.get(FundingDeadlineDraft, confirmation_id).due_on == date(2028, 4, 1)
     finally:
         db.execute(delete(DmsAccess).where(DmsAccess.area_id == area_id))
+        db.delete(alternative_file)
         db.delete(amendment_file)
         db.delete(file)
         db.delete(record)
@@ -1471,8 +1528,9 @@ def test_obligations_table_is_additive_on_existing_database(tmp_path, monkeypatc
     scratch = create_engine(f"sqlite:///{tmp_path / 'old.sqlite3'}")
     try:
         table = FundingObligation.__table__
+        revision = FundingObligationSourceRevision.__table__
         database.Base.metadata.create_all(scratch, tables=[
-            existing for existing in database.Base.metadata.sorted_tables if existing is not table
+            existing for existing in database.Base.metadata.sorted_tables if existing not in (table, revision)
         ])
         with scratch.begin() as conn:
             conn.exec_driver_sql(
@@ -1480,6 +1538,7 @@ def test_obligations_table_is_additive_on_existing_database(tmp_path, monkeypatc
                 " VALUES ('legacy-date', '2026-04-04')"
             )
         assert not inspect(scratch).has_table(table.name)
+        assert not inspect(scratch).has_table(revision.name)
         from sqlalchemy.orm import sessionmaker
         monkeypatch.setattr(database, "engine", scratch)
         monkeypatch.setattr(database, "SessionLocal", sessionmaker(scratch))
@@ -1488,7 +1547,11 @@ def test_obligations_table_is_additive_on_existing_database(tmp_path, monkeypatc
         assert {fk["referred_table"] for fk in inspect(scratch).get_foreign_keys(table.name)} == {
             "funding_deadline_confirmations", "users"
         }
+        keys = inspect(scratch).get_foreign_keys(revision.name)
+        assert any(key["referred_table"] == "funding_deadline_comparisons"
+                   and key["constrained_columns"] == ["before_id", "after_id"] for key in keys)
         with scratch.connect() as conn:
+            assert conn.exec_driver_sql("SELECT count(*) FROM funding_obligation_source_revisions").scalar_one() == 0
             assert conn.exec_driver_sql("SELECT deadline_id, confirmed_at FROM funding_deadline_confirmations").one() == (
                 "legacy-date", "2026-04-04"
             )

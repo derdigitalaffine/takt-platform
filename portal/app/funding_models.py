@@ -181,3 +181,24 @@ class FundingObligation(Base):
     title: Mapped[str] = mapped_column(String(160))
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class FundingObligationSourceRevision(Base):
+    """Explicit append-only source decision. Neither dates nor tasks are adopted."""
+    __tablename__ = "funding_obligation_source_revisions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ("before_id", "after_id"),
+            ("funding_deadline_comparisons.before_id", "funding_deadline_comparisons.after_id"),
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint("obligation_id", "after_id", name="uq_funding_obligation_revision_source"),
+        CheckConstraint("number >= 1 AND before_id <> after_id", name="ck_funding_obligation_revision"),
+    )
+    obligation_id: Mapped[str] = mapped_column(ForeignKey("funding_obligations.id", ondelete="RESTRICT"),
+                                                primary_key=True)
+    number: Mapped[int] = mapped_column(Integer, primary_key=True)
+    before_id: Mapped[str] = mapped_column(String(32))
+    after_id: Mapped[str] = mapped_column(String(32))
+    confirmed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    confirmed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
