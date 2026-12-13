@@ -292,8 +292,11 @@
                         {% for obligation in obligations[item.id] %}
                         <li id="obligation-{{ obligation.id }}" tabindex="-1" class="text-break">
                           <strong>{{ obligation.title }}</strong> · {{ obligation_kinds[obligation.kind] }} · Offen zu klären
-                          {% for before, after, query, withdrawn in comparison_history.get(procedure.id, ()) if before.id == item.id and not withdrawn and not corrections.get(after.id) and recorded_sources.get(obligation.id, after.id) == after.id %}
-                          <div><a href="{{ root }}/{{ project.id }}/verfahren/{{ procedure.id }}/fristvergleich?{{ query }}&amp;auflage={{ obligation.id }}">{{ "Festgehaltenen Quellenwechsel ansehen:" if recorded_sources.get(obligation.id) else "Änderungsbescheid vergleichen:" }} {{ after.citation }}</a></div>
+                          {% set recorded = recorded_sources.get(obligation.id) %}
+                          {% set exact = recorded_comparisons.get(recorded) %}
+                          {% set source_choices = ([exact] if exact else []) if recorded else comparison_history.get(procedure.id, ()) %}
+                          {% for before, after, query, withdrawn in source_choices if before.id == item.id and not withdrawn and not corrections.get(after.id) %}
+                          <div><a href="{{ root }}/{{ project.id }}/verfahren/{{ procedure.id }}/fristvergleich?{{ query }}&amp;auflage={{ obligation.id }}">{{ "Festgehaltenen Quellenwechsel ansehen:" if recorded else "Änderungsbescheid vergleichen:" }} {{ after.citation }}</a></div>
                           {% endfor %}
                         </li>
                         {% endfor %}

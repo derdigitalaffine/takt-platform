@@ -1457,7 +1457,23 @@ def test_obligation_uses_authorized_current_source_and_is_idempotent(
         assert first_source.status_code == repeat.status_code == 303
         assert first_source.headers["location"] == repeat.headers["location"]
         assert "Quellenwechsel zur Auflage festgehalten" in reader.get(comparison_url, params=params).text
-        assert "Festgehaltenen Quellenwechsel ansehen: Nachtrag Seite 2" in author.get(root).text
+        # The shared timeline is intentionally capped, but newer comparisons
+        # must never displace the exact link of a recorded obligation source.
+        for idx in range(11):
+            newer = FundingDeadlineDraft(evidence_id=alternative.id, due_on=date(2028, 6, idx + 2),
+                                         citation=f"Aktuelle Vergleichsabschrift {idx}",
+                                         created_by_id=users[0].id)
+            db.add(newer)
+            db.flush()
+            db.add(FundingDeadlineReview(deadline_id=newer.id, reviewed_by_id=users[3].id))
+            db.flush()
+            db.add(FundingDeadlineComparison(before_id=deadline.id, after_id=newer.id,
+                                             confirmed_by_id=users[3].id))
+        db.commit()
+        recorded_item = author.get(root).text.split(f'id="obligation-{obligation_id}"', 1)[1].split("</li>", 1)[0]
+        assert "Festgehaltenen Quellenwechsel ansehen: Nachtrag Seite 2" in recorded_item
+        assert "Aktuelle Vergleichsabschrift" not in recorded_item
+        assert author.get(comparison_url, params=params).status_code == 200
         assert review.post(revision_url, data=dict(revision_form, after=alternative_date.id)).status_code == 409
         assert review.get(comparison_url, params=dict(params, after=alternative_date.id)).status_code == 404
         assert "Änderungsbescheid vergleichen: Weiterer Nachtrag Seite 3" not in author.get(root).text.split(

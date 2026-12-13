@@ -89,21 +89,30 @@ def detail(request, user, db, scope, project, **values):
     corrections = visible_deadline_corrections(db, deadlines)
     comparison_choices = {pid: comparable_deadlines(pairs, deadlines, checked_deadlines, excluded=corrections)
                           for pid, pairs in evidence.items()}
-    # A corrected predecessor remains part of any already confirmed comparison.
-    # History must not be derived from the current set of choices.
-    comparison_history = {
-        pid: saved_deadline_comparisons(db, comparable_deadlines(pairs, deadlines, checked_deadlines))
-        for pid, pairs in evidence.items()
-    }
     current_confirmations = confirmed_deadlines - withdrawn_dates.keys() - corrections.keys()
     obligations = visible_obligations(db, current_confirmations)
     visible_obligation_ids = [obligation.id for rows in obligations.values() for obligation in rows]
     recorded_sources = {
-        row.obligation_id: row.after_id for row in db.scalars(select(FundingObligationSourceRevision).where(
+        row.obligation_id: (row.before_id, row.after_id)
+        for row in db.scalars(select(FundingObligationSourceRevision).where(
             FundingObligationSourceRevision.obligation_id.in_(visible_obligation_ids),
             FundingObligationSourceRevision.number == 1,
         ))
     } if visible_obligation_ids else {}
+    comparison_history = {}
+    recorded_comparisons = {}
+    # History may include already corrected pairs; the obligation view applies
+    # the current correction rules. A recorded pair is not limited by recency.
+    for pid, pairs in evidence.items():
+        choices = comparable_deadlines(pairs, deadlines, checked_deadlines)
+        comparison_history[pid] = saved_deadline_comparisons(db, choices)
+        if recorded_sources:
+            recorded_comparisons.update({
+                (before.id, after.id): (before, after, query, withdrawn)
+                for before, after, query, withdrawn in saved_deadline_comparisons(
+                    db, choices, exact_pairs=recorded_sources.values()
+                )
+            })
     obligation_forms = {
         item.id: obligation_signer().dumps([user.id, project.id, project.version, source.procedure_id,
                                           source.id, item.id, uuid4().hex])
@@ -112,7 +121,7 @@ def detail(request, user, db, scope, project, **values):
     }
     return page(request, user, scope, project=project, procedures=procedures, events=events, assignees=assignees,
                 obligations=obligations, obligation_forms=obligation_forms, obligation_kinds=OBLIGATION_KINDS,
-                recorded_sources=recorded_sources,
+                recorded_sources=recorded_sources, recorded_comparisons=recorded_comparisons,
                 review_current=review_current,
                 procedure_names={p.id: p.program for p in procedures}, status_labels=funding.PROCEDURE_STATUSES,
                 evidence=evidence, evidence_kinds=DRAFT_TYPES,
@@ -656,24 +665,28 @@ def comparable_deadlines(pairs, deadlines, checked, *, excluded=()):
     return choices if source_count >= 2 and any(draft.kind == "amendment" for _, draft, _ in choices) else []
 
 
-def saved_deadline_comparisons(db, choices):
-    """Filter both sides by the checked, readable drafts of one procedure before limiting."""
+def saved_deadline_comparisons(db, choices, *, exact_pairs=None):
+    """Filter both sides by the checked, readable drafts of one procedure."""
     by_id = {item.id: item for item, _, _ in choices}
     if not by_id:
         return []
-    amendment_ids = [item.id for item, source, _ in choices if source.kind == "amendment"]
+    amendment_ids = {item.id for item, source, _ in choices if source.kind == "amendment"}
+    comparison = FundingDeadlineComparison
     withdrawal = FundingDeadlineComparisonWithdrawal
-    match = ((withdrawal.before_id == FundingDeadlineComparison.before_id)
-             & (withdrawal.after_id == FundingDeadlineComparison.after_id))
-    pairs = db.execute(select(FundingDeadlineComparison.before_id, FundingDeadlineComparison.after_id,
-                              withdrawal.before_id.is_not(None)).outerjoin(withdrawal, match)
-                       .where(FundingDeadlineComparison.before_id.in_(list(by_id)),
-                              FundingDeadlineComparison.after_id.in_(amendment_ids))
-                       .order_by(FundingDeadlineComparison.confirmed_at.desc(),
-                                 FundingDeadlineComparison.before_id,
-                                 FundingDeadlineComparison.after_id).limit(10))
+    match = ((withdrawal.before_id == comparison.before_id)
+             & (withdrawal.after_id == comparison.after_id))
+    query = select(comparison.before_id, comparison.after_id,
+                   withdrawal.before_id.is_not(None)).outerjoin(withdrawal, match)
+    if exact_pairs is None:
+        query = (query.where(comparison.before_id.in_(list(by_id)), comparison.after_id.in_(amendment_ids))
+                 .order_by(comparison.confirmed_at.desc(), comparison.before_id, comparison.after_id).limit(10))
+    else:
+        visible = {(before, after) for before, after in exact_pairs if before in by_id and after in amendment_ids}
+        if not visible:
+            return []
+        query = query.where(tuple_(comparison.before_id, comparison.after_id).in_(visible))
     return [(by_id[before], by_id[after], urlencode({"before": before, "after": after}), withdrawn)
-            for before, after, withdrawn in pairs]
+            for before, after, withdrawn in db.execute(query)]
 
 
 COMPARE_PATH = ROOT + "/{project_id}/verfahren/{procedure_id}/fristvergleich"
