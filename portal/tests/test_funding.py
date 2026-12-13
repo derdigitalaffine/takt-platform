@@ -13,7 +13,7 @@ from app.funding_models import (
     FundingDeadlineComparison, FundingDeadlineComparisonWithdrawal, FundingDeadlineCorrection,
     FundingDeadlineConfirmation, FundingDeadlineConfirmationWithdrawal, FundingDeadlineDraft, FundingDeadlineReview,
     FundingEvidenceDraft,
-    FundingEvent, FundingProcedure, FundingProject,
+    FundingEvent, FundingObligation, FundingProcedure, FundingProject,
 )
 from app.org_models import OrgAudit, OrgMembership, OrgRoleGrant, OrgState
 from app.security import hash_password
@@ -58,6 +58,7 @@ def funding_fixture(db):
         procedures = select(FundingProcedure.id).where(FundingProcedure.project_id.in_(projects))
         drafts = select(FundingEvidenceDraft.id).where(FundingEvidenceDraft.procedure_id.in_(procedures))
         deadlines = select(FundingDeadlineDraft.id).where(FundingDeadlineDraft.evidence_id.in_(drafts))
+        db.execute(delete(FundingObligation).where(FundingObligation.deadline_id.in_(deadlines)))
         db.execute(delete(FundingDeadlineConfirmationWithdrawal).where(
             FundingDeadlineConfirmationWithdrawal.deadline_id.in_(deadlines)))
         db.execute(delete(FundingDeadlineConfirmation).where(
@@ -1301,3 +1302,155 @@ def test_deadline_comparison_requires_two_currently_readable_checked_sources(
         for area in areas:
             db.delete(area)
         db.commit()
+
+
+def test_obligation_uses_authorized_current_source_and_is_idempotent(
+        db, funding_fixture, funding_dms_module, monkeypatch, tmp_path):
+    from app import routes_funding
+
+    vg, og, _, unit, subunit, users = funding_fixture
+    settings(module_funding="1")
+    monkeypatch.setattr(dms, "files_dir", lambda record_id: tmp_path / str(record_id))
+    author, reader, neighbor = map(connect, users[:3])
+    root = post_project(author, vg.id, unit.id, "Auflagenprobe").headers["location"]
+    foreign = post_project(neighbor, og.id, subunit.id, "Fremdprobe").headers["location"]
+    project_id = root.split("/")[-1]
+    procedure = FundingProcedure(project_id=project_id, program="Muster", authority="Musterstelle")
+    other_procedure = FundingProcedure(project_id=foreign.split("/")[-1], program="Anderes", authority="Musterstelle")
+    area = DmsArea(name="Geschützte Auflagenprobe")
+    db.add_all([procedure, other_procedure, area])
+    db.flush()
+    record = DmsRecord(area_id=area.id, title="Synthetische Bescheidakte")
+    db.add_all([record, DmsAccess(area_id=area.id, user_id=users[0].id, level=dms.READ)])
+    db.flush()
+    payload = b"%PDF-1.4\n%%EOF"
+    file = DmsFile(record_id=record.id, name="Auflagen-Beleg.pdf", file="1" * 24 + ".pdf",
+                   sha256=sha256(payload).hexdigest(), mime="application/pdf")
+    db.add(file)
+    db.flush()
+    source = FundingEvidenceDraft(procedure_id=procedure.id, record_id=record.id, file_id=file.id,
+                                  source_digest=file.sha256, source_key=file.file, kind="notice")
+    db.add(source)
+    db.flush()
+    deadline = FundingDeadlineDraft(evidence_id=source.id, due_on=date(2028, 4, 1),
+                                    citation="Seite 4, Ziffer 3", created_by_id=users[0].id)
+    db.add(deadline)
+    db.flush()
+    db.add(FundingDeadlineReview(deadline_id=deadline.id, reviewed_by_id=users[3].id))
+    db.flush()
+    db.add(FundingDeadlineConfirmation(deadline_id=deadline.id, confirmed_by_id=users[3].id))
+    location = dms.files_dir(record.id)
+    location.mkdir()
+    (location / file.file).write_bytes(payload)
+    db.commit()
+
+    url = f"{root}/verfahren/{procedure.id}/belege/{source.id}/frist-entwuerfe/{deadline.id}/auflagen"
+    history = select(FundingEvent.id).where(FundingEvent.project_id == project_id)
+    previous = list(db.scalars(history))
+    author_id = users[0].id
+    confirmation_id = deadline.id
+    area_id = area.id
+    try:
+        def new_form():
+            html = author.get(root).text
+            token = re.search(r'name="submission" value="([^"]+)"', html)
+            assert token is not None
+            return {"submission": token.group(1), "csrf": csrf_of(html), "version": "1",
+                    "kind": "evidence", "title": "Eigenständiger Nachweis XYZ"}
+
+        form = new_form()
+        assert author.post(url, data=dict(form, due_on="2028-04-04")).status_code == 422
+        assert author.post(url, data=dict(form, submission="invalid")).status_code == 409
+        assert author.post(url.replace(procedure.id, other_procedure.id), data=form).status_code == 404
+        assert author.post(url.replace(source.id, uuid4().hex), data=form).status_code == 404
+        assert author.post(url.replace(deadline.id, uuid4().hex), data=form).status_code == 404
+        assert reader.post(url, data=dict(form, csrf=csrf_of(reader.get(root).text))).status_code == 403
+        assert neighbor.post(url, data=dict(form, csrf=csrf_of(neighbor.get(foreign).text))).status_code == 404
+        first = author.post(url, data=form, follow_redirects=False)
+        again = author.post(url, data=form, follow_redirects=False)
+        assert first.status_code == again.status_code == 303
+        assert first.headers["location"] == again.headers["location"]
+        assert author.post(url, data=dict(form, title="Verändert")).status_code == 409
+        another = dict(new_form(), title="Zweiter Nachweis XYZ")
+        second = author.post(url, data=another, follow_redirects=False)
+        assert second.status_code == 303 and second.headers["location"] != first.headers["location"]
+        assert "Offen zu klären" in author.get(root).text
+        assert "Eigenständiger Nachweis XYZ" not in reader.get(root).text
+        assert "Auflage aus dieser Fundstelle" not in reader.get(root).text
+        db.add(DmsAccess(area_id=area_id, user_id=users[1].id, level=dms.READ))
+        db.commit()
+        assert "Eigenständiger Nachweis XYZ" in reader.get(root).text
+        assert "Auflage aus dieser Fundstelle" not in reader.get(root).text
+
+        revoke_form = new_form()
+        previous_read = routes_funding.current_obligation_source
+        calls = 0
+
+        def revoke_after_read(session, user, selected_procedure, draft_id, deadline_id):
+            nonlocal calls
+            previous_read(session, user, selected_procedure, draft_id, deadline_id)
+            calls += 1
+            if calls == 1:
+                session.execute(delete(DmsAccess).where(
+                    DmsAccess.area_id == area_id, DmsAccess.user_id == author_id))
+                session.commit()
+
+        with monkeypatch.context() as scoped:
+            scoped.setattr(routes_funding, "current_obligation_source", revoke_after_read)
+            revoked = author.post(url, data=dict(revoke_form, title="Nicht gespeichert"))
+        assert revoked.status_code == 404
+        assert "Auflagen-Beleg.pdf" not in revoked.text
+        assert "Eigenständiger Nachweis XYZ" not in author.get(root).text
+
+        db.expire_all()
+        db.add(DmsAccess(area_id=area_id, user_id=author_id, level=dms.READ))
+        db.add(FundingDeadlineConfirmationWithdrawal(deadline_id=confirmation_id, withdrawn_by_id=users[3].id,
+                                                      reason="wrong_evidence"))
+        db.commit()
+        assert author.post(url, data=revoke_form).status_code == 404
+        final = author.get(root).text
+        assert "Eigenständiger Nachweis XYZ" not in final and "Auflage aus dieser Fundstelle" not in final
+        assert list(db.scalars(history)) == previous
+        assert db.get(FundingProject, project_id).version == 1
+        rows = list(db.scalars(select(FundingObligation).where(FundingObligation.deadline_id == confirmation_id)))
+        assert sorted(row.title for row in rows) == ["Eigenständiger Nachweis XYZ", "Zweiter Nachweis XYZ"]
+        assert db.get(FundingDeadlineDraft, confirmation_id).due_on == date(2028, 4, 1)
+    finally:
+        db.execute(delete(DmsAccess).where(DmsAccess.area_id == area_id))
+        db.delete(file)
+        db.delete(record)
+        db.delete(area)
+        db.commit()
+
+
+def test_obligations_table_is_additive_on_existing_database(tmp_path, monkeypatch):
+    from sqlalchemy import create_engine, inspect
+    from app import db as database
+
+    scratch = create_engine(f"sqlite:///{tmp_path / 'old.sqlite3'}")
+    try:
+        table = FundingObligation.__table__
+        database.Base.metadata.create_all(scratch, tables=[
+            existing for existing in database.Base.metadata.sorted_tables if existing is not table
+        ])
+        with scratch.begin() as conn:
+            conn.exec_driver_sql(
+                "INSERT INTO funding_deadline_confirmations (deadline_id, confirmed_at)"
+                " VALUES ('legacy-date', '2026-04-04')"
+            )
+        assert not inspect(scratch).has_table(table.name)
+        from sqlalchemy.orm import sessionmaker
+        monkeypatch.setattr(database, "engine", scratch)
+        monkeypatch.setattr(database, "SessionLocal", sessionmaker(scratch))
+        database.init_db()
+        database.init_db()
+        assert {fk["referred_table"] for fk in inspect(scratch).get_foreign_keys(table.name)} == {
+            "funding_deadline_confirmations", "users"
+        }
+        with scratch.connect() as conn:
+            assert conn.exec_driver_sql("SELECT deadline_id, confirmed_at FROM funding_deadline_confirmations").one() == (
+                "legacy-date", "2026-04-04"
+            )
+            assert conn.exec_driver_sql("SELECT count(*) FROM funding_obligations").scalar_one() == 0
+    finally:
+        scratch.dispose()

@@ -167,3 +167,17 @@ class FundingEvent(Base):
     previous_status: Mapped[str | None] = mapped_column(String(24))
     next_status: Mapped[str | None] = mapped_column(String(24))
     at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class FundingObligation(Base):
+    """First explicit assessment of an obligation; no effective date or task."""
+    __tablename__ = "funding_obligations"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    deadline_id: Mapped[str] = mapped_column(
+        ForeignKey("funding_deadline_confirmations.deadline_id", ondelete="RESTRICT"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(24))
+    title: Mapped[str] = mapped_column(String(160))
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
