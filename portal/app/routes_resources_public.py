@@ -2,6 +2,7 @@
 einer Buchung über die Merkliste), Warteliste, Vereinszugang, Buchung verwalten, geteilte Belegungskalender."""
 
 import json
+import re
 import secrets
 from datetime import datetime, time, timedelta
 from urllib.parse import urlencode
@@ -848,11 +849,16 @@ def _widget_render(request, db, res, booking_context=None, error=""):
     if res.id not in {r.id for r in resources}:
         raise HTTPException(404)
     token = _widget_signer().dumps({"ids": cfg["ids"], "slug": res.slug, "calendar": cfg["calendar"],
+                                    "group": (request.session.get(CART) or {}).get("group", ""),
                                     "nonce": secrets.token_urlsafe(16)})
-    ctx = booking_context or booking_ctx(db, res)
+    ctx = booking_context or booking_ctx(db, res, request)
+    if booking_context is None and ctx["cart"]:
+        contact = (request.session.get(CART) or {}).get("contact", {})
+        ctx["draft"] = rs.FormData(contact)
     return render(request, "res_widget.html", None, **ctx, staff=False, widget_mode=True,
                   csrf=token, widget_resources=resources, widget_calendar=cfg["calendar"],
                   widget_ids=",".join(map(str, cfg["ids"])), widget_error=error,
+                  widget_select_action=f"/r-embed/widget/{res.slug}/select",
                   widget_book_action=f"/r-embed/widget/{res.slug}/book",
                   widget_quote_action=f"/r-embed/widget/{res.slug}/quote",
                   embed_label="Ressourcenbuchung", embed_icon="fa-calendar-plus",
@@ -878,6 +884,21 @@ def _widget_context(request, db, slug, form):
     resources = _widget_resources(db, ",".join(map(str, ids)))
     if not any(r.slug == slug for r in resources):
         raise HTTPException(404)
+    group = cfg.get("group", "")
+    if not isinstance(group, str) or (group and not re.fullmatch(r"S[0-9A-F]{10}", group)):
+        raise HTTPException(400, "Widget-Sitzung ungültig.")
+    cart = {}
+    if group:
+        rows = list(db.scalars(select(ResourceBooking).where(ResourceBooking.group_ref == group,
+                            ResourceBooking.status == "unconfirmed").order_by(ResourceBooking.id)))
+        if not rows or any(b.resource_id not in ids for b in rows):
+            raise HTTPException(400, "Die Vormerkung ist abgelaufen. Bitte beginnen Sie erneut.")
+        first = rows[0]
+        contact = {key: getattr(first, key, "") or "" for key in
+                   ("name", "email", "phone", "street", "zip", "city", "title", "organizer")}
+        contact["persons"] = str(first.persons or "")
+        cart = {"group": group, "contact": contact}
+    request.state.widget_cart = cart
     request.state.resource_widget = {"ids": ids, "calendar": cfg.get("calendar") is True}
 
 
@@ -905,7 +926,7 @@ async def resource_widget_quote(request: Request, slug: str, db: Session = Depen
     form = await request.form()
     _widget_context(request, db, slug, form)
     saved_session = request.scope["session"]
-    request.scope["session"] = {}
+    request.scope["session"] = {CART: request.state.widget_cart} if request.state.widget_cart else {}
     try:
         response = await resource_quote(request, slug, db)
         response.headers["Cache-Control"] = "no-store"
@@ -918,16 +939,45 @@ async def resource_widget_quote(request: Request, slug: str, db: Session = Depen
 async def resource_widget_book(request: Request, slug: str, db: Session = Depends(get_db)):
     form = await request.form()
     _widget_context(request, db, slug, form)
-    # Sammel-Merkliste und Warteliste benötigen eine reguläre Portalsitzung.
-    if form.get("action", "book") not in ("book", "") or form.get("wait_token"):
+    action = str(form.get("action", "book"))
+    if action not in ("book", "", "add") or (action == "add" and len(request.state.resource_widget["ids"]) < 2) or form.get("wait_token"):
         raise HTTPException(400, "Diese Aktion ist im Widget nicht verfügbar.")
     saved_session = request.scope["session"]
-    request.scope["session"] = {}
+    request.scope["session"] = {CART: request.state.widget_cart} if request.state.widget_cart else {}
     try:
+        if action != "add" and _cart_price_states(db, _cart(request, db)):
+            res = _public_res(db, slug)
+            response = _widget_render(request, db, res, error="Die Preise einer vorgemerkten Ressource wurden geändert. Bitte beginnen Sie die Buchung erneut.")
+            response.status_code = 409
+            return response
         response = await resource_book(request, slug, db)
-        if response.status_code == 303 and response.headers.get("location", "").startswith("/r/b/"):
+        if response.status_code == 303 and response.headers.get("location", "").startswith("/r?merkliste="):
+            cfg = request.state.resource_widget
+            rows = _widget_resources(db, ",".join(map(str, cfg["ids"])))
+            booked_ids = {b.resource_id for b in _cart(request, db)}
+            next_res = next((r for r in rows if r.id not in booked_ids), rows[0])
+            response = _widget_render(request, db, next_res)
+        elif response.status_code == 303 and response.headers.get("location", "").startswith("/r/b/"):
             response = render(request, "res_widget_done.html", None, embed_label="Ressourcenbuchung",
                               embed_icon="fa-calendar-check", embed_public_path="/r")
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    finally:
+        request.scope["session"] = saved_session
+
+
+@app.post("/r-embed/widget/{slug}/select")
+async def resource_widget_select(request: Request, slug: str, db: Session = Depends(get_db)):
+    form = await request.form()
+    _widget_context(request, db, slug, form)
+    rows = _widget_resources(db, ",".join(map(str, request.state.resource_widget["ids"])))
+    target = next((r for r in rows if r.slug == str(form.get("resource", ""))), None)
+    if target is None:
+        raise HTTPException(404)
+    saved_session = request.scope["session"]
+    request.scope["session"] = {CART: request.state.widget_cart} if request.state.widget_cart else {}
+    try:
+        response = _widget_render(request, db, target)
         response.headers["Cache-Control"] = "no-store"
         return response
     finally:
