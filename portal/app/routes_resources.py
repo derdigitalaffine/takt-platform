@@ -527,10 +527,16 @@ async def resource_save(request: Request, rid: int, user: User = Depends(current
               + ". Bitte zuerst die betroffenen Preisregeln prüfen und umstellen oder entfernen.", "error")
         return redirect(f"/resources/{rid}/edit")
     original, desired = data.get("online_price_review_original"), data.get("online_price_review")
+    revision = data.get("online_price_review_revision")
     if (original in ("0", "1") and desired in ("0", "1") and original != desired
-            and all(len(data.getlist(key)) == 1 for key in ("online_price_review_original", "online_price_review"))):
-        changed = db.execute(update(Resource).where(Resource.id == rid, Resource.online_price_review.is_(original == "1"))
-                             .values(online_price_review=desired == "1").execution_options(synchronize_session=False))
+            and isinstance(revision, str) and re.fullmatch(r"[0-9]{1,18}", revision)
+            and all(len(data.getlist(key)) == 1 for key in (
+                "online_price_review_original", "online_price_review", "online_price_review_revision"))):
+        changed = db.execute(update(Resource).where(
+            Resource.id == rid, Resource.online_price_review.is_(original == "1"),
+            Resource.online_price_review_revision == int(revision)
+        ).values(online_price_review=desired == "1", online_price_review_revision=Resource.online_price_review_revision + 1
+                 ).execution_options(synchronize_session=False))
         if changed.rowcount != 1:
             db.rollback()
             flash(request, "Nicht gespeichert: Der Status der Online-Anfragen wurde inzwischen geändert. "

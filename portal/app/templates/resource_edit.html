@@ -102,6 +102,7 @@
           <div class="form-text">Keine Gebühr: wird zusammen mit der Miete gezahlt und nach der Rückgabe erstattet (bei Schäden ganz oder teilweise einbehalten).</div></div></div>
         <div class="mb-3">
           <input type="hidden" name="online_price_review_original" value="{{ '1' if res.online_price_review else '0' }}">
+          <input type="hidden" name="online_price_review_revision" value="{{ res.online_price_review_revision }}">
           <label for="p-online-review" class="form-label fw-semibold">Öffentliche Preise und Buchungsanfragen</label>
           <select class="form-select" id="p-online-review" name="online_price_review" aria-describedby="p-online-review-help">
             <option value="0" {{ 'selected' if not res.online_price_review }}>Preise online anzeigen und Online-Anfragen zulassen</option>
