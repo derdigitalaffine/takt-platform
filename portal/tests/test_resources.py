@@ -933,3 +933,24 @@ def test_resource_overview_filters_by_organization():
     empty = c.get("/resources?organization=999999999&q=Filterhalle")
     assert empty.status_code == 200
     assert "Filterhalle Eins" not in empty.text
+
+
+def test_planner_and_booking_filters_by_organization():
+    from app.db import Organization
+    with SessionLocal() as db:
+        org = Organization(name="Planer Organisation", kind="og", active=True)
+        db.add(org)
+        db.commit()
+        oid = org.id
+    first = make_resource("Planer Filter A", provider_id=oid)
+    second = make_resource("Planer Filter B")
+    c = login(*ADMIN)
+    page = c.get(f"/resources/planner?organization={oid}")
+    assert page.status_code == 200
+    assert f'data-resource="{first}"' in page.text
+    assert f'data-resource="{second}"' not in page.text
+    assert f"organization={oid}" in page.text
+    bookings = c.get(f"/resources/bookings?organization={oid}")
+    assert bookings.status_code == 200
+    assert "Planer Organisation" in bookings.text
+    assert f'value="{oid}" selected' in bookings.text
