@@ -28,3 +28,7 @@
 .res-calendar-card .card-body{padding:1.15rem}
 @media(max-width:767.98px){.res-kpi-card .card-body{padding:1rem 1.1rem}.res-catalog-card .res-thumb{aspect-ratio:16/8}.res-catalog-card .card-body{padding:1rem}.res-filter-card .card-body{padding:1rem}.res-section-bar .ds-view-switch{width:100%;display:flex}.res-section-bar .ds-view-switch .btn{flex:1}.res-calendar-card .card-body{padding:.65rem}}
 @media(prefers-reduced-motion:reduce){.res-catalog-card{transition:none}.res-catalog-card:hover{transform:none}}
+
+/* Native date fields in the widget without a calendar. */
+.widget-native .res-public .res-native { display: block; }
+.widget-native .res-public .row.res-native { display: flex; }
