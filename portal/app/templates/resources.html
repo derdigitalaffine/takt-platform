@@ -41,19 +41,24 @@
 {% macro state(r) %}{{ m.status_chip('Inaktiv','neutral') if not r.active else m.status_chip('Nur intern','info') if not r.public else m.status_chip('Buchbar','success') }}{% endmacro %}
 {% macro units_text(r) %}{% for mm in r.units.split(',') if mm in modes %}{{ modes[mm][0] }}{{ ', ' if not loop.last }}{% endfor %} · {{ 'Sofortbuchung' if r.mode == 'instant' else 'mit Freigabe' }}{% endmacro %}
 
-{% call m.filter_bar(expanded=true) %}<form method="get" class="row g-2"><input type="hidden" name="ansicht" value="{{ view }}"><div class="col-12 col-md-9"><label class="form-label" for="res-search">Name, Art oder Ort</label><input type="search" class="form-control" id="res-search" name="q" value="{{ q }}" placeholder="Ressourcen suchen …"></div><div class="col-12 col-md-3 d-flex align-items-end"><button class="btn btn-outline-primary w-100">Suchen</button></div></form>{% endcall %}
-{% if q %}<div class="d-flex flex-wrap gap-2 align-items-center">{{ m.active_filter('Suche',q) }}{% if items %}<a href="/resources?ansicht={{ view }}">Suche zurücksetzen</a>{% endif %}</div>{% endif %}
+{% call m.filter_bar(expanded=true) %}<form method="get" class="row g-2">
+  <input type="hidden" name="ansicht" value="{{ view }}">
+  <div class="col-12 col-md-5"><label class="form-label" for="res-search">Name, Art oder Ort</label><input type="search" class="form-control" id="res-search" name="q" value="{{ q }}" placeholder="Ressourcen suchen"></div>
+  <div class="col-12 col-md-4"><label class="form-label" for="res-organization">Organisationseinheit / Anbieter</label><select class="form-select" id="res-organization" name="organization"><option value="">Alle Organisationseinheiten</option>{% for oid, name in organizations %}<option value="{{ oid }}" {% if organization == oid|string %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>
+  <div class="col-12 col-md-3 d-flex align-items-end"><button class="btn btn-outline-primary w-100">Filtern</button></div>
+</form>{% endcall %}
+{% if q or organization %}<div class="d-flex flex-wrap gap-2 align-items-center">{% if q %}{{ m.active_filter('Suche', q) }}{% endif %}<a href="/resources?ansicht={{ view }}">Filter zurücksetzen</a></div>{% endif %}
 {{ m.result_summary(items|length,'Ressourcen','Ressource') }}
 <div class="res-list-bar res-section-bar">
   <h2 class="h6 mb-0 flex-grow-1">Alle Ressourcen <span class="badge rounded-pill text-bg-light border ms-1">{{ items | length }}</span></h2>
   <div class="ds-view-switch btn-group btn-group-sm" role="group" aria-label="Ansicht">
-    <a class="btn {{ 'btn-secondary' if view == 'karten' else 'btn-outline-secondary' }}" href="?ansicht=karten&amp;q={{ q|urlencode }}" {% if view == 'karten' %}aria-current="true"{% endif %}><i class="fa-solid fa-grip me-1"></i>Karten</a>
-    <a class="btn {{ 'btn-secondary' if view == 'tabelle' else 'btn-outline-secondary' }}" href="?ansicht=tabelle&amp;q={{ q|urlencode }}" {% if view == 'tabelle' %}aria-current="true"{% endif %}><i class="fa-solid fa-table-list me-1"></i>Tabelle</a>
+    <a class="btn {{ 'btn-secondary' if view == 'karten' else 'btn-outline-secondary' }}" href="?ansicht=karten&amp;q={{ q|urlencode }}&amp;organization={{ organization|urlencode }}" {% if view == 'karten' %}aria-current="true"{% endif %}><i class="fa-solid fa-grip me-1"></i>Karten</a>
+    <a class="btn {{ 'btn-secondary' if view == 'tabelle' else 'btn-outline-secondary' }}" href="?ansicht=tabelle&amp;q={{ q|urlencode }}&amp;organization={{ organization|urlencode }}" {% if view == 'tabelle' %}aria-current="true"{% endif %}><i class="fa-solid fa-table-list me-1"></i>Tabelle</a>
   </div>
 </div>
 
 {% if not items %}
-{{ m.empty_state('Keine passenden Ressourcen' if q else 'Noch keine Ressourcen', 'Suche anpassen oder zurücksetzen.' if q else 'Legen Sie Räume, Plätze oder Geräte für Buchungen an.', '/resources?ansicht=' ~ view if q else '/resources/new' if user.can('resources') else '', 'Suche zurücksetzen' if q else 'Neue Ressource', 'fa-building') }}
+{{ m.empty_state('Keine passenden Ressourcen' if q or organization else 'Noch keine Ressourcen', 'Filter anpassen oder zurücksetzen.' if q or organization else 'Legen Sie Räume, Plätze oder Geräte für Buchungen an.', '/resources?ansicht=' ~ view if q or organization else '/resources/new' if user.can('resources') else '', 'Filter zurücksetzen' if q or organization else 'Neue Ressource', 'fa-building') }}
 {% elif view == 'tabelle' %}
 <div class="card res-data-card"><div class="card-body">
 <table role="table" class="table table-hover align-middle js-table w-100 res-table ds-mobile-table" data-order='[]' data-page-length="25">
