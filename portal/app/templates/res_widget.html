@@ -1,0 +1,22 @@
+{% extends "base_embed.html" %}
+{% block title %}{{ res.name }} buchen{% endblock %}
+{% block head %}{{ super() }}<link rel="stylesheet" href="/static/resources-polish.css">{% endblock %}
+{% block content %}
+<div class="mx-auto" style="max-width: 62rem">
+  <h1 class="h4">Ressource buchen</h1>
+  {% if widget_resources|length > 1 %}
+  <form method="get" action="/r-embed/widget" class="mb-3">
+    <input type="hidden" name="resources" value="{{ widget_ids }}"><input type="hidden" name="calendar" value="{{ '1' if widget_calendar else '0' }}">
+    <label class="form-label" for="widget-resource">Ressource</label>
+    <div class="d-flex gap-2"><select class="form-select" name="resource" id="widget-resource">{% for r in widget_resources %}<option value="{{ r.slug }}" {% if r.id == res.id %}selected{% endif %}>{{ r.name }}</option>{% endfor %}</select><button class="btn btn-outline-primary" type="submit">Auswählen</button></div>
+  </form>
+  {% else %}<h2 class="h5">{{ res.name }}</h2>{% endif %}
+  {% for message in messages %}<div class="alert alert-{{ 'danger' if message.kind == 'error' else 'info' }}" role="alert">{{ message.text }}</div>{% endfor %}
+  {% if widget_error %}<div class="alert alert-warning" role="alert">{{ widget_error }}</div>{% endif %}
+  {% if res.online_price_review %}<div class="alert alert-warning">Für diese Ressource sind derzeit keine neuen Online-Anfragen möglich.</div>
+  {% else %}{% include "_res_booking_form.html" %}{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+{% if not res.online_price_review %}<script src="/static/form-fill.js"></script><script src="/static/resource-book.js"></script>{% if widget_calendar %}<script src="/static/resource-pick.js"></script>{% endif %}{% endif %}
+{% endblock %}
