@@ -968,7 +968,7 @@ def test_public_resource_widget_without_third_party_cookies():
     assert page.status_code == 200
     assert "Widget Raum A" in page.text and "Widget Raum B" in page.text
     assert "/static/resource-pick.js" in page.text
-    token = csrf_of(page.text)
+    token = re.search(r'name="csrf" value="([^"]+)"', page.text).group(1)
     visitor.cookies.clear()
     d = day(25).isoformat()
     quote = visitor.post(f"/r-embed/widget/{a}/quote", data={
