@@ -2,9 +2,9 @@
    optional: draft, edit (Buchung, die geändert wird), targets (Ressourcen zum Umbuchen), club, cart, wait, club_tariff #}
 {% set d = draft or {} %}
 {% set public = not staff %}
-{% set action = ('/resources/bookings/' ~ edit.id ~ '/edit') if edit else ('/resources/' ~ res.id ~ '/book' if staff else '/r/' ~ res.slug ~ '/book') %}
+{% set action = widget_book_action if widget_book_action is defined else (('/resources/bookings/' ~ edit.id ~ '/edit') if edit else ('/resources/' ~ res.id ~ '/book' if staff else '/r/' ~ res.slug ~ '/book')) %}
 <form method="post" action="{{ action }}" enctype="multipart/form-data" id="res-form" class="card res-booking{{ ' res-public' if public }}"
-      data-quote="/r/{{ res.slug }}/quote{{ '?staff=1' if staff }}{{ '&exclude=' ~ edit.id if edit }}" data-day="/r/{{ res.slug }}/day.json"
+      data-quote="{{ widget_quote_action if widget_quote_action is defined else ('/r/' ~ res.slug ~ '/quote' ~ ('?staff=1' if staff else '') ~ ('&exclude=' ~ edit.id if edit else '')) }}" data-day="/r/{{ res.slug }}/day.json"
       data-slot="{{ res.slot_minutes or 60 }}" data-min="{{ res.min_minutes or 0 }}" data-max="{{ res.max_minutes or 0 }}" novalidate>
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <button type="submit" name="action" value="book" class="d-none" tabindex="-1" aria-hidden="true"></button>{# Standard bei Enter #}
@@ -22,7 +22,7 @@
       <a href="/r/mein">Mein Bereich</a></div>{% endif %}
     {% if cart and not edit %}<div class="alert alert-info small d-flex flex-wrap gap-2 align-items-center"><i class="fa-solid fa-basket-shopping"></i>
       <span class="flex-grow-1">In Ihrer Merkliste: {% for b in cart %}{{ b.resource.name }} ({{ b.starts_at | local('%d.%m.') }}){{ ', ' if not loop.last }}{% endfor %}. Diese Buchung kommt dazu.</span>
-      <a href="/r/merkliste">Merkliste ansehen</a></div>{% endif %}
+      {% if not widget_mode|default(false) %}<a href="/r/merkliste">Merkliste ansehen</a>{% endif %}</div>{% endif %}
 
     <div class="res-step" data-step="1"><div class="row g-3">
       {% if edit and targets %}
@@ -156,7 +156,7 @@
       {% if public %}<button class="ds-back btn btn-outline-secondary btn-lg d-none" type="button" id="res-back"><i class="fa-solid fa-arrow-left me-1"></i>Zurück</button>
       <button class="btn btn-primary btn-lg d-none" type="button" id="res-next">Weiter<i class="fa-solid fa-arrow-right ms-1"></i></button>{% endif %}
       <button class="btn btn-primary btn-lg" type="submit" id="res-submit" name="action" value="book"><i class="fa-solid {{ 'fa-floppy-disk' if edit else 'fa-paper-plane' }} me-1"></i>{% if edit %}Änderung speichern{% elif staff %}Eintragen{% elif cart %}Alle {{ cart | length + 1 }} verbindlich {{ 'buchen' if club else 'anfragen' }}{% elif res.mode == 'instant' %}Verbindlich buchen{% else %}Anfrage senden{% endif %}</button>
-      {% if public and not wait %}<button class="btn btn-outline-primary" type="submit" name="action" value="add" id="res-add" title="Diese Buchung vormerken und eine weitere Ressource wählen"><i class="fa-solid fa-basket-shopping me-1"></i>Weitere Ressource dazubuchen</button>{% endif %}
+      {% if public and not wait and (not widget_mode|default(false) or widget_resources|length > 1) %}<button class="btn btn-outline-primary" type="submit" name="action" value="add" id="res-add" title="Diese Buchung vormerken und eine weitere Ressource wählen"><i class="fa-solid fa-basket-shopping me-1"></i>Weitere Ressource dazubuchen</button>{% endif %}
       {% if public %}<span class="small text-secondary w-100 res-footnote">{% if club %}Ohne Bestätigungsmail. {% else %}Sie bekommen eine E-Mail zur Bestätigung. {% endif %}{{ 'Danach ist die Buchung fest.' if res.mode == 'instant' else 'Danach prüft die Verwaltung Ihre Anfrage.' }} {{ cancel_rules }}</span>{% endif %}
     </div>
   </div>

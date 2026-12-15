@@ -1893,3 +1893,13 @@ async def resources_look_save(request: Request, user: User = Depends(res_user), 
     db.commit()
     flash(request, "Farben gespeichert." if data.get("action") != "reset" else "Alle Farben wieder automatisch.")
     return redirect("/resources/darstellung")
+
+
+@app.get("/resources/widgets")
+def resource_widgets(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Einbettungscode für öffentlich buchbare, sichtbare Ressourcen erstellen."""
+    _module_on()
+    items = [r for r, _ in rs.visible(db, user) if r.active and r.public]
+    if not items and not user.can("resources"):
+        raise HTTPException(403, "Keine Ressourcen freigegeben.")
+    return render(request, "resource_widgets.html", user, items=items, base=links.base("resources"))

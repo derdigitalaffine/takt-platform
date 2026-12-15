@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% import "_res_macros.html" as rm with context %}
+{% block title %}Buchungswidgets{% endblock %}
+{% block content %}
+{{ rm.head('calendars', [('Buchungswidgets', '')], 'Buchungswidgets', 'Öffentliche Ressourcen auf Ihrer Website buchbar machen.') }}
+<div class="row g-4" id="resource-widget-builder" data-base="{{ base }}">
+  <div class="col-lg-5"><div class="card h-100"><div class="card-body">
+    <h2 class="h5">Widget einrichten</h2>
+    <p class="text-secondary small">Wählen Sie bis zu 30 öffentlich buchbare Ressourcen. Bei mehreren Angeboten können Besuchende im Widget eine Ressource auswählen.</p>
+    <fieldset><legend class="fs-6">Ressourcen</legend>
+      {% for r in items %}<div class="form-check"><input class="form-check-input" type="checkbox" name="resource" value="{{ r.id }}" id="widget-r-{{ r.id }}"><label class="form-check-label" for="widget-r-{{ r.id }}">{{ r.name }}{% if r.provider %} · {{ r.provider.name }}{% endif %}</label></div>
+      {% else %}<p class="text-secondary">Keine öffentlichen aktiven Ressourcen verfügbar.</p>{% endfor %}
+    </fieldset>
+    <hr><div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="widget-calendar" checked><label class="form-check-label" for="widget-calendar">Kalender zur Datumsauswahl anzeigen</label></div>
+    <p class="small text-secondary mt-3 mb-0">Die Einbettung muss in den Moduleinstellungen freigeschaltet sein. Dort können erlaubte Websites begrenzt werden.</p>
+  </div></div></div>
+  <div class="col-lg-7"><div class="card h-100"><div class="card-body">
+    <h2 class="h5">Einbettungscode</h2><p class="small text-secondary">Code in die gewünschte Seite einfügen. Buchungen nutzen die Einstellungen der jeweiligen Ressource.</p>
+    <label class="form-label" for="widget-code">HTML-Code</label><textarea class="form-control font-monospace" id="widget-code" rows="4" readonly></textarea>
+    <div class="d-flex flex-wrap gap-2 mt-3"><button class="btn btn-primary" type="button" id="widget-copy" disabled>Code kopieren</button><a class="btn btn-outline-secondary disabled" id="widget-open" target="_blank" rel="noopener">Vorschau öffnen</a></div>
+    <p class="small text-secondary mt-2" id="widget-hint" aria-live="polite">Bitte mindestens eine Ressource auswählen.</p>
+    <iframe id="widget-preview" class="border rounded w-100 d-none" style="height: 720px" title="Vorschau des Buchungswidgets"></iframe>
+  </div></div></div>
+</div>
+{% endblock %}
+{% block scripts %}{{ super() }}<script src="/static/resource-widget-builder.js"></script>{% endblock %}

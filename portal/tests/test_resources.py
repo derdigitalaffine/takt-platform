@@ -954,3 +954,87 @@ def test_planner_and_booking_filters_by_organization():
     assert bookings.status_code == 200
     assert "Planer Organisation" in bookings.text
     assert f'value="{oid}" selected' in bookings.text
+
+
+def test_public_resource_widget_without_third_party_cookies():
+    first = make_resource("Widget Raum A", units="day", mode="instant", price_day=0)
+    second = make_resource("Widget Raum B", units="day", mode="instant", price_day=0)
+    a, b = slug_of(first), slug_of(second)
+    admin = login(*ADMIN)
+    builder = admin.get("/resources/widgets")
+    assert builder.status_code == 200 and "Widget Raum A" in builder.text
+    visitor = client()
+    page = visitor.get(f"/r-embed/widget?resources={first},{second}&calendar=1")
+    assert page.status_code == 200
+    assert "Widget Raum A" in page.text and "Widget Raum B" in page.text
+    assert "/static/resource-pick.js" in page.text
+    token = re.search(r'name="csrf" value="([^"]+)"', page.text).group(1)
+    visitor.cookies.clear()
+    d = day(25).isoformat()
+    quote = visitor.post(f"/r-embed/widget/{a}/quote", data={
+        "csrf": token, "mode": "day", "date_from": d, "date_to": d,
+    })
+    assert quote.status_code == 200, quote.text
+    assert quote.json()["ok"]
+    visitor.cookies.clear()
+    booked = visitor.post(f"/r-embed/widget/{a}/book", data={
+        "csrf": token, "mode": "day", "date_from": d, "date_to": d,
+        "name": "Widget Test", "email": "widget@example.org", "title": "Treffen", "action": "book",
+    })
+    assert booked.status_code == 200, booked.text
+    assert "Vielen Dank" in booked.text
+    with SessionLocal() as db:
+        booking = db.scalar(select(ResourceBooking).where(ResourceBooking.resource_id == first,
+                                                            ResourceBooking.email == "widget@example.org"))
+        assert booking is not None
+    other = visitor.get(f"/r-embed/widget?resources={first},{second}&resource={b}&calendar=0")
+    assert other.status_code == 200
+    assert "/static/resource-pick.js" not in other.text
+    bad = visitor.post(f"/r-embed/widget/{b}/quote", data={"csrf": token})
+    assert bad.status_code == 400
+    assert visitor.get(f"/r-embed/widget?resources={first},999999999").status_code == 404
+
+
+def test_resource_widget_invalid_token_and_disabled_embedding():
+    rid = make_resource("Widget Deaktiviert", units="day")
+    slug = slug_of(rid)
+    visitor = client()
+    assert visitor.post(f"/r-embed/widget/{slug}/book", data={"csrf": "invalid"}).status_code == 400
+    settings(resources_embed="0")
+    try:
+        assert visitor.get(f"/r-embed/widget?resources={rid}").status_code == 404
+    finally:
+        settings(resources_embed="1")
+
+
+def test_widget_books_multiple_resources_without_cookies():
+    first = make_resource("Widget Mehrfach A", units="day", mode="instant", price_day=0)
+    second = make_resource("Widget Mehrfach B", units="day", mode="instant", price_day=0)
+    a, b = slug_of(first), slug_of(second)
+    visitor = client()
+    page = visitor.get(f"/r-embed/widget?resources={first},{second}&calendar=0")
+    token = re.search(r'name="csrf" value="([^"]+)"', page.text).group(1)
+    visitor.cookies.clear()
+    d = day(28).isoformat()
+    first_response = visitor.post(f"/r-embed/widget/{a}/book", data={
+        "csrf": token, "mode": "day", "date_from": d, "date_to": d,
+        "name": "Mehrfach Test", "email": "mehrfach-widget@example.org", "title": "Treffen", "action": "add",
+    })
+    assert first_response.status_code == 200, first_response.text
+    assert "Widget Mehrfach B" in first_response.text
+    assert "In Ihrer Merkliste" in first_response.text
+    token2 = re.search(r'name="csrf" value="([^"]+)"', first_response.text).group(1)
+    visitor.cookies.clear()
+    completed = visitor.post(f"/r-embed/widget/{b}/book", data={
+        "csrf": token2, "mode": "day", "date_from": d, "date_to": d,
+        "name": "Mehrfach Test", "email": "mehrfach-widget@example.org", "title": "Treffen", "action": "book",
+    })
+    assert completed.status_code == 200, completed.text
+    assert "Vielen Dank" in completed.text
+    with SessionLocal() as db:
+        rows = list(db.scalars(select(ResourceBooking).where(
+            ResourceBooking.resource_id.in_([first, second]),
+            ResourceBooking.email == "mehrfach-widget@example.org")))
+        assert len(rows) == 2
+        assert rows[0].group_ref and rows[0].group_ref == rows[1].group_ref
+        assert all(row.cart_price_review_revision is None for row in rows)

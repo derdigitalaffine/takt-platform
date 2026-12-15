@@ -496,7 +496,7 @@ def _validate(items: list[dict], data, files, base_answers=None) -> tuple[dict, 
                 if len(raw) > 1000:
                     errors[qid] = "Bitte höchstens 1000 Zeichen eingeben."
                 sub = item.get("subtype", "text")
-                if raw and sub == "email" and not EMAIL_RE.match(raw):
+                if raw and sub == "email" and not _valid_short_email(raw):
                     errors[qid] = "Bitte eine gültige E-Mail-Adresse angeben."
                 elif raw and sub == "phone" and not PHONE_RE.match(raw):
                     errors[qid] = "Bitte eine gültige Telefonnummer angeben."
@@ -612,12 +612,24 @@ def _validate(items: list[dict], data, files, base_answers=None) -> tuple[dict, 
     return answers, errors, uploads
 
 
-GEO_RE = re.compile(r"^\s*(-?\d{1,2}(?:[.,]\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:[.,]\d+)?)\s*$")
+GEO_RE = re.compile(r"^(-?\d{1,2}(?:[.,]\d+)?)(?: ?[,;] ?| )(-?\d{1,3}(?:[.,]\d+)?)$")
 
+
+
+def _valid_short_email(value: str) -> bool:
+    # Linear validation: the form field can contain up to 20,000 characters.
+    if len(value) > 254 or any(c.isspace() or c in ",;<>" for c in value):
+        return False
+    local, sep, domain = value.partition("@")
+    host, dot, suffix = domain.rpartition(".")
+    return bool(local and sep and host and dot and suffix and "@" not in domain)
 
 def parse_point(raw: str, accuracy=None, source=None) -> dict | None:
     """„Breite, Länge“ (WGS84) → {lat, lon, acc, src}. Genauigkeit in Metern nur bei GPS."""
-    m = GEO_RE.match(raw or "")
+    raw = raw or ""
+    if len(raw) > 128:
+        return None
+    m = GEO_RE.match(" ".join(raw.split()))
     if not m:
         return None
     lat, lon = float(m.group(1).replace(",", ".")), float(m.group(2).replace(",", "."))

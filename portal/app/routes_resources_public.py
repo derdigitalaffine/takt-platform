@@ -2,11 +2,13 @@
 einer Buchung über die Merkliste), Warteliste, Vereinszugang, Buchung verwalten, geteilte Belegungskalender."""
 
 import json
+import re
 import secrets
 from datetime import datetime, time, timedelta
 from urllib.parse import urlencode
 
 from fastapi import Depends, HTTPException, Request
+from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 from fastapi.responses import FileResponse, JSONResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -256,7 +258,7 @@ async def resource_quote(request: Request, slug: str, db: Session = Depends(get_
     q = rs.quote(db, res, data, staff=staff, exclude_id=int(exclude) if staff and exclude.isdigit() else None,
                  club=None if staff else res_clubs.current(request, db), wait_token=str(data.get("wait_token", "")))
     out = rs.quote_json(q)
-    out["waitlist"] = bool(not staff and res.waitlist and q["busy"])
+    out["waitlist"] = bool(not staff and not getattr(request.state, "resource_widget", None) and res.waitlist and q["busy"])
     return JSONResponse(out)
 
 
@@ -277,6 +279,10 @@ def _wait_of(db, token: str, res: Resource) -> ResourceWait | None:
 
 
 def _public_price_review_page(request, db, res: Resource) -> Response:
+    if getattr(request.state, "resource_widget", None):
+        page = _widget_render(request, db, res, error=PRICE_REVIEW_MESSAGE)
+        page.status_code = 409
+        return page
     page = render(request, "res_public.html", session_user(request, db), staff=False,
                   **booking_ctx(db, res, request), **page_ctx(db, res, request))
     page.status_code = 409
@@ -304,8 +310,11 @@ def _recheck_public_booking_under_lock(request, db, res: Resource) -> Response |
     if decision.online_price_review_revision != res.online_price_review_revision:
         db.refresh(res)
         flash(request, "Der Preisstand wurde geändert. Bitte den Tarif prüfen und die Anfrage neu beginnen.", "error")
-        page = render(request, "res_public.html", session_user(request, db), staff=False,
-                      **booking_ctx(db, res, request), **page_ctx(db, res, request))
+        if getattr(request.state, "resource_widget", None):
+            page = _widget_render(request, db, res, error="Der Preisstand wurde geändert. Bitte prüfen Sie Ihre Angaben erneut.")
+        else:
+            page = render(request, "res_public.html", session_user(request, db), staff=False,
+                          **booking_ctx(db, res, request), **page_ctx(db, res, request))
         page.status_code = 409
         return page
     return None
@@ -349,6 +358,8 @@ async def resource_book(request: Request, slug: str, db: Session = Depends(get_d
             flash(request, "Bitte die markierten Angaben prüfen.", "error")
         ctx = booking_ctx(db, res, request, club)
         ctx.update(values=fm_values(items, data), errors=field_errors, draft=data, wait=wait)
+        if getattr(request.state, "resource_widget", None):
+            return _widget_render(request, db, res, booking_context=ctx)
         return render(request, "res_public.html", session_user(request, db), **ctx, **page_ctx(db, res, request), staff=False)
     paused = _recheck_public_booking_under_lock(request, db, res)
     if paused is not None:
@@ -797,3 +808,177 @@ def calendar_web(request: Request, token: str, db: Session = Depends(get_db)):
 
 
 app.add_api_route("/r-embed/cal/{token}", calendar_web, methods=["GET"], include_in_schema=False)
+
+
+# --- Öffentliches Buchungswidget -------------------------------------------------------------
+# Das Widget verwendet keine Portal-Sitzung: Das kurzlebige signierte Formular-Token
+# begrenzt die Auswahl und wird nur als POST-Feld übertragen, nicht in der URL.
+_WIDGET_SALT = "resource-booking-widget-v1"
+_WIDGET_MAX_AGE = 3600
+_WIDGET_LIMIT = 30
+
+
+def _widget_signer():
+    return URLSafeTimedSerializer(settings.secret_key, salt=_WIDGET_SALT)
+
+
+def _widget_enabled(db):
+    _module_on()
+    if get_settings(db).get("resources_embed", "1") != "1":
+        raise HTTPException(404, "Die Einbettung ist nicht aktiviert.")
+
+
+def _widget_resources(db, raw):
+    pieces = str(raw or "").split(",")
+    if not pieces or len(pieces) > _WIDGET_LIMIT or any(not p.isascii() or not p.isdigit() for p in pieces):
+        raise HTTPException(404, "Widget-Konfiguration ungültig.")
+    ids = list(dict.fromkeys(int(p) for p in pieces))
+    if not ids or any(i <= 0 for i in ids):
+        raise HTTPException(404, "Widget-Konfiguration ungültig.")
+    rows = db.scalars(select(Resource).where(Resource.id.in_(ids), Resource.active.is_(True),
+                                             Resource.public.is_(True))).all()
+    by_id = {r.id: r for r in rows}
+    if set(by_id) != set(ids):
+        raise HTTPException(404, "Mindestens eine Ressource ist nicht mehr öffentlich buchbar.")
+    return [by_id[i] for i in ids]
+
+
+def _widget_render(request, db, res, booking_context=None, error=""):
+    cfg = request.state.resource_widget
+    resources = _widget_resources(db, ",".join(map(str, cfg["ids"])))
+    if res.id not in {r.id for r in resources}:
+        raise HTTPException(404)
+    token = _widget_signer().dumps({"ids": cfg["ids"], "slug": res.slug, "calendar": cfg["calendar"],
+                                    "group": (request.session.get(CART) or {}).get("group", ""),
+                                    "nonce": secrets.token_urlsafe(16)})
+    ctx = booking_context or booking_ctx(db, res, request)
+    if booking_context is None and ctx["cart"]:
+        contact = (request.session.get(CART) or {}).get("contact", {})
+        ctx["draft"] = rs.FormData(contact)
+    return render(request, "res_widget.html", None, **ctx, staff=False, widget_mode=True,
+                  csrf=token, widget_resources=resources, widget_calendar=cfg["calendar"],
+                  widget_ids=",".join(map(str, cfg["ids"])), widget_error=error,
+                  widget_select_action=f"/r-embed/widget/{res.slug}/select",
+                  widget_book_action=f"/r-embed/widget/{res.slug}/book",
+                  widget_quote_action=f"/r-embed/widget/{res.slug}/quote",
+                  embed_label="Ressourcenbuchung", embed_icon="fa-calendar-plus",
+                  embed_public_path=f"/r/{res.slug}")
+
+
+def _widget_context(request, db, slug, form):
+    _widget_enabled(db)
+    # Nur der Formularinhalt selbst dient als Berechtigung: keine Benutzer-,
+    # Vereins- oder Portal-Sitzung in einem fremden Einbettungskontext übernehmen.
+    token = str(form.get("csrf", ""))
+    if len(token) > 4096:
+        raise HTTPException(400, "Widget-Sitzung ungültig.")
+    try:
+        cfg = _widget_signer().loads(token, max_age=_WIDGET_MAX_AGE)
+    except (BadSignature, SignatureExpired):
+        raise HTTPException(400, "Widget-Sitzung abgelaufen. Bitte die Seite neu laden.")
+    if not isinstance(cfg, dict) or cfg.get("slug") != slug or not isinstance(cfg.get("ids"), list):
+        raise HTTPException(400, "Widget-Sitzung ungültig.")
+    ids = cfg["ids"]
+    if not ids or len(ids) > _WIDGET_LIMIT or any(type(i) is not int or i <= 0 for i in ids):
+        raise HTTPException(400, "Widget-Sitzung ungültig.")
+    resources = _widget_resources(db, ",".join(map(str, ids)))
+    if not any(r.slug == slug for r in resources):
+        raise HTTPException(404)
+    group = cfg.get("group", "")
+    if not isinstance(group, str) or (group and not re.fullmatch(r"S[0-9A-F]{10}", group)):
+        raise HTTPException(400, "Widget-Sitzung ungültig.")
+    cart = {}
+    if group:
+        rows = list(db.scalars(select(ResourceBooking).where(ResourceBooking.group_ref == group,
+                            ResourceBooking.status == "unconfirmed").order_by(ResourceBooking.id)))
+        if not rows or any(b.resource_id not in ids or b.cart_price_review_revision is None for b in rows):
+            raise HTTPException(400, "Die Vormerkung ist abgelaufen. Bitte beginnen Sie erneut.")
+        first = rows[0]
+        contact = {key: getattr(first, key, "") or "" for key in
+                   ("name", "email", "phone", "street", "zip", "city", "title", "organizer")}
+        contact["persons"] = str(first.persons or "")
+        cart = {"group": group, "contact": contact}
+    request.state.widget_cart = cart
+    request.state.resource_widget = {"ids": ids, "calendar": cfg.get("calendar") is True}
+
+
+@app.get("/r-embed/widget")
+def resource_widget(request: Request, resources: str = "", resource: str = "", calendar: str = "1",
+                    db: Session = Depends(get_db)):
+    _widget_enabled(db)
+    rows = _widget_resources(db, resources[:600])
+    selected = next((r for r in rows if r.slug == resource), None) if resource else rows[0]
+    if selected is None:
+        raise HTTPException(404)
+    saved_session = request.scope["session"]
+    request.scope["session"] = {}
+    try:
+        request.state.resource_widget = {"ids": [r.id for r in rows], "calendar": calendar == "1"}
+        response = _widget_render(request, db, selected)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    finally:
+        request.scope["session"] = saved_session
+
+
+@app.post("/r-embed/widget/{slug}/quote")
+async def resource_widget_quote(request: Request, slug: str, db: Session = Depends(get_db)):
+    form = await request.form()
+    _widget_context(request, db, slug, form)
+    saved_session = request.scope["session"]
+    request.scope["session"] = {CART: request.state.widget_cart} if request.state.widget_cart else {}
+    try:
+        response = await resource_quote(request, slug, db)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    finally:
+        request.scope["session"] = saved_session
+
+
+@app.post("/r-embed/widget/{slug}/book")
+async def resource_widget_book(request: Request, slug: str, db: Session = Depends(get_db)):
+    form = await request.form()
+    _widget_context(request, db, slug, form)
+    action = str(form.get("action", "book"))
+    if action not in ("book", "", "add") or (action == "add" and len(request.state.resource_widget["ids"]) < 2) or form.get("wait_token"):
+        raise HTTPException(400, "Diese Aktion ist im Widget nicht verfügbar.")
+    saved_session = request.scope["session"]
+    request.scope["session"] = {CART: request.state.widget_cart} if request.state.widget_cart else {}
+    try:
+        if action != "add" and _cart_price_states(db, _cart(request, db)):
+            res = _public_res(db, slug)
+            response = _widget_render(request, db, res, error="Die Preise einer vorgemerkten Ressource wurden geändert. Bitte beginnen Sie die Buchung erneut.")
+            response.status_code = 409
+            return response
+        response = await resource_book(request, slug, db)
+        if response.status_code == 303 and response.headers.get("location", "").startswith("/r?merkliste="):
+            cfg = request.state.resource_widget
+            rows = _widget_resources(db, ",".join(map(str, cfg["ids"])))
+            booked_ids = {b.resource_id for b in _cart(request, db)}
+            next_res = next((r for r in rows if r.id not in booked_ids), rows[0])
+            response = _widget_render(request, db, next_res)
+        elif response.status_code == 303 and response.headers.get("location", "").startswith("/r/b/"):
+            response = render(request, "res_widget_done.html", None, embed_label="Ressourcenbuchung",
+                              embed_icon="fa-calendar-check", embed_public_path="/r")
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    finally:
+        request.scope["session"] = saved_session
+
+
+@app.post("/r-embed/widget/{slug}/select")
+async def resource_widget_select(request: Request, slug: str, db: Session = Depends(get_db)):
+    form = await request.form()
+    _widget_context(request, db, slug, form)
+    rows = _widget_resources(db, ",".join(map(str, request.state.resource_widget["ids"])))
+    target = next((r for r in rows if r.slug == str(form.get("resource", ""))), None)
+    if target is None:
+        raise HTTPException(404)
+    saved_session = request.scope["session"]
+    request.scope["session"] = {CART: request.state.widget_cart} if request.state.widget_cart else {}
+    try:
+        response = _widget_render(request, db, target)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    finally:
+        request.scope["session"] = saved_session
