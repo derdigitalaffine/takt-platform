@@ -6,7 +6,7 @@
 {% call rm.head('list-check', [(res.name, '/resources/' ~ res.id), ('Anfrage mit Preis', '')], 'Nutzungsanfrage mit geprüftem Buchungspreis', res.name) %}
   <a class="btn btn-outline-secondary" href="/resources/{{ res.id }}/book">Zur regulären internen Buchung</a>
 {% endcall %}
-<p>Hier legst du eine interne Anfrage für einen oder mehrere ganze Tage an. Ein Raumbündel umfasst genau die genannten Teilräume. TAKT speichert den geprüften Tarif. Einzeltage bleiben unbestätigt; Mehrtagesfälle sind interne Entwürfe, die sich nicht bestätigen oder abrechnen lassen. Es wird keine Nachricht und keine Zahlungsanforderung ausgelöst.</p>
+<p>Hier legst du eine interne Anfrage für einen oder mehrere ganze Tage an. Ein Raumbündel umfasst genau die genannten Teilräume. TAKT speichert den geprüften Tarif. Einzeltage bleiben unbestätigt; Mehrtagesfälle sind interne Entwürfe, die keinen Termin reservieren und sich nicht bestätigen oder abrechnen lassen. Es wird keine Nachricht und keine Zahlungsanforderung ausgelöst.</p>
 {% if error %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endif %}
 <section class="card mb-4" aria-labelledby="priced-selection-heading">
   <div class="card-body">

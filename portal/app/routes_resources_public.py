@@ -600,9 +600,7 @@ def resource_public(request: Request, slug: str, db: Session = Depends(get_db)):
 def _by_token(db, token: str) -> ResourceBooking:
     _module_on()
     b = db.scalar(select(ResourceBooking).where(ResourceBooking.token == token)) if token else None
-    from .resource_price_rules import is_native_period_draft
-
-    if b is None or is_native_period_draft(db, b):
+    if b is None or b.status in rs.PRICE_DRAFT_STATES:
         raise HTTPException(404, "Diese Buchung gibt es nicht (mehr).")
     return b
 

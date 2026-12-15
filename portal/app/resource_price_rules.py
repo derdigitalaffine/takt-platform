@@ -14,7 +14,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from . import resources
 from .resource_room_bundles import list_valid_bundles, load_bundle
-from .db import Base, LawText, Resource, ResourceTariff, to_local, utcnow
+from .db import Base, LawText, Resource, ResourceBooking, ResourceTariff, to_local, utcnow
 
 STATES = {"fixed": "Festbetrag", "free": "Unentgeltlich", "manual": "Manuell prüfen"}
 MAX_RULES = 250
@@ -616,8 +616,7 @@ def native_request_checks(booking, quote):
         yield native_request_evidence(booking, quote)
         return
     for daily in quote["day_proof"]:
-        revision = sha256(f'{quote["revision"]}:{daily["day"]}'.encode("ascii")).hexdigest()
-        yield RequestRentCheck(daily["rule_id"], daily["rule_revision"], "native:" + revision[:57],
+        yield RequestRentCheck(daily["rule_id"], daily["rule_revision"], _period_review_revision(quote, daily["day"]),
                                booking.tariff_id, quote["room_key"], daily["usage"], daily["day"],
                                daily["rent_cents"], "EUR", daily["law_id"], daily["source_anchor"],
                                daily["source_digest"], daily["source_locator"])
@@ -639,10 +638,16 @@ def has_native_request_price(db, booking):
     ).limit(1)) is not None
 
 
-def is_native_period_draft(db, booking):
-    return (booking.internal and booking.mode == "day"
-            and to_local(booking.ends_at - timedelta(seconds=1)).date() > to_local(booking.starts_at).date()
-            and has_native_request_price(db, booking))
+def _period_review_revision(quote, day):
+    return "native:" + sha256(f'{quote["revision"]}:{day}'.encode("ascii")).hexdigest()[:57]
+
+
+def existing_period_draft(db, resource_id, quote, actor_id):
+    return db.scalar(select(ResourceBookingRentReview.id).join(ResourceBooking).where(
+        ResourceBooking.resource_id == resource_id, ResourceBooking.status == resources.PRICE_DRAFT,
+        ResourceBookingRentReview.actor_id == actor_id,
+        ResourceBookingRentReview.revision == _period_review_revision(quote, quote["day_proof"][0]["day"]),
+    ).limit(1))
 
 
 def can_review_request(booking):

@@ -50,7 +50,7 @@ def test_multiday_request_uses_exact_days_and_one_period_snapshot(matrix, monkey
     assert staff.post(path, data=form).status_code == 409
     with SessionLocal() as db:
         b = db.scalars(select(ResourceBooking).where(ResourceBooking.resource_id == matrix[0])).one()
-        assert b.status == "requested" and b.internal and b.decided_at is None
+        assert b.status == resources.PRICE_DRAFT and b.internal and b.decided_at is None
         assert b.payment_id is None and b.deposit_payment_id is None
         assert resources.unit_ids(b) == set(matrix[3])
         lines = json.loads(b.lines_json)
@@ -138,7 +138,7 @@ def test_native_period_admin_paths_never_settle_and_can_discard(matrix, monkeypa
         assert "interne Mehrtagesentwürfe nicht bestätigt" in bulk.text
     with SessionLocal() as db:
         b = db.get(ResourceBooking, bid)
-        assert b.status == "requested" and b.decided_at is None
+        assert b.status == resources.PRICE_DRAFT and b.decided_at is None
         assert resources.payments_of(db, b) == []
     first = staff.post(detail + "/decide", data={"csrf": csrf, "accept": "0", "message": "Intern"},
                        follow_redirects=True)
@@ -148,7 +148,7 @@ def test_native_period_admin_paths_never_settle_and_can_discard(matrix, monkeypa
     assert "bereits abgeschlossen" in repeated.text
     with SessionLocal() as db:
         b = db.get(ResourceBooking, bid)
-        assert b.status == "rejected" and b.message == "Intern"
+        assert b.status == resources.PRICE_DISCARDED and b.message == "Intern"
         assert resources.payments_of(db, b) == []
 
 
@@ -160,7 +160,7 @@ def test_native_period_acceptance_blocked_for_two_stale_decision_snapshots(matri
         before_one, before_two = first.get(ResourceBooking, bid), second.get(ResourceBooking, bid)
         reviewer_one = first.scalar(select(User).where(User.active.is_(True)).limit(1))
         reviewer_two = second.get(User, reviewer_one.id)
-        assert before_one.status == before_two.status == "requested"
+        assert before_one.status == before_two.status == resources.PRICE_DRAFT
         assert before_one.payment_id is before_two.payment_id is None
         assert before_one.deposit_payment_id is before_two.deposit_payment_id is None
         assert not resources.decide(first, before_one, reviewer_one, True)
@@ -169,7 +169,7 @@ def test_native_period_acceptance_blocked_for_two_stale_decision_snapshots(matri
         second.commit()
         verify = first.get(ResourceBooking, bid)
         assert resources.payments_of(first, verify) == []
-        assert verify.status == "requested"
+        assert verify.status == resources.PRICE_DRAFT
 
 
 def test_native_period_bulk_reject_is_idempotent(matrix, monkeypatch):
@@ -189,9 +189,9 @@ def test_native_period_bulk_reject_is_idempotent(matrix, monkeypatch):
         assert response.status_code == 303
     with SessionLocal() as db:
         b = db.get(ResourceBooking, bid)
-        assert b.status == "rejected"
+        assert b.status == resources.PRICE_DISCARDED
         assert resources.payments_of(db, b) == []
-    assert calls == [bid]
+    assert calls == []
 
 
 def test_unpayable_period_total_is_documented_not_clamped_or_charged(matrix):
@@ -213,3 +213,76 @@ def test_unpayable_period_total_is_documented_not_clamped_or_charged(matrix):
         b = db.get(ResourceBooking, int(detail.rsplit("/", 1)[-1]))
         assert b.total_cents - b.deposit_cents > MAX_CENTS and not b.payment_id and not b.deposit_payment_id
         assert resources.payments_of(db, b) == []
+
+
+def test_period_draft_never_occupies_slots_feeds_or_handover(matrix, monkeypatch):
+    from datetime import datetime, timezone
+
+    from app import routes_resources_public
+    from app.db import ResourceCalendar, User
+
+    staff, detail, bid = _saved_period(matrix)
+    with SessionLocal.begin() as db:
+        b = db.get(ResourceBooking, bid)
+        b.resource.public = True
+        b.name = "Nebenwirkungsprobe vertraulich"
+        b.email = "synthetic-draft@example.test"
+        slug, rid = b.resource.slug, b.resource_id
+        evidence = db.scalars(select(ResourceBookingRentReview).where(ResourceBookingRentReview.booking_id == bid)).first()
+        owner = db.get(User, evidence.actor_id)
+        owner_id = owner.id
+        db.add(ResourceCalendar(name="Test Vollzugriff", token="cal-native-draft-full", resource_ids=str(rid),
+                                level="full", tentative=True, created_by_id=owner.id))
+    now = datetime(2035, 12, 30, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(routes_resources_public, "utcnow", lambda: now)
+    params = {"start": "2035-12-29", "end": "2036-01-03"}
+    assert staff.get(f"/r/{slug}/busy.json", params=params).json() == []
+    result = staff.get("/r/cal/cal-native-draft-full.ics")
+    assert result.status_code == 200 and result.text.startswith("BEGIN:VCALENDAR")
+    assert all(x not in result.text for x in ("VEVENT", "Nebenwirkungsprobe", "synthetic-draft"))
+    with SessionLocal() as db:
+        b = db.get(ResourceBooking, bid)
+        assert not resources.conflicts(db, b.resource, resources.unit_ids(b), b.starts_at, b.ends_at)
+        assert resources.calendar_events(db, [b.resource], b.starts_at, b.ends_at, "full") == []
+        assert resources.booking_counts(db, [rid])["requested"] == []
+        assert all(t["booking"].id != bid for t in resources.booking_tasks(db, db.get(User, owner_id)))
+        with pytest.raises(ValueError):
+            resources.record_handover(db, b, "Admin", "back", {"deposit_defer": "1"})
+        with pytest.raises(ValueError):
+            resources.release_deposit(db, b, db.scalar(select(User).limit(1)))
+        with pytest.raises(ValueError):
+            resources.protocol_pdf(db, b)
+        assert not resources.handover(b)
+        assert resources.new_payment(db, [b]) is None
+        assert resources.sync_dms(db, b) is None
+    page = staff.get(detail)
+    csrf = csrf_of(page.text)
+    assert 'id="uebergabe"' not in page.text
+    for route in ("handover", "deposit-release", "cancel"):
+        denied = staff.post(detail + "/" + route, data={"csrf": csrf, "part": "back", "deposit_defer": "1"})
+        assert denied.status_code == 409
+    assert staff.get(detail + "/protokoll.pdf").status_code == 409
+    assert "Nebenwirkungsprobe" not in staff.get("/resources/bookings?status=all&when=all").text
+    assert "Nebenwirkungsprobe" in staff.get("/resources/bookings?status=price_draft&when=all").text
+
+    # A real booking can use the same span and appears in both calendars.
+    with SessionLocal.begin() as db:
+        b = db.get(ResourceBooking, bid)
+        q = resources.quote(db, b.resource, resources.FormData(mode="day", date_from="2035-12-30", date_to="2036-01-01"),
+                            staff=True)
+        assert q["ok"], q["errors"]
+        real = resources.create(db, b.resource, q, {"name": "Echte Vergleichsbuchung", "title": "Buchung Vergleich"},
+                                {}, internal=True)
+        db.flush()
+        assert real.status == "confirmed"
+    assert staff.get(f"/r/{slug}/busy.json", params=params).json()
+    full = staff.get("/r/cal/cal-native-draft-full.ics").text
+    assert "Buchung Vergleich" in full and "Nebenwirkungsprobe" not in full
+    with SessionLocal() as db:
+        assert db.get(ResourceBooking, bid).status == resources.PRICE_DRAFT
+    # View-only resource access must not disclose draft data or its files.
+    orig_level = resources.level
+    monkeypatch.setattr(resources, "level", lambda db, user, res:
+                        min(2, orig_level(db, user, res)) if res and res.id == rid else orig_level(db, user, res))
+    assert staff.get(detail).status_code == 404
+    assert "Nebenwirkungsprobe" not in staff.get("/resources/bookings?status=price_draft&when=all").text

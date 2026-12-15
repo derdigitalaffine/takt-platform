@@ -17,15 +17,15 @@
   <ul class="mb-0">{% for row in native_price_checks %}<li>{{ row.day }} · {{ row.usage }} · {{ money(row.amount_cents) }} · {{ row.source_locator }}</li>{% endfor %}</ul>
 </div></section>
 {% endif %}
-{% if period_draft and level >= 3 and b.status == 'requested' %}
+{% if open_period_draft and level >= 3 %}
 <section class="card mb-4" aria-labelledby="period-draft-actions"><div class="card-body">
   <h2 class="h5" id="period-draft-actions">Interner Mehrtagesentwurf</h2>
-  <p>Der Preis ist dokumentiert. Der Entwurf kann weder bestätigt noch abgerechnet werden.</p>
+  <p>Der Preis ist dokumentiert. Der Entwurf reserviert keinen Termin und kann weder bestätigt noch abgerechnet werden.</p>
   <form method="post" action="/resources/bookings/{{ b.id }}/decide"><input type="hidden" name="csrf" value="{{ csrf }}">
     <label class="form-label" for="period-draft-message">Interner Vermerk (optional)</label>
     <textarea class="form-control mb-2" id="period-draft-message" name="message" rows="2"></textarea>
     <button class="btn btn-outline-danger" name="accept" value="0" type="submit"
-      data-confirm-title="Entwurf verwerfen?" data-confirm="Der Zeitraum wird freigegeben. Keine Nachricht an die buchende Person." data-confirm-button="Entwurf verwerfen">Entwurf verwerfen</button>
+      data-confirm-title="Entwurf verwerfen?" data-confirm="Der Entwurf reserviert keinen Termin. Es wird keine Nachricht versandt." data-confirm-button="Entwurf verwerfen">Entwurf verwerfen</button>
   </form>
 </div></section>
 {% elif b.status == 'requested' and level >= 3 %}
@@ -40,7 +40,7 @@
 
 <div class="row g-4">
   <div class="col-12 col-xl-8">
-    <div class="card mb-4"><div class="card-header"><i class="fa-solid fa-circle-info me-2"></i>Buchung</div><div class="card-body">
+    <div class="card mb-4"><div class="card-header"><i class="fa-solid fa-circle-info me-2"></i>{{ "Preisentwurf" if period_draft else "Buchung" }}</div><div class="card-body">
       <div class="d-flex flex-wrap gap-2 align-items-center mb-3 pb-3 border-bottom"><span class="badge fs-6 text-bg-{{ st[1] }}"><i class="fa-solid {{ st[2] }} me-1"></i>{{ st[0] }}</span>
   <span class="font-monospace text-secondary">{{ b.ref }}</span>{% if b.internal %}<span class="badge text-bg-light border">intern eingetragen von {{ b.created_by }}</span>{% endif %}
   {% if b.decided_by %}<span class="small text-secondary">entschieden von {{ b.decided_by }} am {{ b.decided_at | local }}</span>{% endif %}

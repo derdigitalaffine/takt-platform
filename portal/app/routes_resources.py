@@ -55,6 +55,8 @@ def _booking(db, bid: int, user: User, need: int) -> tuple[ResourceBooking, int]
     if b is None:
         raise HTTPException(404, "Buchung nicht gefunden.")
     _, lvl = _res(db, b.resource_id, user, need)
+    if b.status in rs.PRICE_DRAFT_STATES and lvl < 3:
+        raise HTTPException(404, "Buchung nicht gefunden.")
     return b, lvl
 
 
@@ -1069,6 +1071,10 @@ def bookings_list(request: Request, user: User = Depends(current_user), db: Sess
         raise HTTPException(403, "Keine Ressourcen freigegeben.")
     f = {k: request.query_params.get(k, "").strip()[:100] for k in ("status", "resource", "q", "when", "from", "to", "club", "pay")}
     q = select(ResourceBooking).where(ResourceBooking.resource_id.in_(list(items)))
+    if f["status"] in rs.PRICE_DRAFT_STATES:
+        q = q.where(ResourceBooking.resource_id.in_([rid for rid, (_, level) in items.items() if level >= 3]))
+    else:
+        q = q.where(ResourceBooking.status.not_in(rs.PRICE_DRAFT_STATES))
     if f["resource"].isdigit():
         q = q.where(ResourceBooking.resource_id == int(f["resource"]))
     if f["club"].isdigit():
@@ -1105,7 +1111,8 @@ def bookings_list(request: Request, user: User = Depends(current_user), db: Sess
     clubs = db.scalars(select(ResourceClub).order_by(ResourceClub.name)).all()
     return render(request, "resource_bookings.html", user, rows=rows, items=items, f=f, statuses=rs.STATUSES,
                   when=rs.when_text, unit_label=rs.unit_label, unit_ids=rs.unit_ids, money=pay.money,
-                  pay_statuses=pay.STATUSES, clubs=clubs, query=request.url.query)
+                  pay_statuses=pay.STATUSES, clubs=clubs, query=request.url.query,
+                  price_draft_filters=any(level >= 3 for _, level in items.values()), price_draft_states=rs.PRICE_DRAFT_STATES)
 
 
 @app.post("/resources/bookings/bulk", dependencies=[Depends(check_csrf)])
@@ -1120,7 +1127,7 @@ async def bookings_bulk(request: Request, user: User = Depends(current_user), db
         if b is None or rs.level(db, user, b.resource) < 3 or action not in ("accept", "reject"):
             failed += 1
             continue
-        if action == "accept" and price_rules.is_native_period_draft(db, b):
+        if action == "accept" and b.status in rs.PRICE_DRAFT_STATES:
             drafts += 1
             continue
         if rs.decide(db, b, user, action == "accept", str(data.get("message", ""))):
@@ -1349,7 +1356,7 @@ def booking_detail(request: Request, bid: int, user: User = Depends(current_user
                   questions=items, answers=answers, display=fm.display, handover=rs.handover(b), series=series,
                   can_edit_contact=lvl >= 3 and b.status in rs.CONTACT_EDIT_STATUSES,
                   native_price_locked=bool(native_checks), native_price_checks=native_checks,
-                  period_draft=price_rules.is_native_period_draft(db, b),
+                  period_draft=b.status in rs.PRICE_DRAFT_STATES, open_period_draft=b.status == rs.PRICE_DRAFT,
                   can_review_price=lvl >= 3 and "laws" in enabled_modules() and price_rules.can_review_request(b),
                   group=group, extra_payments=extra_payments, billing=b.billing, deposit_box=pay.box(db, user, b.deposit_payment, f"/resources/bookings/{b.id}"),
                   manage_link=rs.manage_link(b), **pay.box(db, user, b.payment, f"/resources/bookings/{b.id}"))
@@ -1483,7 +1490,7 @@ async def booking_price_offer_save(request: Request, bid: int, user: User = Depe
 def booking_decide(request: Request, bid: int, accept: str = Form(...), message: str = Form(""),
                    user: User = Depends(current_user), db: Session = Depends(get_db)):
     b, _ = _booking(db, bid, user, 3)
-    if price_rules.is_native_period_draft(db, b):
+    if b.status in rs.PRICE_DRAFT_STATES:
         if accept == "1":
             flash(request, rs.PERIOD_DRAFT_NO_SETTLEMENT, "error")
         elif rs.decide(db, b, user, False, message):
@@ -1504,7 +1511,7 @@ def booking_decide(request: Request, bid: int, accept: str = Form(...), message:
 def booking_cancel(request: Request, bid: int, reason: str = Form(""), user: User = Depends(current_user),
                    db: Session = Depends(get_db)):
     b, _ = _booking(db, bid, user, 3)
-    if price_rules.is_native_period_draft(db, b):
+    if b.status in rs.PRICE_DRAFT_STATES:
         raise HTTPException(409, "Interne Mehrtagesentwürfe bitte über den Entwurf verwerfen.")
     info = rs.cancel(db, b, user.name, reason.strip()[:1000], staff=True)
     db.commit()
@@ -1515,6 +1522,8 @@ def booking_cancel(request: Request, bid: int, reason: str = Form(""), user: Use
 @app.post("/resources/bookings/{bid:int}/handover", dependencies=[Depends(check_csrf)])
 async def booking_handover(request: Request, bid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     b, _ = _booking(db, bid, user, 3)
+    if b.status in rs.PRICE_DRAFT_STATES:
+        raise HTTPException(409, "Interne Preisentwürfe haben keine Übergabe oder Abnahme.")
     data = await request.form()
     part = "back" if data.get("part") == "back" else "out"
     info = rs.record_handover(db, b, user.name, part, data)
@@ -1535,7 +1544,7 @@ def booking_note(request: Request, bid: int, note: str = Form(""), user: User = 
 @app.get("/resources/bookings/{bid:int}/pdf")
 def booking_pdf(bid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     b, _ = _booking(db, bid, user, 2)
-    if price_rules.is_native_period_draft(db, b):
+    if b.status in rs.PRICE_DRAFT_STATES:
         raise HTTPException(409, "Für einen internen Mehrtagesentwurf gibt es keine Buchungsbestätigung.")
     return Response(rs.confirmation_pdf(db, b), media_type="application/pdf",
                     headers={"Content-Disposition": f'inline; filename="Buchung-{b.ref}.pdf"'})
@@ -1627,11 +1636,14 @@ def _save_priced_request(request, db, rid, user, values, revision, name):
         quote = price_rules.quote_native_request(db, res, values, user.id)
         if not secrets.compare_digest(quote["revision"], revision):
             raise ValueError("Der geprüfte Preisstand hat sich geändert. Bitte erneut prüfen.")
+        if quote.get("day_proof") and price_rules.existing_period_draft(db, rid, quote, user.id):
+            raise ValueError("Dieser Preisstand ist bereits als offener Mehrtagesentwurf gespeichert.")
     except ValueError as exc:
         db.rollback()
         return _priced_request_page(request, db, user, res, values, error=str(exc), status=409)
     booking = rs.create(db, res, quote, {"name": name, "email": "", "title": quote["usage"],
-                                        "persons": quote["persons"]}, {}, internal=True, by=user.name, pending_internal=True)
+                                        "persons": quote["persons"]}, {}, internal=True, by=user.name, pending_internal=True,
+                        price_draft=bool(quote.get("day_proof")))
     for checked in price_rules.native_request_checks(booking, quote):
         price_rules.remember_request_check(db, booking, checked, user.id)
     db.commit()
