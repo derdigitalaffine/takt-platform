@@ -283,13 +283,17 @@ def _public_price_review_page(request, db, res: Resource) -> Response:
     return page
 
 
+def _lock_public_booking_write(db) -> None:
+    connection = db.connection()
+    if not connection.connection.driver_connection.in_transaction:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+
+
 def _recheck_public_booking_under_lock(request, db, res: Resource) -> Response | None:
     # Decide against current settings in the same SQLite write transaction as
     # the booking/waitlist insert. A pause saved during validation wins.
     rid, slug = res.id, res.slug
-    connection = db.connection()
-    if not connection.connection.driver_connection.in_transaction:
-        connection.exec_driver_sql("BEGIN IMMEDIATE")
+    _lock_public_booking_write(db)
     decision = db.execute(select(Resource.online_price_review).where(
         Resource.id == rid, Resource.slug == slug, Resource.active.is_(True), Resource.public.is_(True))).one_or_none()
     if decision is None:
@@ -339,14 +343,15 @@ async def resource_book(request: Request, slug: str, db: Session = Depends(get_d
         ctx = booking_ctx(db, res, request, club)
         ctx.update(values=fm_values(items, data), errors=field_errors, draft=data, wait=wait)
         return render(request, "res_public.html", session_user(request, db), **ctx, **page_ctx(db, res, request), staff=False)
-    cart = request.session.get(CART) or {}
-    more = data.get("action") == "add"
-    group = cart.get("group") if _cart(request, db) else ""
-    if more and not group:
-        group = "S" + secrets.token_hex(5).upper()
     paused = _recheck_public_booking_under_lock(request, db, res)
     if paused is not None:
         return paused
+    more = data.get("action") == "add"
+    rows = _cart(request, db)
+    blocked = _paused_cart_resource_ids(db, rows) if not more else set()
+    if blocked:
+        return _render_cart(request, db, rows, blocked, status=409)
+    group = rows[0].group_ref if rows else ("S" + secrets.token_hex(5).upper() if more else "")
     b = rs.create(db, res, q, contact, answers, group_ref=group, club=club)
     target = settings.data_dir / "resources" / "bookings" / str(b.id)
     stored = {}
@@ -379,7 +384,7 @@ def _send_or_confirm(db, b: ResourceBooking, club, wait) -> None:
     if club is not None or (wait is not None and wait.email == b.email):
         rs.confirm_email(db, b)
     else:
-        rs._mail_many(db, rs.group_members(db, b), "res_confirm_email")
+        rs._mail_many(db, [row for row in rs.group_members(db, b) if row.status == "unconfirmed"], "res_confirm_email")
 
 
 def _join_waitlist(request, db, res, q, data, contact, errors, club):
@@ -400,13 +405,24 @@ def _join_waitlist(request, db, res, q, data, contact, errors, club):
 
 # --- Merkliste (mehrere Ressourcen in einer Buchung) ------------------------------------------
 
+def _paused_cart_resource_ids(db, rows) -> set[int]:
+    ids = {row.resource_id for row in rows}
+    return set(db.scalars(select(Resource.id).where(Resource.id.in_(ids), Resource.online_price_review.is_(True)))) if ids else set()
+
+
+def _render_cart(request, db, rows, blocked, *, status=200):
+    response = render(request, "res_cart.html", session_user(request, db), rows=rows, when=rs.when_text, money=pay.money,
+                      lines=rs.lines_of, units=lambda b: rs.unit_label(b.resource, rs.unit_ids(b)),
+                      club=res_clubs.current(request, db), total=sum(b.total_cents for b in rows), paused_ids=blocked)
+    response.status_code = status
+    return response
+
+
 @app.get("/r/merkliste")
 def cart_page(request: Request, db: Session = Depends(get_db)):
     _module_on()
     rows = _cart(request, db)
-    return render(request, "res_cart.html", session_user(request, db), rows=rows, when=rs.when_text, money=pay.money,
-                  lines=rs.lines_of, units=lambda b: rs.unit_label(b.resource, rs.unit_ids(b)),
-                  club=res_clubs.current(request, db), total=sum(b.total_cents for b in rows))
+    return _render_cart(request, db, rows, _paused_cart_resource_ids(db, rows))
 
 
 @app.post("/r/merkliste", dependencies=[Depends(check_csrf)])
@@ -414,6 +430,8 @@ async def cart_action(request: Request, db: Session = Depends(get_db)):
     _module_on()
     data = await request.form()
     action, token = str(data.get("action", "")), str(data.get("token", ""))
+    if action == "send":
+        _lock_public_booking_write(db)
     rows = _cart(request, db)
     if action == "remove":
         for b in rows:
@@ -427,6 +445,9 @@ async def cart_action(request: Request, db: Session = Depends(get_db)):
             request.session.pop(CART, None)
         return redirect("/r/merkliste")
     if action == "send" and rows:
+        blocked = _paused_cart_resource_ids(db, rows)
+        if blocked:
+            return _render_cart(request, db, rows, blocked, status=409)
         request.session.pop(CART, None)
         _send_or_confirm(db, rows[0], res_clubs.current(request, db), None)
         db.commit()

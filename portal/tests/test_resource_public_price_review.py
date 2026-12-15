@@ -4,8 +4,8 @@ import re
 import pytest
 from sqlalchemy import create_engine, select, text
 
-from app import db as database, res_admin, res_wait, resources as rs
-from app.db import Resource, ResourceBooking, ResourceWait, SessionLocal
+from app import db as database, res_admin, res_clubs, res_wait, resources as rs
+from app.db import Resource, ResourceBooking, ResourceClub, ResourceWait, SessionLocal
 from conftest import client, csrf_of, login
 from test_resources import ADMIN, confirm_link, day, make_resource, mails, module_on, public_book, slug_of  # noqa: F401
 
@@ -166,19 +166,85 @@ def test_upgrade_defaults_existing_resources_to_no_pause(tmp_path, monkeypatch):
         legacy.dispose()
 
 
-def test_editor_pause_is_explicit_and_survives_older_form_submission():
+@pytest.mark.parametrize("final_path", ["cart", "other-resource", "club-cart", "club-other-resource"])
+def test_paused_cart_position_blocks_finish_but_can_be_removed(monkeypatch, final_path):
+    pending_id = make_resource(f"Haus zum Merken {final_path}", units="day", mode="instant", price_day=777700)
+    other_id = make_resource(f"Zweites Haus {final_path}", units="day", mode="instant", price_day=1500)
+    email = f"cart-{final_path}@example.org"
+    if final_path.startswith("club-"):
+        with SessionLocal.begin() as db:
+            club = ResourceClub(name="Verein Prüfung", email=email, active=True)
+            db.add(club)
+            db.flush()
+            cid = club.id
+        monkeypatch.setattr(res_clubs, "current", lambda _, db: db.get(ResourceClub, cid))
+    date_str = day(10).isoformat()
+    selection = {"mode": "day", "date_from": date_str, "date_to": date_str, "email": email}
+    with client() as c:
+        response = public_book(c, slug_of(pending_id), selection | {"action": "add"})
+        assert response.status_code == 303 and "merkliste" in response.headers["location"]
+        before = c.get("/r/merkliste")
+        csrf = csrf_of(before.text)
+        assert "Alles abschicken" in before.text
+        with SessionLocal.begin() as db:
+            pending = db.scalar(select(ResourceBooking).where(ResourceBooking.resource_id == pending_id))
+            token = pending.token
+            db.get(Resource, pending_id).online_price_review = True
+        if final_path.endswith("other-resource"):
+            blocked = public_book(c, slug_of(other_id), selection)
+        else:
+            blocked = c.post("/r/merkliste", data={"csrf": csrf, "action": "send"})
+        assert blocked.status_code == 409
+        assert "Preis auf Anfrage" in blocked.text and "Online-Anfragen pausiert" in blocked.text
+        assert all(wrong not in blocked.text for wrong in ("7.777,00", "Alles abschicken", ">Summe<"))
+        assert not mails(email)
+        with SessionLocal() as db:
+            booked = db.scalars(select(ResourceBooking).where(ResourceBooking.email == email)).all()
+            assert [(b.resource_id, b.status, b.payment_id) for b in booked] == [(pending_id, "unconfirmed", None)]
+        # Keep a valid draft, remove only the paused one, and then finish the valid draft.
+        assert public_book(c, slug_of(other_id), selection | {"action": "add"}).status_code == 303
+        assert c.post("/r/merkliste", data={"csrf": csrf, "action": "remove", "token": token}).status_code == 303
+        assert c.post("/r/merkliste", data={"csrf": csrf, "action": "send"}).status_code == 303
+        if not final_path.startswith("club-"):
+            notification = mails(email, "res_confirm_email")
+            assert len(notification) == 1 and "Haus zum Merken" not in notification[0].body
+            # This request was already sent when the pause took effect.
+            with SessionLocal.begin() as db:
+                db.get(Resource, other_id).online_price_review = True
+            assert c.get(confirm_link(email)).status_code == 303
+        with SessionLocal() as db:
+            pending = db.scalar(select(ResourceBooking).where(ResourceBooking.resource_id == pending_id))
+            valid = db.scalar(select(ResourceBooking).where(ResourceBooking.resource_id == other_id))
+            assert pending.status == "cancelled" and pending.payment_id is None
+            assert valid.status == "confirmed" and valid.payment.amount_cents == 1500
+
+
+def test_editor_pause_is_explicit_and_stale_tabs_do_not_overwrite():
     rid = make_resource("Preisprüfung Verwaltung", units="day")
     with login(*ADMIN) as c:
         url = f"/resources/{rid}/edit"
         page = c.get(url)
         assert "Öffentliche Preise und Buchungsanfragen" in page.text
+        assert 'name="online_price_review_original" value="0"' in page.text
         data = {"csrf": csrf_of(page.text), "name": "Preisprüfung Verwaltung", "units": "day",
                 "active": "1", "public": "1"}
-        for selection, expected in (("1", True), (None, True), ("0", False)):
-            response = c.post(url, data=data | ({} if selection is None else {"online_price_review": selection}),
-                              follow_redirects=False)
+
+        def post(expected, **changes):
+            response = c.post(url, data=data | changes, follow_redirects=False)
             assert response.status_code == 303
             with SessionLocal() as db:
                 res = db.get(Resource, rid)
                 assert res.online_price_review is expected
                 assert json.loads(res_admin.export(res))["resource"]["online_price_review"] is expected
+            return response
+
+        post(True, online_price_review_original="0", online_price_review="1")
+        post(True, online_price_review="0")  # old form without original field
+        post(True, online_price_review_original="0", online_price_review="0", description="Zusatzinfo")
+        with SessionLocal() as db:
+            assert db.get(Resource, rid).description == "Zusatzinfo"
+        conflict = post(True, online_price_review_original="0", online_price_review="1", description="Nicht speichern")
+        assert "inzwischen geändert" in c.get(conflict.headers["location"]).text
+        with SessionLocal() as db:
+            assert db.get(Resource, rid).description == "Zusatzinfo"
+        post(False, online_price_review_original="1", online_price_review="0")

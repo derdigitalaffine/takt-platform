@@ -526,6 +526,16 @@ async def resource_save(request: Request, rid: int, user: User = Depends(current
         flash(request, "Nicht gespeichert: Preisregeln verweisen noch auf " + ", ".join(used_names[:8])
               + ". Bitte zuerst die betroffenen Preisregeln prüfen und umstellen oder entfernen.", "error")
         return redirect(f"/resources/{rid}/edit")
+    original, desired = data.get("online_price_review_original"), data.get("online_price_review")
+    if (original in ("0", "1") and desired in ("0", "1") and original != desired
+            and all(len(data.getlist(key)) == 1 for key in ("online_price_review_original", "online_price_review"))):
+        changed = db.execute(update(Resource).where(Resource.id == rid, Resource.online_price_review.is_(original == "1"))
+                             .values(online_price_review=desired == "1").execution_options(synchronize_session=False))
+        if changed.rowcount != 1:
+            db.rollback()
+            flash(request, "Nicht gespeichert: Der Status der Online-Anfragen wurde inzwischen geändert. "
+                  "Bitte den aktuellen Stand prüfen.", "error")
+            return redirect(f"/resources/{rid}/edit#preise")
     text = lambda k, n=255: " ".join(str(data.get(k, "")).split())[:n]  # noqa: E731
     res.name = text("name", 200) or res.name
     res.category = text("category", 80)
@@ -546,8 +556,6 @@ async def resource_save(request: Request, rid: int, user: User = Depends(current
     new_slug = rs.slug(text("slug", 80) or res.name)
     res.slug = rs.unique_slug(db, new_slug, res.id)
     res.active, res.public = data.get("active") == "1", data.get("public") == "1"
-    if data.get("online_price_review") in ("0", "1"):
-        res.online_price_review = data["online_price_review"] == "1"
     res.mode = "instant" if data.get("mode") == "instant" else "request"
     res.units = ",".join(m for m in rs.MODES if m in data.getlist("units")) or "day"
     res.slot_minutes = _int(data.get("slot_minutes"), 5, 1440, 60)
