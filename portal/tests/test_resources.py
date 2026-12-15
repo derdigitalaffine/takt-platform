@@ -912,3 +912,24 @@ def test_contact_page_updates_existing_dms_metadata_but_does_not_create_new_reco
             assert db.scalar(select(DmsFile.id).where(DmsFile.record_id == did)) is None
     finally:
         settings(module_dms="0")
+
+
+def test_resource_overview_filters_by_organization():
+    from app.db import Organization
+    with SessionLocal() as db:
+        org = Organization(name="Filterorganisation Ressourcen", kind="og", active=True)
+        db.add(org)
+        db.commit()
+        oid = org.id
+    make_resource("Filterhalle Eins", provider_id=oid)
+    make_resource("Filterhalle Zwei")
+    c = login(*ADMIN)
+    page = c.get(f"/resources?organization={oid}&q=Filterhalle")
+    assert page.status_code == 200
+    assert "Filterhalle Eins" in page.text
+    assert "Filterhalle Zwei" not in page.text
+    assert f"organization={oid}" in page.text
+    assert "Filterorganisation Ressourcen" in page.text
+    empty = c.get("/resources?organization=999999999&q=Filterhalle")
+    assert empty.status_code == 200
+    assert "Filterhalle Eins" not in empty.text
