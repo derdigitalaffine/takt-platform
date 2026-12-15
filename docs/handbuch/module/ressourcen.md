@@ -24,6 +24,12 @@
 
 *Ressourcen nach Name, Art oder Ort filtern und die Ansicht wechseln (Beispieldaten).*
 
+## Buchungswidget für eine Website
+
+Über **Räume & Vermietung → Weitere Aktionen → Buchungswidgets** wählst du eine oder mehrere aktive, öffentliche Ressourcen aus. Schalte den Kalender für die Datumsauswahl nach Bedarf ein oder aus. Die Vorschau zeigt das Widget; über **Code kopieren** übernimmst du den iFrame-Code in deine Website. Für mehrere Ressourcen können Besuchende weitere Ressourcen zum selben Buchungsvorgang hinzufügen.
+
+Die Ressourceneinstellungen und der bestehende Ablauf zur Bestätigung per E-Mail gelten auch im Widget. Die Einbettung muss für das Ressourcenmodul erlaubt sein; in den Einbettungseinstellungen lassen sich zulässige Websites festlegen. Werden Ressourcen deaktiviert oder nicht mehr öffentlich angeboten, muss das Widget angepasst werden. Bei einem abgebrochenen Buchungsvorgang können vorübergehende Vormerkungen bis zu ihrem Ablauf bestehen bleiben.
+
 ## Ausführliche Bedienung
 
 Die folgenden ausführlicheren Arbeitsschritte stammen aus dem bisherigen Handbuch und wurden passend zu diesem Modul zusammengestellt.
