@@ -110,3 +110,38 @@ def test_bundle_amount_zero_requires_explicit_free_rule(matrix):
         assert [x["cents"] for x in lines if x["kind"] == "rent"] == [0]
         assert booking.total_cents == 2000 and booking.deposit_cents == 1500
     assert staff.get(result.headers["location"] + "/preispruefung").status_code == 404
+
+
+def test_bundle_rechenprobe_uses_each_days_source_and_changes_no_booking(matrix):
+    staff, _, selection = configure(matrix)
+    _, _, data = session(matrix)
+    rid, _, law_id, rooms, tariffs, *_ = matrix
+    url = f"/resources/{rid}/raumbuendelpreise"
+    payload = {key: value for key, value in data.items() if key != "room_key"}
+    payload.update(rooms=list(map(str, rooms)), csrf=csrf_of(staff.get(url).text),
+                   usage="Folgekurs", valid_from="2036-01-01", amount="24,60")
+    assert staff.post(url, data=payload).status_code == 303
+    params = {"bundle": selection["room_key"].split(":")[1], "tariff_id": str(tariffs[0]),
+              "usage": data["usage"], "am": "2035-12-31", "bis": "2036-01-02", "folge_nutzung": "Folgekurs"}
+    with SessionLocal() as db:
+        initial_payments = db.scalars(select(Payment.id)).all()
+    result = staff.get(url, params=params)
+    outcome = result.text.split('id="bundle-probe-outcome"', 1)[1].split("</ul>", 1)[0]
+    assert result.status_code == 200 and result.headers["cache-control"] == "no-store"
+    assert "Summe der geprüften Tagessätze: 226,54" in outcome
+    assert outcome.count("/recht/test-gebuehren-matrix/p1") == 3
+    assert 'datetime="2035-12-31"' in outcome and 'datetime="2036-01-02"' in outcome
+    assert staff.get(url, params=params | {"folge_nutzung": ""}).status_code == 200
+    assert "Bitte die Nutzungsart für die Folgetage ausdrücklich wählen" in staff.get(
+        url, params=params | {"folge_nutzung": ""}).text
+    missing = staff.get(url, params=params | {"folge_nutzung": "Nicht hinterlegt"}).text
+    assert "Keine Summe: Mindestens ein Tag ist offen" in missing and "226,54" not in missing
+    duplicate = staff.get(url, params=list(params.items()) + [("bis", "2036-01-03")])
+    assert "genau ein Bündel" in duplicate.text and "226,54" not in duplicate.text
+    with SessionLocal() as db, db.begin():
+        db.get(LawText, law_id).internal = True
+    stale = staff.get(url, params=params).text
+    assert "Rechtsquelle erneut prüfen" in stale and "226,54" not in stale
+    with SessionLocal() as db:
+        assert db.scalar(select(ResourceBooking.id).where(ResourceBooking.resource_id == rid)) is None
+        assert db.scalars(select(Payment.id)).all() == initial_payments
