@@ -10,8 +10,9 @@
 {% endcall %}
 <div class="d-flex flex-wrap gap-2 align-items-center mb-2 small">
   <strong>{{ days[0].strftime('%d.%m.') }} – {{ days[-1].strftime('%d.%m.%Y') }}</strong>
-  {% if categories or organizations %}<form method="get" class="ms-auto d-flex gap-1"><input type="hidden" name="start" value="{{ days[0].isoformat() }}">
-    <select class="form-select form-select-sm" name="category" aria-label="Art" onchange="this.form.submit()"><option value="">alle Arten</option>{% for c in categories %}<option {% if c == category %}selected{% endif %}>{{ c }}</option>{% endfor %}</select><select class="form-select form-select-sm" name="organization" aria-label="Organisationseinheit" onchange="this.form.submit()"><option value="">alle Organisationseinheiten</option>{% for oid, name in organizations %}<option value="{{ oid }}" {% if organization == oid|string %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></form>{% endif %}
+  {% if categories or organizations %}<form method="get" class="ms-auto d-flex flex-wrap gap-1"><input type="hidden" name="start" value="{{ days[0].isoformat() }}">
+    <select class="form-select form-select-sm" name="category" aria-label="Art"><option value="">alle Arten</option>{% for c in categories %}<option {% if c == category %}selected{% endif %}>{{ c }}</option>{% endfor %}</select><select class="form-select form-select-sm" name="organization" aria-label="Organisationseinheit"><option value="">alle Organisationseinheiten</option>{% for oid, name in organizations %}<option value="{{ oid }}" {% if organization == oid|string %}selected{% endif %}>{{ name }}</option>{% endfor %}</select>
+    <button class="btn btn-sm btn-primary" type="submit">Filtern</button></form>{% endif %}
   <span class="res-chip st-confirmed d-inline-block mb-0">bestätigt</span><span class="res-chip st-requested d-inline-block mb-0">Anfrage</span>
 </div>
 <div class="card"><div class="table-responsive"><table class="table table-bordered mb-0 res-planner" id="planner" data-csrf="{{ csrf }}">
