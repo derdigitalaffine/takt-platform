@@ -612,7 +612,7 @@ def _validate(items: list[dict], data, files, base_answers=None) -> tuple[dict, 
     return answers, errors, uploads
 
 
-GEO_RE = re.compile(r"^\s*(-?\d{1,2}(?:[.,]\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:[.,]\d+)?)\s*$")
+GEO_RE = re.compile(r"^(-?\d{1,2}(?:[.,]\d+)?)(?: ?[,;] ?| )(-?\d{1,3}(?:[.,]\d+)?)$")
 
 
 
@@ -629,7 +629,7 @@ def parse_point(raw: str, accuracy=None, source=None) -> dict | None:
     raw = raw or ""
     if len(raw) > 128:
         return None
-    m = GEO_RE.match(raw)
+    m = GEO_RE.match(" ".join(raw.split()))
     if not m:
         return None
     lat, lon = float(m.group(1).replace(",", ".")), float(m.group(2).replace(",", "."))
