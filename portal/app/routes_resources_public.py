@@ -891,7 +891,7 @@ def _widget_context(request, db, slug, form):
     if group:
         rows = list(db.scalars(select(ResourceBooking).where(ResourceBooking.group_ref == group,
                             ResourceBooking.status == "unconfirmed").order_by(ResourceBooking.id)))
-        if not rows or any(b.resource_id not in ids for b in rows):
+        if not rows or any(b.resource_id not in ids or b.cart_price_review_revision is None for b in rows):
             raise HTTPException(400, "Die Vormerkung ist abgelaufen. Bitte beginnen Sie erneut.")
         first = rows[0]
         contact = {key: getattr(first, key, "") or "" for key in
