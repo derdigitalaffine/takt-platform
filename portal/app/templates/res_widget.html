@@ -2,7 +2,7 @@
 {% block title %}{{ res.name }} buchen{% endblock %}
 {% block head %}{{ super() }}<link rel="stylesheet" href="/static/resources-polish.css">{% endblock %}
 {% block content %}
-<div class="mx-auto" style="max-width: 62rem">
+<div class="mx-auto {{ 'widget-native' if not widget_calendar }}" style="max-width: 62rem">
   <h1 class="h4">Ressource buchen</h1>
   {% if widget_resources|length > 1 %}
   <form method="get" action="/r-embed/widget" class="mb-3">
