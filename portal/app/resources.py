@@ -412,7 +412,10 @@ def _blocking(db, res: Resource, start: datetime, end: datetime, exclude_id: int
     q = select(ResourceBooking).where(
         ResourceBooking.resource_id == res.id, ResourceBooking.status.in_(ACTIVE),
         ResourceBooking.starts_at < end + after + before, ResourceBooking.ends_at > start - before - after,
-        or_(ResourceBooking.status != "unconfirmed", ResourceBooking.created_at > stale))
+        or_(ResourceBooking.status != "unconfirmed", ResourceBooking.created_at > stale),
+        # Known unsent cart drafts expire as holds once the price-review state changes.
+        or_(ResourceBooking.cart_price_review_revision.is_(None),
+            ResourceBooking.cart_price_review_revision == res.online_price_review_revision))
     if exclude_id:
         q = q.where(ResourceBooking.id != exclude_id)
     return db.scalars(q).all()

@@ -40,6 +40,13 @@
           if (my !== seq) return;
           last = q;
           var h = '';
+          if (q.pricing_paused) {
+            out.innerHTML = '<div class="alert alert-warning py-2 small" role="status">' + esc(q.errors[0]) + '</div>';
+            var hiddenOffer = document.getElementById('res-wait-offer');
+            if (hiddenOffer) hiddenOffer.classList.add('d-none');
+            updateSteps();
+            return;
+          }
           if (!q.when) {   // noch kein Zeitraum gewählt: keine Fehlermeldung, nur ein Hinweis
             out.innerHTML = '<div class="text-secondary small">Zeitraum wählen – Verfügbarkeit und Preis erscheinen hier.</div>';
             var off = document.getElementById('res-wait-offer');

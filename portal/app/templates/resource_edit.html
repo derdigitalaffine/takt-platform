@@ -89,10 +89,10 @@
                 {% for m, label in (('day', 'je Tag'), ('block', 'je Zeitblock'), ('hour', 'je Stunde')) %}<th scope="col" class="pm pm-{{ m }}">{{ label }}<span class="pw small fw-normal text-secondary d-block">werktags · Wochenende/Feiertag</span></th>{% endfor %}</tr></thead>
               <tbody><tr><th scope="row" class="small">{{ 'Ganze Ressource' if res.parts else res.name }}</th>
                 {% for m in ('day', 'block', 'hour') %}<td class="pm pm-{{ m }}"><div class="d-flex gap-1">
-                  <div class="input-group input-group-sm"><input class="form-control" id="p-price_{{ m }}" name="price_{{ m }}" value="{{ price(res['price_' ~ m]) }}" inputmode="decimal" placeholder="kostenlos" aria-label="Preis {{ m }} werktags"><span class="input-group-text">€</span></div>
+                  <div class="input-group input-group-sm"><input class="form-control" id="p-price_{{ m }}" name="price_{{ m }}" value="{{ price(res['price_' ~ m]) }}" inputmode="decimal" placeholder="0,00" aria-label="Preis {{ m }} werktags"><span class="input-group-text">€</span></div>
                   <div class="input-group input-group-sm pw"><input class="form-control" id="p-wkd_{{ m }}" name="wkd_{{ m }}" value="{{ price(res['wkd_' ~ m]) }}" inputmode="decimal" placeholder="wie werktags" aria-label="Preis {{ m }} Wochenende/Feiertag"><span class="input-group-text">€</span></div></div></td>{% endfor %}</tr></tbody>
             </table></div>
-            <div class="form-text">Es erscheinen nur die Buchungsarten, die unter „Zeiten &amp; Regeln“ eingeschaltet sind. Leer = kostenlos. Tarife (z. B. Vereine −50 %) rechnen von diesem Preis; Feiertage: <a href="/resources/holidays">gesetzliche und eigene Tage</a>.</div>
+            <div class="form-text">Es erscheinen nur die Buchungsarten, die unter „Zeiten &amp; Regeln“ eingeschaltet sind. Leer = 0 € Grundpreis. Wenn der tatsächliche Preis noch nicht vollständig abgebildet ist, Online-Anfragen unten pausieren. Tarife (z. B. Vereine −50 %) rechnen von diesem Preis; Feiertage: <a href="/resources/holidays">gesetzliche und eigene Tage</a>.</div>
           </div></div>
         <div class="card mb-3"><div class="card-header fw-semibold d-flex"><span class="flex-grow-1"><i class="fa-solid fa-door-open me-2"></i>Teilräume</span><span class="small fw-normal text-secondary">einzeln buchbar, mit eigenem Preis – die ganze Ressource belegt alle</span></div><div class="card-body" id="ed-units"></div></div>
       </div>
@@ -100,6 +100,16 @@
         <div class="card mb-3"><div class="card-header fw-semibold"><i class="fa-solid fa-rotate-left me-2"></i>Kaution</div><div class="card-body">
           <div class="input-group"><input class="form-control" id="z-dep" name="deposit_cents" value="{{ price(res.deposit_cents) }}" inputmode="decimal" placeholder="keine"><span class="input-group-text">€</span></div>
           <div class="form-text">Keine Gebühr: wird zusammen mit der Miete gezahlt und nach der Rückgabe erstattet (bei Schäden ganz oder teilweise einbehalten).</div></div></div>
+        <div class="mb-3">
+          <input type="hidden" name="online_price_review_original" value="{{ '1' if res.online_price_review else '0' }}">
+          <input type="hidden" name="online_price_review_revision" value="{{ res.online_price_review_revision }}">
+          <label for="p-online-review" class="form-label fw-semibold">Öffentliche Preise und Buchungsanfragen</label>
+          <select class="form-select" id="p-online-review" name="online_price_review" aria-describedby="p-online-review-help">
+            <option value="0" {{ 'selected' if not res.online_price_review }}>Preise online anzeigen und Online-Anfragen zulassen</option>
+            <option value="1" {{ 'selected' if res.online_price_review }}>Preis auf Anfrage · Neue Online-Anfragen pausieren</option>
+          </select>
+          <p class="form-text" id="p-online-review-help">Bei unvollständigen Preisen: Die Ressource bleibt sichtbar, aber ohne Online-Preis, neue Buchung oder Wartelistenanmeldung. Bestehende Buchungen bleiben unverändert.</p>
+        </div>
         <div class="card res-price-preview"><div class="card-header fw-semibold"><i class="fa-regular fa-eye me-2"></i>So sehen es Bürger:innen</div><div class="card-body small" id="p-preview" aria-live="polite"></div></div>
       </div>
     </div>

@@ -1790,6 +1790,8 @@ class Resource(Base):
     remind_text: Mapped[str] = mapped_column(Text, default="")
     waitlist: Mapped[bool] = mapped_column(Boolean, default=True)    # bei belegtem Zeitraum auf die Warteliste
     # Übergabe durch Hausmeister:innen (Magic Link) und Protokolle
+    online_price_review: Mapped[bool] = mapped_column(Boolean, default=False)
+    online_price_review_revision: Mapped[int] = mapped_column(Integer, default=0)
     deposit_release: Mapped[bool] = mapped_column(Boolean, default=False)   # Kaution erst nach Freigabe der Verwaltung
     protocol_to_booker: Mapped[bool] = mapped_column(Boolean, default=True)
     protocol_to_staff: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -1951,6 +1953,7 @@ class ResourceBooking(Base):
     decided_by: Mapped[str] = mapped_column(String(255), default="")
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     group_ref: Mapped[str] = mapped_column(String(40), default="", index=True)   # mehrere Ressourcen in einer Buchung
+    cart_price_review_revision: Mapped[int | None] = mapped_column(Integer, nullable=True)  # noch nicht abgeschickt
     club_id: Mapped[int | None] = mapped_column(ForeignKey("resource_clubs.id", ondelete="SET NULL"), nullable=True,
                                                 index=True)
     billing: Mapped[str] = mapped_column(String(10), default="")       # "" sofort | invoice | monthly (Sammelrechnung)
@@ -3260,13 +3263,16 @@ _NEW_COLUMNS = {
                     "booking_id": "INTEGER REFERENCES resource_bookings(id) ON DELETE SET NULL"},
     "processes": {"dms_area_id": "INTEGER REFERENCES dms_areas(id) ON DELETE SET NULL"},
     "resources": {"deposit_methods": "VARCHAR(60) NOT NULL DEFAULT 'cash'", "deposit_guest_choice": "BOOLEAN NOT NULL DEFAULT 0", "provider_id": "INTEGER REFERENCES organizations(id) ON DELETE SET NULL",
+                  "online_price_review": "BOOLEAN NOT NULL DEFAULT 0",
+                  "online_price_review_revision": "INTEGER NOT NULL DEFAULT 0",
                   "deposit_release": "BOOLEAN NOT NULL DEFAULT 0", "protocol_to_booker": "BOOLEAN NOT NULL DEFAULT 1",
                   "protocol_to_staff": "BOOLEAN NOT NULL DEFAULT 1", "caretaker_public": "BOOLEAN NOT NULL DEFAULT 0",
                   "caretaker_remind": "BOOLEAN NOT NULL DEFAULT 0",
                   "legal_json": "TEXT NOT NULL DEFAULT '[]'",
                   "remind_days": "INTEGER NOT NULL DEFAULT 2", "remind_staff_days": "INTEGER NOT NULL DEFAULT 1",
                   "remind_text": "TEXT NOT NULL DEFAULT ''", "waitlist": "BOOLEAN NOT NULL DEFAULT 1"},
-    "resource_bookings": {"deposit_payment_id": "INTEGER REFERENCES payments(id) ON DELETE SET NULL", "group_ref": "VARCHAR(40) NOT NULL DEFAULT ''", "cancel_json": "TEXT NOT NULL DEFAULT '[]'",
+    "resource_bookings": {"cart_price_review_revision": "INTEGER",
+                          "deposit_payment_id": "INTEGER REFERENCES payments(id) ON DELETE SET NULL", "group_ref": "VARCHAR(40) NOT NULL DEFAULT ''", "cancel_json": "TEXT NOT NULL DEFAULT '[]'",
                           "club_id": "INTEGER REFERENCES resource_clubs(id) ON DELETE SET NULL",
                           "billing": "VARCHAR(10) NOT NULL DEFAULT ''",
                           "billed_payment_id": "INTEGER REFERENCES payments(id) ON DELETE SET NULL",

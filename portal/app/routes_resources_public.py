@@ -20,6 +20,8 @@ from .db import (
 from .main import app, check_csrf, enabled_modules, flash, get_db, rate_limit, redirect, render, session_user
 from .routes_resources import VIEWS, _range, files_dir, list_view, remember_view
 
+PRICE_REVIEW_MESSAGE = "Für diese Ressource sind derzeit keine neuen Online-Anfragen möglich."
+
 CART = "res_cart"   # Sitzung: {"group": …, "contact": {…}} solange eine Sammelbuchung zusammengestellt wird
 
 
@@ -117,11 +119,9 @@ def catalog(request: Request, db: Session = Depends(get_db)):
                        key=lambda o: (o.position, o.name))
 
     def props(r):
-        pf = res_view.price_from(r)
-        unit = res_view.price_from_unit(r)
         return {"id": r.id, "name": r.name, "url": f"/r/{r.slug}", "color": colors.get(r.category, colors[""]),
                 "category": r.category, "location": r.location, "capacity": r.capacity or "", "rooms": len(r.parts) or "",
-                "price": (f"ab {pay.money(pf)}" + (f" je {unit}" if unit else "")) if pf else "kostenlos",
+                "price": res_view.public_price_label(r, with_unit=True), "pricing_paused": r.online_price_review,
                 "provider": r.provider.name if r.provider else "", "logo": orgs.logo_url(r.provider) if r.provider else "",
                 "photo": f"/r/{r.slug}/photo/{r.photos[0].id}?s=thumb" if r.photos else "", "free": free.get(r.id, ""),
                 "teaser": (r.description or "").strip().split("\n")[0][:180]}
@@ -136,7 +136,7 @@ def catalog(request: Request, db: Session = Depends(get_db)):
     keep = {k: v for k, v in f.items() if v}
     view_links = {v: "?" + urlencode({**keep, "ansicht": v}) for v in VIEWS}
     response = render(request, "res_catalog.html", None if embed else session_user(request, db), rows=rows, f=f, free=free,
-                      categories=categories, features=features, geo_bundle=geo_bundle, price_from=res_view.price_from, money=pay.money,
+                      categories=categories, features=features, geo_bundle=geo_bundle, price_label=res_view.public_price_label,
                       colors=colors, providers=providers, provider_logo=orgs.logo_url,
                       embed=embed, cart=[] if embed else _cart(request, db), club=None if embed else res_clubs.current(request, db),
                       signup=get_settings(db).get("res_club_signup") == "1", view=view, view_links=view_links)
@@ -249,6 +249,8 @@ async def resource_quote(request: Request, slug: str, db: Session = Depends(get_
     staff = res is not None and request.query_params.get("staff") == "1" and user is not None and rs.level(db, user, res) >= 3
     if not staff:
         res = _public_res(db, slug)
+        if res.online_price_review:
+            return JSONResponse({"ok": False, "pricing_paused": True, "errors": [PRICE_REVIEW_MESSAGE], "waitlist": False}, status_code=409)
     data = await request.form()
     exclude = request.query_params.get("exclude", "")
     q = rs.quote(db, res, data, staff=staff, exclude_id=int(exclude) if staff and exclude.isdigit() else None,
@@ -274,10 +276,47 @@ def _wait_of(db, token: str, res: Resource) -> ResourceWait | None:
     return w
 
 
+def _public_price_review_page(request, db, res: Resource) -> Response:
+    page = render(request, "res_public.html", session_user(request, db), staff=False,
+                  **booking_ctx(db, res, request), **page_ctx(db, res, request))
+    page.status_code = 409
+    return page
+
+
+def _lock_public_booking_write(db) -> None:
+    connection = db.connection()
+    if not connection.connection.driver_connection.in_transaction:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+
+
+def _recheck_public_booking_under_lock(request, db, res: Resource) -> Response | None:
+    # Decide against current settings in the same SQLite write transaction as
+    # the booking/waitlist insert. A pause saved during validation wins.
+    rid, slug = res.id, res.slug
+    _lock_public_booking_write(db)
+    decision = db.execute(select(Resource.online_price_review, Resource.online_price_review_revision).where(
+        Resource.id == rid, Resource.slug == slug, Resource.active.is_(True), Resource.public.is_(True))).one_or_none()
+    if decision is None:
+        raise HTTPException(404, "Diese Ressource gibt es nicht oder sie ist nicht buchbar.")
+    if decision.online_price_review:
+        db.refresh(res)
+        return _public_price_review_page(request, db, res)
+    if decision.online_price_review_revision != res.online_price_review_revision:
+        db.refresh(res)
+        flash(request, "Der Preisstand wurde geändert. Bitte den Tarif prüfen und die Anfrage neu beginnen.", "error")
+        page = render(request, "res_public.html", session_user(request, db), staff=False,
+                      **booking_ctx(db, res, request), **page_ctx(db, res, request))
+        page.status_code = 409
+        return page
+    return None
+
+
 @app.post("/r/{slug}/book", dependencies=[Depends(check_csrf)])
 async def resource_book(request: Request, slug: str, db: Session = Depends(get_db)):
     res = _public_res(db, slug)
     rate_limit(request, "res-book", limit=20, window=600)
+    if res.online_price_review:
+        return _public_price_review_page(request, db, res)
     data = await request.form()
     if data.get("website"):           # Honigtopf
         raise HTTPException(400)
@@ -311,12 +350,18 @@ async def resource_book(request: Request, slug: str, db: Session = Depends(get_d
         ctx = booking_ctx(db, res, request, club)
         ctx.update(values=fm_values(items, data), errors=field_errors, draft=data, wait=wait)
         return render(request, "res_public.html", session_user(request, db), **ctx, **page_ctx(db, res, request), staff=False)
-    cart = request.session.get(CART) or {}
+    paused = _recheck_public_booking_under_lock(request, db, res)
+    if paused is not None:
+        return paused
     more = data.get("action") == "add"
-    group = cart.get("group") if _cart(request, db) else ""
-    if more and not group:
-        group = "S" + secrets.token_hex(5).upper()
+    rows = _cart(request, db)
+    blocked = _cart_price_states(db, rows) if not more else {}
+    if blocked:
+        return _render_cart(request, db, rows, blocked, status=409)
+    group = rows[0].group_ref if rows else ("S" + secrets.token_hex(5).upper() if more else "")
     b = rs.create(db, res, q, contact, answers, group_ref=group, club=club)
+    if more:
+        b.cart_price_review_revision = res.online_price_review_revision
     target = settings.data_dir / "resources" / "bookings" / str(b.id)
     stored = {}
     if uploads or proof:
@@ -345,10 +390,13 @@ async def resource_book(request: Request, slug: str, db: Session = Depends(get_d
 def _send_or_confirm(db, b: ResourceBooking, club, wait) -> None:
     """Vereine (über den Anmeldelink bestätigt) und Angebote aus der Warteliste (Adresse schon bestätigt) brauchen
     keine Bestätigungsmail; alle anderen bekommen eine – bei einer Sammelbuchung eine für alle Teile."""
+    pending = [row for row in rs.group_members(db, b) if row.status == "unconfirmed"]
+    for row in pending:
+        row.cart_price_review_revision = None  # now dispatched, not an unsent cart hold
     if club is not None or (wait is not None and wait.email == b.email):
         rs.confirm_email(db, b)
-    else:
-        rs._mail_many(db, rs.group_members(db, b), "res_confirm_email")
+    elif pending:
+        rs._mail_many(db, pending, "res_confirm_email")
 
 
 def _join_waitlist(request, db, res, q, data, contact, errors, club):
@@ -359,6 +407,9 @@ def _join_waitlist(request, db, res, q, data, contact, errors, club):
         ctx = booking_ctx(db, res, request, club)
         ctx.update(draft=data)
         return render(request, "res_public.html", session_user(request, db), **ctx, **page_ctx(db, res, request), staff=False)
+    paused = _recheck_public_booking_under_lock(request, db, res)
+    if paused is not None:
+        return paused
     w = res_wait.add(db, res, q, data, contact, club)
     db.commit()
     return redirect(f"/r/w/{w.token}?neu=1")
@@ -366,13 +417,36 @@ def _join_waitlist(request, db, res, q, data, contact, errors, club):
 
 # --- Merkliste (mehrere Ressourcen in einer Buchung) ------------------------------------------
 
+def _cart_price_states(db, rows) -> dict[int, str]:
+    if not rows:
+        return {}
+    current = {row.id: row for row in db.execute(select(Resource.id, Resource.online_price_review,
+               Resource.online_price_review_revision).where(Resource.id.in_({b.resource_id for b in rows})))}
+    blocked = {}
+    for b in rows:
+        config = current[b.resource_id]
+        if config.online_price_review:
+            blocked[b.id] = "paused"
+        # Older unsent carts are treated as revision zero when presented by
+        # their cart session. Their already issued DOI links remain valid.
+        elif (b.cart_price_review_revision or 0) != config.online_price_review_revision:
+            blocked[b.id] = "reprice"
+    return blocked
+
+
+def _render_cart(request, db, rows, blocked, *, status=200):
+    response = render(request, "res_cart.html", session_user(request, db), rows=rows, when=rs.when_text, money=pay.money,
+                      lines=rs.lines_of, units=lambda b: rs.unit_label(b.resource, rs.unit_ids(b)),
+                      club=res_clubs.current(request, db), total=sum(b.total_cents for b in rows), blocked_items=blocked)
+    response.status_code = status
+    return response
+
+
 @app.get("/r/merkliste")
 def cart_page(request: Request, db: Session = Depends(get_db)):
     _module_on()
     rows = _cart(request, db)
-    return render(request, "res_cart.html", session_user(request, db), rows=rows, when=rs.when_text, money=pay.money,
-                  lines=rs.lines_of, units=lambda b: rs.unit_label(b.resource, rs.unit_ids(b)),
-                  club=res_clubs.current(request, db), total=sum(b.total_cents for b in rows))
+    return _render_cart(request, db, rows, _cart_price_states(db, rows))
 
 
 @app.post("/r/merkliste", dependencies=[Depends(check_csrf)])
@@ -380,6 +454,8 @@ async def cart_action(request: Request, db: Session = Depends(get_db)):
     _module_on()
     data = await request.form()
     action, token = str(data.get("action", "")), str(data.get("token", ""))
+    if action == "send":
+        _lock_public_booking_write(db)
     rows = _cart(request, db)
     if action == "remove":
         for b in rows:
@@ -393,6 +469,9 @@ async def cart_action(request: Request, db: Session = Depends(get_db)):
             request.session.pop(CART, None)
         return redirect("/r/merkliste")
     if action == "send" and rows:
+        blocked = _cart_price_states(db, rows)
+        if blocked:
+            return _render_cart(request, db, rows, blocked, status=409)
         request.session.pop(CART, None)
         _send_or_confirm(db, rows[0], res_clubs.current(request, db), None)
         db.commit()
@@ -443,7 +522,8 @@ def wait_confirm(request: Request, token: str, code: str, db: Session = Depends(
         raise HTTPException(404, "Dieser Bestätigungslink ist nicht gültig.")
     res_wait.confirm(db, w)
     db.commit()
-    flash(request, "Danke – Sie stehen auf der Warteliste." if w.status == "waiting" else
+    flash(request, PRICE_REVIEW_MESSAGE if w.status == "offered" and w.resource.online_price_review else
+          "Danke – Sie stehen auf der Warteliste." if w.status == "waiting" else
           "Danke – der Zeitraum ist gerade frei geworden, Sie können jetzt buchen.")
     return redirect(f"/r/w/{token}")
 
@@ -600,7 +680,7 @@ def resource_public(request: Request, slug: str, db: Session = Depends(get_db)):
 def _by_token(db, token: str) -> ResourceBooking:
     _module_on()
     b = db.scalar(select(ResourceBooking).where(ResourceBooking.token == token)) if token else None
-    if b is None or b.status in rs.PRICE_DRAFT_STATES:
+    if b is None or b.status in rs.PRICE_DRAFT_STATES or b.cart_price_review_revision is not None:
         raise HTTPException(404, "Diese Buchung gibt es nicht (mehr).")
     return b
 
