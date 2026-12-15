@@ -513,7 +513,7 @@ def _price(target, mode: str, special: bool) -> int:
 
 
 def quote(db, res: Resource, data, staff: bool = False, exclude_id: int | None = None, club=None,
-          wait_token: str = "", *, exact_day_rent: tuple[str | tuple[int, ...], int, int] | None = None) -> dict:
+          wait_token: str = "", *, exact_day_rent: tuple[str | tuple[int, ...], int, int | tuple[int, ...]] | None = None) -> dict:
     """Verfügbarkeit prüfen und Preis berechnen (eine Quelle für Vorschau, Buchung und Verwaltung).
     club: angemeldeter Verein (eigener Tarif); wait_token: Angebot aus der Warteliste, das den Zeitraum hält."""
     sp = span(res, data)
@@ -529,7 +529,8 @@ def quote(db, res: Resource, data, staff: bool = False, exclude_id: int | None =
     # Nur ein ausdrücklich übergebener, serverseitig geprüfter Regelsatz
     # verwendet eine exakte Raumoption; Formularparameter aktivieren das nicht.
     if exact_day_rent is not None:
-        rule_room, rule_tariff, rule_cents = exact_day_rent
+        rule_room, rule_tariff, supplied_cents = exact_day_rent
+        rule_cents = supplied_cents if isinstance(supplied_cents, tuple) else (supplied_cents,)
         raw_room = next(iter(submitted_units)) if len(raw_units) == 1 and units_valid else None
         if isinstance(rule_room, tuple):
             # Ein serverseitig geprüftes Bündel besteht aus echten Räumen, nicht
@@ -559,9 +560,10 @@ def quote(db, res: Resource, data, staff: bool = False, exclude_id: int | None =
                 tariff = res.tariffs[0]
     if exact_day_rent is not None and (not staff or tid != str(rule_tariff) or
             tariff is None or tariff.id != rule_tariff or sp["mode"] != "day" or
-            len(sp["days"]) != 1 or type(rule_cents) is not int or rule_cents < 0):
+            not (1 <= len(rule_cents) == len(sp["days"])) or
+            any(type(cents) is not int or cents < 0 for cents in rule_cents)):
         tariff_valid = False
-        errors.append("Der geprüfte Regelsatz gilt nur für die gewählte Tarifgruppe und einen ganzen Tag.")
+        errors.append("Der geprüfte Regelsatz gilt nur für die gewählte Tarifgruppe und die angegebenen ganzen Tage.")
     pct = tariff.percent if tariff else 100
     lines, warnings, cancel_only = [], [], []
     raw_persons = str(data.get("persons", "") or "0").strip()
@@ -590,8 +592,10 @@ def quote(db, res: Resource, data, staff: bool = False, exclude_id: int | None =
             selection_name = " + ".join(t.name for t in targets) if ids else (
                 f"{res.name} (gesamt)" if res.parts else res.name)
             tariff_txt = f" – {tariff.name}" if tariff and len(res.tariffs) > 1 else ""
-            lines.append({"label": f"{selection_name}{tariff_txt}", "qty": 1, "unit_cents": rule_cents,
-                          "cents": rule_cents, "kind": "rent", "unit": "Tag"})
+            for day, cents in zip(sp["days"], rule_cents):
+                day_label = f" · {day:%d.%m.%Y}" if len(rule_cents) > 1 else ""
+                lines.append({"label": f"{selection_name}{tariff_txt}{day_label}", "qty": 1, "unit_cents": cents,
+                              "cents": cents, "kind": "rent", "unit": "Tag"})
         for t in (() if exact_day_rent is not None else targets):
             name = t.name if ids else (f"{res.name} (gesamt)" if res.parts else res.name)
             tariff_txt = f" – {tariff.name}" if tariff and len(res.tariffs) > 1 else ""

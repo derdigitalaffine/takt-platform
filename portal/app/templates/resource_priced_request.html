@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 {% import "_res_macros.html" as rm with context %}
-{% block title %}Tagesanfrage mit geprüftem Buchungspreis · {{ res.name }}{% endblock %}
+{% block title %}Nutzungsanfrage mit geprüftem Buchungspreis · {{ res.name }}{% endblock %}
 {% block content %}
 {% set base = '/resources/' ~ res.id ~ '/buchungsanfrage-mit-preis' %}
-{% call rm.head('list-check', [(res.name, '/resources/' ~ res.id), ('Tagesanfrage mit Preis', '')], 'Tagesanfrage mit geprüftem Buchungspreis', res.name) %}
+{% call rm.head('list-check', [(res.name, '/resources/' ~ res.id), ('Anfrage mit Preis', '')], 'Nutzungsanfrage mit geprüftem Buchungspreis', res.name) %}
   <a class="btn btn-outline-secondary" href="/resources/{{ res.id }}/book">Zur regulären internen Buchung</a>
 {% endcall %}
-<p>Hier legst du eine interne Anfrage für genau einen ganzen Nutzungstag an. Ein Raumbündel umfasst genau die genannten Teilräume. TAKT speichert den geprüften Tarif in der Anfrage, bestätigt sie aber nicht. Es wird keine Nachricht und keine Zahlungsanforderung ausgelöst.</p>
+<p>Hier legst du eine interne Anfrage für einen oder mehrere ganze Tage an. Ein Raumbündel umfasst genau die genannten Teilräume. TAKT speichert den geprüften Tarif in der Anfrage, bestätigt sie aber nicht. Es wird keine Nachricht und keine Zahlungsanforderung ausgelöst.</p>
 {% if error %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endif %}
 <section class="card mb-4" aria-labelledby="priced-selection-heading">
   <div class="card-body">
@@ -14,6 +14,8 @@
     <form class="row g-3 align-items-end" action="{{ base }}#price-result" method="get">
       <div class="col-sm-6 col-lg-3"><label class="form-label" for="priced-day">Nutzungstag</label>
         <input class="form-control" id="priced-day" name="am" type="date" value="{{ values.am }}" required></div>
+      <div class="col-sm-6 col-lg-3"><label class="form-label" for="priced-last">Letzter Nutzungstag (optional)</label>
+        <input class="form-control" id="priced-last" name="bis" type="date" value="{{ values.bis }}"></div>
       <div class="col-sm-6 col-lg-3"><label class="form-label" for="priced-room">Raumoption</label>
         <select class="form-select" id="priced-room" name="room_key" required><option value="">Bitte wählen</option>
           {% for id, name in rooms.items() %}<option value="{{ id }}" {% if values.room_key == id %}selected{% endif %}>{{ name }}</option>{% endfor %}
@@ -22,8 +24,12 @@
         <select class="form-select" id="priced-tariff" name="tariff_id" required><option value="">Bitte wählen</option>
           {% for tariff in res.tariffs %}<option value="{{ tariff.id }}" {% if values.tariff_id == tariff.id|string %}selected{% endif %}>{{ tariff.name }}</option>{% endfor %}
         </select></div>
-      <div class="col-sm-6 col-lg-3"><label class="form-label" for="priced-usage">Nutzungsart gemäß Preisregel</label>
+      <div class="col-sm-6 col-lg-3"><label class="form-label" for="priced-usage">Nutzungsart am ersten Tag gemäß Preisregel</label>
         <input class="form-control" id="priced-usage" name="usage" maxlength="80" value="{{ values.usage }}" required></div>
+      <div class="col-sm-6 col-lg-3"><label class="form-label" for="priced-follow">Nutzungsart an Folgetagen</label>
+        <input class="form-control" id="priced-follow" name="folge_nutzung" maxlength="80"
+               value="{{ values.folge_nutzung }}" aria-describedby="priced-follow-hint">
+        <div class="form-text" id="priced-follow-hint">Nur bei mehreren Tagen. Auch dieselbe Nutzungsart ausdrücklich angeben.</div></div>
       <div class="col-sm-6 col-lg-3"><label class="form-label" for="priced-persons">Personenzahl{% if not has_person_price %} (optional){% endif %}</label>
         <input class="form-control" id="priced-persons" name="persons" type="number" min="{{ 1 if has_person_price else 0 }}" max="100000" value="{{ values.persons }}" {% if has_person_price %}required{% endif %}></div>
       <div class="col-12"><button class="btn btn-primary" type="submit">Buchungspreis prüfen</button></div>
@@ -38,7 +44,10 @@
     <ul class="list-group mb-3">
       {% for line in quote.lines %}<li class="list-group-item d-flex flex-wrap justify-content-between gap-2"><span>{{ line.label }}</span><strong>{{ money(line.cents) }}</strong></li>{% endfor %}
     </ul>
-    <p><strong>Gesamt inklusive ggf. Kaution: {{ money(quote.total) }}</strong><br>Fundstelle: {{ quote.source_locator }}</p>
+    <p><strong>Gesamt inklusive ggf. Kaution: {{ money(quote.total) }}</strong>{% if not quote.day_proof %}<br>Fundstelle: {{ quote.source_locator }}{% endif %}</p>
+    {% if quote.day_proof %}
+    <ul class="small">{% for row in quote.day_proof %}<li>{{ row.day }} · {{ row.usage }} · {{ money(row.rent_cents) }} · {{ row.source_locator }}</li>{% endfor %}</ul>
+    {% endif %}
     {% for warning in quote.warnings %}<p class="alert alert-warning">{{ warning }}</p>{% endfor %}
     <form action="{{ base }}" method="post" class="d-grid gap-2">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="revision" value="{{ quote.revision }}">

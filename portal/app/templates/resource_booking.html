@@ -11,6 +11,12 @@
   {% if level >= 3 and not native_price_locked and b.status in ('unconfirmed', 'requested', 'confirmed') %}<a class="btn btn-primary" href="/resources/bookings/{{ b.id }}/edit"><i class="fa-solid fa-pen me-1"></i>Ändern / verschieben</a>{% endif %}
 {% endcall %}
 {% if native_price_locked %}<p class="alert alert-info">Der geprüfte Buchungspreis ist dokumentiert. Termin, Raum und Tarif lassen sich nicht mit dem Standardeditor neu berechnen. Kontaktdaten können getrennt korrigiert werden.</p>{% endif %}
+{% if native_price_checks | length > 1 %}
+<section class="card mb-4" aria-labelledby="locked-price-sources"><div class="card-body">
+  <h2 class="h5" id="locked-price-sources">Belegte Grundmiete je Nutzungstag</h2>
+  <ul class="mb-0">{% for row in native_price_checks %}<li>{{ row.day }} · {{ row.usage }} · {{ money(row.amount_cents) }} · {{ row.source_locator }}</li>{% endfor %}</ul>
+</div></section>
+{% endif %}
 {% if b.status == 'requested' and level >= 3 %}
 <div class="card border-warning border-2 mb-4"><div class="card-body">
   <h2 class="h5"><i class="fa-solid fa-hourglass-half me-1"></i>Anfrage entscheiden</h2>
