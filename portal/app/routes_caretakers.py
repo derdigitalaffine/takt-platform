@@ -69,6 +69,8 @@ async def caretakers_save(request: Request, user: User = Depends(res_user), db: 
 def booking_deposit_release(request: Request, bid: int, keep: str = Form(""), user: User = Depends(current_user),
                             db: Session = Depends(get_db)):
     b, _ = _booking(db, bid, user, 3)
+    if b.status in rs.PRICE_DRAFT_STATES:
+        raise HTTPException(409, "Interne Preisentwürfe haben keine Kautionsfreigabe.")
     if not rs.deposit_pending(b):
         flash(request, "Hier wartet keine Kaution auf die Freigabe.", "error")
         return redirect(f"/resources/bookings/{b.id}#uebergabe")
@@ -130,5 +132,7 @@ async def caretaker_booking_save(request: Request, token: str, bid: int, db: Ses
 def booking_protocol_pdf(bid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     from fastapi.responses import Response
     b, _ = _booking(db, bid, user, 2)
+    if b.status in rs.PRICE_DRAFT_STATES:
+        raise HTTPException(409, "Interne Preisentwürfe haben kein Übergabeprotokoll.")
     return Response(rs.protocol_pdf(db, b), media_type="application/pdf",
                     headers={"Content-Disposition": f'inline; filename="Protokoll-{b.ref}.pdf"'})
