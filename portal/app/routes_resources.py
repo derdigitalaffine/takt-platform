@@ -110,8 +110,15 @@ def resources_list(request: Request, user: User = Depends(current_user), db: Ses
     if q:
         needle = q.casefold()
         items = [(r, lvl) for r, lvl in items if needle in " ".join((r.name or "", r.category or "", r.location or "")).casefold()]
+    # Only offer organizations attached to resources the user can already see.
+    organizations = sorted({r.provider_id: r.provider.name for r, _ in rs.visible(db, user)
+                            if r.provider_id and r.provider}.items(), key=lambda pair: pair[1].casefold())
+    organization = request.query_params.get("organization", "").strip()
+    if organization:
+        items = [(r, lvl) for r, lvl in items if str(r.provider_id or "") == organization]
     view, chosen = list_view(request, "jsm_res_view")
     response = render(request, "resources.html", user, items=items, counts=counts, money=pay.money, view=view, q=q,
+                      organizations=organizations, organization=organization,
                       requests_by=requests_by, next_by=next_by, modes=rs.MODES, statuses=rs.STATUSES, when=rs.when_text,
                       unit_label=rs.unit_label, unit_ids=rs.unit_ids)
     return remember_view(response, "jsm_res_view", view) if chosen else response
