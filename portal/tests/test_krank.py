@@ -6,6 +6,7 @@ import sqlite3
 import zipfile
 from datetime import date, timedelta
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from sqlalchemy import select
@@ -289,18 +290,42 @@ def test_retention_and_purge():
         assert db.scalar(select(KrankAccess).where(KrankAccess.action == "gelöscht", KrankAccess.detail == "Löschfrist abgelaufen"))
 
 
-def test_queue_purges_health_data(monkeypatch):
+@pytest.fixture
+def capture_smtp(monkeypatch):
+    # Exercise the real transport contract and MIME builder, with no network.
+    connection = Mock()
+    monkeypatch.setattr(notify, "_smtp_connect", Mock(return_value=connection))
+    monkeypatch.setattr(notify, "_save_to_sent", Mock())
+    return connection.send_message
+
+
+def test_queue_purges_health_data(capture_smtp):
+    # A preceding booking entry exercises the shared queue ordering in this test
+    # without relying on mail left over by another test module.
+    booking_email = "queue-booking@example.org"
+    staff_email = "queue-medical@example.org"
+    settings(krank_global_email=staff_email)
+    with SessionLocal() as db:
+        assert notify.enqueue(db, booking_email, "Synthetische Terminbestätigung",
+                              "Buchungsbestätigung für den lokalen Test.", "booking_confirmed")
+        db.commit()
     emp = employer("Mit Anhang", attach_files=True)
     pc = public_client()
     submit(pc, "au", first_name="Pia", last_name="Pdf", employer=str(emp), **{"from": "2026-10-05", "to": "2026-10-06", "first": "1"},
            files={"file": ("au.pdf", PDF, "application/pdf")})
     with SessionLocal() as db:
-        staff = db.scalars(select(Notification).where(Notification.to_addr == "personal@example.org").order_by(Notification.id.desc())).first()
+        staff = db.scalars(select(Notification).where(Notification.to_addr == staff_email).order_by(Notification.id.desc())).first()
         assert "Pia Pdf" in staff.body and staff.attachments_json
-    sent = []
-    monkeypatch.setattr(notify, "deliver", lambda cfg, to, subject, body, attachments=None, reply_to=None: sent.append(attachments))
     notify.process_queue()
-    assert sent and any(a and a[0]["filename"].endswith(".pdf") for a in sent)
+    relevant = [
+        call.args[0] for call in capture_smtp.call_args_list
+        if str(call.args[0]["To"]) in {booking_email, staff.to_addr}
+    ]
+    assert [str(mail["To"]) for mail in relevant] == [booking_email, staff.to_addr]
+    booking_mail, staff_mail = relevant
+    assert not list(booking_mail.iter_attachments())
+    assert any(part.get_filename().endswith(".pdf")
+               for part in staff_mail.iter_attachments())
     with SessionLocal() as db:
         n = db.get(Notification, staff.id)
         assert n.status == "sent" and "Pia" not in n.body and n.attachments_json is None
@@ -758,7 +783,7 @@ def test_existing_organization_can_be_employer_or_parent_of_new_employer():
 
 
 @pytest.mark.parametrize("revocation", ["none", "role", "permission", "mode"])
-def test_supervisor_au_queue_revalidates_access_at_delivery(monkeypatch, revocation):
+def test_supervisor_au_queue_revalidates_access_at_delivery(monkeypatch, capture_smtp, revocation):
     """A queued medical attachment must never outlive its organizational authorization."""
     from app.db import Organization
     from app.org_models import OrgRoleGrant
@@ -800,20 +825,21 @@ def test_supervisor_au_queue_revalidates_access_at_delivery(monkeypatch, revocat
             db.get(KrankEmployer, employer_id).supervisor_attachment_mode = "notice"
         db.commit()
 
-    delivered = []
-    monkeypatch.setattr(notify, "deliver",
-                        lambda cfg, to, subject, body, attachments=None, reply_to=None:
-                        delivered.append((to, attachments)))
+    deliver = Mock(wraps=notify.deliver)
+    monkeypatch.setattr(notify, "deliver", deliver)
     notify.process_queue()
-    messages = [files for addr, files in delivered if addr == email]
+    messages = [call.args[0] for call in capture_smtp.call_args_list if str(call.args[0]["To"]) == email]
+    deliveries = [call.kwargs["attachments"] for call in deliver.call_args_list if call.args[1] == email]
     with SessionLocal() as db:
         note = db.get(Notification, nid)
         if revocation == "none":
             assert note.status == "sent" and len(messages) == 1
-            assert len(messages[0]) == 1
-            assert "_krank_supervisor_guard" not in messages[0][0]
+            parts = list(messages[0].iter_attachments())
+            assert len(parts) == 1 and parts[0].get_payload(decode=True) == PDF
+            assert len(deliveries) == 1 and len(deliveries[0]) == 1
+            assert "_krank_supervisor_guard" not in deliveries[0][0]
         else:
-            assert not messages
+            assert not messages and not deliveries
             assert note.status == "failed"
             assert "AU-Zugriff" in note.error
         assert note.attachments_json is None
