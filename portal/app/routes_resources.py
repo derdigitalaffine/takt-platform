@@ -110,8 +110,15 @@ def resources_list(request: Request, user: User = Depends(current_user), db: Ses
     if q:
         needle = q.casefold()
         items = [(r, lvl) for r, lvl in items if needle in " ".join((r.name or "", r.category or "", r.location or "")).casefold()]
+    # Only offer organizations attached to resources the user can already see.
+    organizations = sorted({r.provider_id: r.provider.name for r, _ in rs.visible(db, user)
+                            if r.provider_id and r.provider}.items(), key=lambda pair: pair[1].casefold())
+    organization = request.query_params.get("organization", "").strip()
+    if organization:
+        items = [(r, lvl) for r, lvl in items if str(r.provider_id or "") == organization]
     view, chosen = list_view(request, "jsm_res_view")
     response = render(request, "resources.html", user, items=items, counts=counts, money=pay.money, view=view, q=q,
+                      organizations=organizations, organization=organization,
                       requests_by=requests_by, next_by=next_by, modes=rs.MODES, statuses=rs.STATUSES, when=rs.when_text,
                       unit_label=rs.unit_label, unit_ids=rs.unit_ids)
     return remember_view(response, "jsm_res_view", view) if chosen else response
@@ -1085,12 +1092,15 @@ def bookings_list(request: Request, user: User = Depends(current_user), db: Sess
     items = {r.id: (r, lvl) for r, lvl in rs.visible(db, user)}
     if not items:
         raise HTTPException(403, "Keine Ressourcen freigegeben.")
-    f = {k: request.query_params.get(k, "").strip()[:100] for k in ("status", "resource", "q", "when", "from", "to", "club", "pay")}
+    f = {k: request.query_params.get(k, "").strip()[:100] for k in ("status", "resource", "q", "when", "from", "to", "club", "pay", "organization")}
     q = select(ResourceBooking).where(ResourceBooking.resource_id.in_(list(items)))
     if f["status"] in rs.PRICE_DRAFT_STATES:
         q = q.where(ResourceBooking.resource_id.in_([rid for rid, (_, level) in items.items() if level >= 3]))
     else:
         q = q.where(ResourceBooking.status.not_in(rs.PRICE_DRAFT_STATES))
+    if f["organization"]:
+        q = q.where(ResourceBooking.resource_id.in_([rid for rid, (r, _) in items.items()
+                                                      if str(r.provider_id or "") == f["organization"]] or [-1]))
     if f["resource"].isdigit():
         q = q.where(ResourceBooking.resource_id == int(f["resource"]))
     if f["club"].isdigit():
@@ -1125,9 +1135,10 @@ def bookings_list(request: Request, user: User = Depends(current_user), db: Sess
         return Response(res_admin.bookings_csv(rows, contact), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="buchungen-{stamp}.csv"'})
     clubs = db.scalars(select(ResourceClub).order_by(ResourceClub.name)).all()
+    organizations = sorted({r.provider_id: r.provider.name for r, _ in items.values() if r.provider_id and r.provider}.items(), key=lambda pair: pair[1].casefold())
     return render(request, "resource_bookings.html", user, rows=rows, items=items, f=f, statuses=rs.STATUSES,
                   when=rs.when_text, unit_label=rs.unit_label, unit_ids=rs.unit_ids, money=pay.money,
-                  pay_statuses=pay.STATUSES, clubs=clubs, query=request.url.query,
+                  pay_statuses=pay.STATUSES, clubs=clubs, organizations=organizations, query=request.url.query,
                   price_draft_filters=any(level >= 3 for _, level in items.values()), price_draft_states=rs.PRICE_DRAFT_STATES)
 
 
@@ -1161,13 +1172,17 @@ async def bookings_bulk(request: Request, user: User = Depends(current_user), db
 # --- Wochenplaner über alle Ressourcen -----------------------------------------------------
 
 @app.get("/resources/planner")
-def planner(request: Request, start: str = "", category: str = "", user: User = Depends(current_user),
+def planner(request: Request, start: str = "", category: str = "", organization: str = "", user: User = Depends(current_user),
             db: Session = Depends(get_db)):
     _module_on()
     items = [(r, lvl) for r, lvl in rs.visible(db, user) if r.active or lvl >= 3]
     if not items:
         raise HTTPException(403, "Keine Ressourcen freigegeben.")
     categories = sorted({r.category for r, _ in items if r.category})
+    organizations = sorted({r.provider_id: r.provider.name for r, _ in items if r.provider_id and r.provider}.items(), key=lambda pair: pair[1].casefold())
+    organization = organization.strip()[:100]
+    if organization:
+        items = [(r, lvl) for r, lvl in items if str(r.provider_id or "") == organization]
     if category:
         items = [(r, lvl) for r, lvl in items if r.category == category]
     first = rs._date(start) or to_local(utcnow()).date()
@@ -1192,7 +1207,7 @@ def planner(request: Request, start: str = "", category: str = "", user: User = 
             if cs <= d <= ce:
                 closed[(c.resource_id, d)] = c.reason or "gesperrt"
     return render(request, "resource_planner.html", user, items=items, days=days, grid=grid, closed=closed,
-                  statuses=rs.STATUSES, categories=categories, category=category, today=to_local(utcnow()).date(),
+                  statuses=rs.STATUSES, categories=categories, category=category, organizations=organizations, organization=organization, today=to_local(utcnow()).date(),
                   prev=(first - timedelta(days=7)).isoformat(), next=(first + timedelta(days=7)).isoformat(),
                   unit_label=rs.unit_label, unit_ids=rs.unit_ids)
 
