@@ -5,8 +5,8 @@
 <div class="mx-auto {{ 'widget-native' if not widget_calendar }}" style="max-width: 62rem">
   <h1 class="h4">Ressource buchen</h1>
   {% if widget_resources|length > 1 %}
-  <form method="get" action="/r-embed/widget" class="mb-3">
-    <input type="hidden" name="resources" value="{{ widget_ids }}"><input type="hidden" name="calendar" value="{{ '1' if widget_calendar else '0' }}">
+  <form method="post" action="{{ widget_select_action }}" class="mb-3">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
     <label class="form-label" for="widget-resource">Ressource</label>
     <div class="d-flex gap-2"><select class="form-select" name="resource" id="widget-resource">{% for r in widget_resources %}<option value="{{ r.slug }}" {% if r.id == res.id %}selected{% endif %}>{{ r.name }}</option>{% endfor %}</select><button class="btn btn-outline-primary" type="submit">Auswählen</button></div>
   </form>
