@@ -1114,11 +1114,14 @@ async def bookings_bulk(request: Request, user: User = Depends(current_user), db
     _module_on()
     data = await request.form()
     action = data.get("action")
-    done, failed = 0, 0
+    done, failed, drafts = 0, 0, 0
     for raw in data.getlist("ids")[:200]:
         b = db.get(ResourceBooking, int(raw)) if str(raw).isdigit() else None
         if b is None or rs.level(db, user, b.resource) < 3 or action not in ("accept", "reject"):
             failed += 1
+            continue
+        if action == "accept" and price_rules.is_native_period_draft(db, b):
+            drafts += 1
             continue
         if rs.decide(db, b, user, action == "accept", str(data.get("message", ""))):
             done += 1
@@ -1126,8 +1129,9 @@ async def bookings_bulk(request: Request, user: User = Depends(current_user), db
             failed += 1
     db.commit()
     flash(request, f"{done} Anfrage(n) {'bestätigt' if action == 'accept' else 'abgelehnt'}."
-          + (f" {failed} nicht möglich (schon entschieden, belegt oder keine Berechtigung)." if failed else ""),
-          "error" if failed and not done else "ok")
+          + (f" {failed} nicht möglich (schon entschieden, belegt oder keine Berechtigung)." if failed else "")
+          + (f" {drafts} interne Mehrtagesentwürfe nicht bestätigt; keine Abrechnung." if drafts else ""),
+          "error" if (failed or drafts) and not done else "ok")
     return redirect("/resources/bookings" + (f"?{data.get('back')}" if data.get("back") else ""))
 
 
@@ -1345,6 +1349,7 @@ def booking_detail(request: Request, bid: int, user: User = Depends(current_user
                   questions=items, answers=answers, display=fm.display, handover=rs.handover(b), series=series,
                   can_edit_contact=lvl >= 3 and b.status in rs.CONTACT_EDIT_STATUSES,
                   native_price_locked=bool(native_checks), native_price_checks=native_checks,
+                  period_draft=price_rules.is_native_period_draft(db, b),
                   can_review_price=lvl >= 3 and "laws" in enabled_modules() and price_rules.can_review_request(b),
                   group=group, extra_payments=extra_payments, billing=b.billing, deposit_box=pay.box(db, user, b.deposit_payment, f"/resources/bookings/{b.id}"),
                   manage_link=rs.manage_link(b), **pay.box(db, user, b.payment, f"/resources/bookings/{b.id}"))
@@ -1478,6 +1483,15 @@ async def booking_price_offer_save(request: Request, bid: int, user: User = Depe
 def booking_decide(request: Request, bid: int, accept: str = Form(...), message: str = Form(""),
                    user: User = Depends(current_user), db: Session = Depends(get_db)):
     b, _ = _booking(db, bid, user, 3)
+    if price_rules.is_native_period_draft(db, b):
+        if accept == "1":
+            flash(request, rs.PERIOD_DRAFT_NO_SETTLEMENT, "error")
+        elif rs.decide(db, b, user, False, message):
+            flash(request, "Interner Mehrtagesentwurf verworfen. Keine Nachricht an die buchende Person verschickt.")
+        else:
+            flash(request, "Der interne Mehrtagesentwurf ist bereits abgeschlossen.", "error")
+        db.commit()
+        return redirect(f"/resources/bookings/{b.id}")
     if rs.decide(db, b, user, accept == "1", message):
         flash(request, "Buchung bestätigt – Bestätigung und Zahlungsaufforderung sind unterwegs." if accept == "1" else "Anfrage abgelehnt.")
     else:
@@ -1490,6 +1504,8 @@ def booking_decide(request: Request, bid: int, accept: str = Form(...), message:
 def booking_cancel(request: Request, bid: int, reason: str = Form(""), user: User = Depends(current_user),
                    db: Session = Depends(get_db)):
     b, _ = _booking(db, bid, user, 3)
+    if price_rules.is_native_period_draft(db, b):
+        raise HTTPException(409, "Interne Mehrtagesentwürfe bitte über den Entwurf verwerfen.")
     info = rs.cancel(db, b, user.name, reason.strip()[:1000], staff=True)
     db.commit()
     flash(request, "Buchung storniert. " + info)
@@ -1519,6 +1535,8 @@ def booking_note(request: Request, bid: int, note: str = Form(""), user: User = 
 @app.get("/resources/bookings/{bid:int}/pdf")
 def booking_pdf(bid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     b, _ = _booking(db, bid, user, 2)
+    if price_rules.is_native_period_draft(db, b):
+        raise HTTPException(409, "Für einen internen Mehrtagesentwurf gibt es keine Buchungsbestätigung.")
     return Response(rs.confirmation_pdf(db, b), media_type="application/pdf",
                     headers={"Content-Disposition": f'inline; filename="Buchung-{b.ref}.pdf"'})
 
@@ -1617,7 +1635,9 @@ def _save_priced_request(request, db, rid, user, values, revision, name):
     for checked in price_rules.native_request_checks(booking, quote):
         price_rules.remember_request_check(db, booking, checked, user.id)
     db.commit()
-    flash(request, "Interne Anfrage mit geprüftem Buchungspreis gespeichert. Nicht bestätigt; keine Zahlung oder Nachricht ausgelöst.")
+    flash(request, "Interner Mehrtagesentwurf gespeichert. Er kann derzeit nicht bestätigt oder abgerechnet werden."
+          if quote.get("day_proof") else
+          "Interne Anfrage mit geprüftem Buchungspreis gespeichert. Nicht bestätigt; keine Zahlung oder Nachricht ausgelöst.")
     return redirect(f"/resources/bookings/{booking.id}")
 
 

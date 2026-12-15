@@ -639,6 +639,12 @@ def has_native_request_price(db, booking):
     ).limit(1)) is not None
 
 
+def is_native_period_draft(db, booking):
+    return (booking.internal and booking.mode == "day"
+            and to_local(booking.ends_at - timedelta(seconds=1)).date() > to_local(booking.starts_at).date()
+            and has_native_request_price(db, booking))
+
+
 def can_review_request(booking):
     """The pilot cannot reinterpret grouped, settled, or non-day requests."""
     return (booking.status == "requested" and booking.mode == "day" and booking.tariff_id is not None

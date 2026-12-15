@@ -953,7 +953,29 @@ def _finalize(db, b: ResourceBooking) -> None:
     sync_dms(db, b, with_pdf=True)
 
 
+PERIOD_DRAFT_NO_SETTLEMENT = ("Dieser Mehrtagesentwurf kann nicht bestätigt oder abgerechnet werden. "
+                              "Es wurde keine Nachricht an die buchende Person versandt.")
+
+
 def decide(db, b: ResourceBooking, user: User, accept: bool, message: str = "") -> bool:
+    from .resource_price_rules import is_native_period_draft
+
+    if is_native_period_draft(db, b):
+        if accept:
+            return False
+        # The only draft decision is discard. Serialize duplicate submissions
+        # and refresh status before mutating; never notify its contact.
+        connection = db.connection()
+        if not connection.connection.driver_connection.in_transaction:
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+        db.refresh(b, ["status"])
+        if b.status != "requested":
+            return False
+        b.status = "rejected"
+        b.decided_at, b.decided_by = utcnow(), user.name
+        b.message = message.strip()[:2000]
+        release(db, b)
+        return True
     if b.status not in ("requested", "unconfirmed"):
         return False
     b.message = message.strip()[:2000]
