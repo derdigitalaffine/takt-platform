@@ -680,7 +680,7 @@ def resource_public(request: Request, slug: str, db: Session = Depends(get_db)):
 def _by_token(db, token: str) -> ResourceBooking:
     _module_on()
     b = db.scalar(select(ResourceBooking).where(ResourceBooking.token == token)) if token else None
-    if b is None or b.cart_price_review_revision is not None:
+    if b is None or b.status in rs.PRICE_DRAFT_STATES or b.cart_price_review_revision is not None:
         raise HTTPException(404, "Diese Buchung gibt es nicht (mehr).")
     return b
 
