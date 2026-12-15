@@ -126,11 +126,17 @@ def test_waitlist_offer_not_sent_while_paused():
         res = db.get(Resource, rid)
         w = db.scalar(select(ResourceWait).where(ResourceWait.email == email))
         assert w.status == "waiting"
-        res.online_price_review = True
+        assert not res.online_price_review
+        with SessionLocal() as admin:
+            admin.get(Resource, rid).online_price_review = True
+            admin.commit()
+        assert not res.online_price_review  # previous ORM state is deliberately stale
         booking = db.get(ResourceBooking, booking_id)
         booking.status = "cancelled"
         assert res_wait.offer_next(db, res, w.starts_at, w.ends_at) == 0
         assert w.status == "waiting"
+        db.refresh(res)
+        assert res.online_price_review
         res.online_price_review = False
         assert res_wait.offer_next(db, res, w.starts_at, w.ends_at) == 1
         assert w.status == "offered"

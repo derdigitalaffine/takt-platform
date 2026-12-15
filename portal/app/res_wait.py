@@ -100,9 +100,16 @@ def position(db, w: ResourceWait) -> int:
 def offer_next(db, res: Resource, start, end) -> int:
     """Für einen frei gewordenen Zeitraum: Wartende der Reihe nach prüfen und dem oder der Ersten anbieten,
     deren Zeitraum jetzt ganz frei ist."""
-    if not res.waitlist or res.online_price_review:
-        return 0
     db.flush()
+    # Existing callers may have loaded the resource before a concurrent pause
+    # was committed. Re-read under the same writer lock as the offer.
+    connection = db.connection()
+    if not connection.connection.driver_connection.in_transaction:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+    decision = db.execute(select(Resource.waitlist, Resource.online_price_review).where(
+        Resource.id == res.id)).one_or_none()
+    if decision is None or not decision.waitlist or decision.online_price_review:
+        return 0
     now = utcnow()
     n = 0
     for w in db.scalars(select(ResourceWait).where(
