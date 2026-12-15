@@ -276,15 +276,36 @@ def _wait_of(db, token: str, res: Resource) -> ResourceWait | None:
     return w
 
 
+def _public_price_review_page(request, db, res: Resource) -> Response:
+    page = render(request, "res_public.html", session_user(request, db), staff=False,
+                  **booking_ctx(db, res, request), **page_ctx(db, res, request))
+    page.status_code = 409
+    return page
+
+
+def _recheck_public_booking_under_lock(request, db, res: Resource) -> Response | None:
+    # Decide against current settings in the same SQLite write transaction as
+    # the booking/waitlist insert. A pause saved during validation wins.
+    rid, slug = res.id, res.slug
+    connection = db.connection()
+    if not connection.connection.driver_connection.in_transaction:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+    decision = db.execute(select(Resource.online_price_review).where(
+        Resource.id == rid, Resource.slug == slug, Resource.active.is_(True), Resource.public.is_(True))).one_or_none()
+    if decision is None:
+        raise HTTPException(404, "Diese Ressource gibt es nicht oder sie ist nicht buchbar.")
+    if decision.online_price_review:
+        db.refresh(res)
+        return _public_price_review_page(request, db, res)
+    return None
+
+
 @app.post("/r/{slug}/book", dependencies=[Depends(check_csrf)])
 async def resource_book(request: Request, slug: str, db: Session = Depends(get_db)):
     res = _public_res(db, slug)
     rate_limit(request, "res-book", limit=20, window=600)
     if res.online_price_review:
-        page = render(request, "res_public.html", session_user(request, db), staff=False,
-                      **booking_ctx(db, res, request), **page_ctx(db, res, request))
-        page.status_code = 409
-        return page
+        return _public_price_review_page(request, db, res)
     data = await request.form()
     if data.get("website"):           # Honigtopf
         raise HTTPException(400)
@@ -323,6 +344,9 @@ async def resource_book(request: Request, slug: str, db: Session = Depends(get_d
     group = cart.get("group") if _cart(request, db) else ""
     if more and not group:
         group = "S" + secrets.token_hex(5).upper()
+    paused = _recheck_public_booking_under_lock(request, db, res)
+    if paused is not None:
+        return paused
     b = rs.create(db, res, q, contact, answers, group_ref=group, club=club)
     target = settings.data_dir / "resources" / "bookings" / str(b.id)
     stored = {}
@@ -366,6 +390,9 @@ def _join_waitlist(request, db, res, q, data, contact, errors, club):
         ctx = booking_ctx(db, res, request, club)
         ctx.update(draft=data)
         return render(request, "res_public.html", session_user(request, db), **ctx, **page_ctx(db, res, request), staff=False)
+    paused = _recheck_public_booking_under_lock(request, db, res)
+    if paused is not None:
+        return paused
     w = res_wait.add(db, res, q, data, contact, club)
     db.commit()
     return redirect(f"/r/w/{w.token}?neu=1")

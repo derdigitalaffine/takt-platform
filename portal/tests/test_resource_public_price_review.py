@@ -1,6 +1,7 @@
 import json
 import re
 
+import pytest
 from sqlalchemy import create_engine, select, text
 
 from app import db as database, res_admin, res_wait, resources as rs
@@ -45,6 +46,41 @@ def test_online_pause_rejects_direct_quotes_and_all_new_requests():
     with SessionLocal() as db:
         assert db.scalar(select(ResourceBooking).where(ResourceBooking.resource_id == rid)) is None
         assert db.scalar(select(ResourceWait).where(ResourceWait.resource_id == rid)) is None
+
+
+@pytest.mark.parametrize("action", ["book", "add", "wait"])
+def test_pause_committed_during_quote_blocks_new_rows(monkeypatch, action):
+    rid = make_resource(f"Späte Preisprüfung {action}", units="day", mode="instant", waitlist=True)
+    slug = slug_of(rid)
+    day_str = day(10).isoformat()
+    data = {"mode": "day", "date_from": day_str, "date_to": day_str, "action": action,
+            "email": f"spate-preisprufung-{action}@example.org"}
+    original = rs.quote
+    if action == "wait":
+        with SessionLocal() as db:
+            res = db.get(Resource, rid)
+            q = original(db, res, rs.FormData(mode="day", date_from=day_str, date_to=day_str), staff=True)
+            rs.create(db, res, q, {"name": "Erste", "title": "Reserviert"}, {}, internal=True)
+            db.commit()
+
+    def commit_pause_after_old_quote(db, res, values, *args, **kwargs):
+        q = original(db, res, values, *args, **kwargs)
+        assert not res.online_price_review
+        assert bool(q["busy"]) == (action == "wait")
+        with SessionLocal() as admin:
+            admin.get(Resource, rid).online_price_review = True
+            admin.commit()
+        return q
+
+    monkeypatch.setattr(rs, "quote", commit_pause_after_old_quote)
+    with client() as c:
+        response = public_book(c, slug, data)
+        assert response.status_code == 409 and "Online-Anfragen pausiert" in response.text
+        assert 'id="res-form"' not in response.text
+    with SessionLocal() as db:
+        assert db.scalar(select(ResourceBooking).where(ResourceBooking.email == data["email"])) is None
+        assert db.scalar(select(ResourceWait).where(ResourceWait.email == data["email"])) is None
+    assert not mails(data["email"])
 
 
 def test_preserves_real_zero_price_and_existing_booking_after_pause():
@@ -98,8 +134,14 @@ def test_waitlist_offer_not_sent_while_paused():
         res.online_price_review = False
         assert res_wait.offer_next(db, res, w.starts_at, w.ends_at) == 1
         assert w.status == "offered"
-        db.rollback()
-    assert not mails(email, "res_wait_offer")
+        wtoken = w.token
+        res.online_price_review = True
+        db.commit()
+    with client() as c:
+        offer = c.get(f"/r/w/{wtoken}")
+        assert offer.status_code == 200 and "Online-Anfragen pausiert" in offer.text
+        assert all(text not in offer.text for text in ('id="res-form"', "Für Sie reserviert", "kostenlos", email))
+
 
 
 def test_upgrade_defaults_existing_resources_to_no_pause(tmp_path, monkeypatch):
