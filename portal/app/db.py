@@ -1790,6 +1790,7 @@ class Resource(Base):
     remind_text: Mapped[str] = mapped_column(Text, default="")
     waitlist: Mapped[bool] = mapped_column(Boolean, default=True)    # bei belegtem Zeitraum auf die Warteliste
     # Übergabe durch Hausmeister:innen (Magic Link) und Protokolle
+    online_price_review: Mapped[bool] = mapped_column(Boolean, default=False)
     deposit_release: Mapped[bool] = mapped_column(Boolean, default=False)   # Kaution erst nach Freigabe der Verwaltung
     protocol_to_booker: Mapped[bool] = mapped_column(Boolean, default=True)
     protocol_to_staff: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -3260,6 +3261,7 @@ _NEW_COLUMNS = {
                     "booking_id": "INTEGER REFERENCES resource_bookings(id) ON DELETE SET NULL"},
     "processes": {"dms_area_id": "INTEGER REFERENCES dms_areas(id) ON DELETE SET NULL"},
     "resources": {"deposit_methods": "VARCHAR(60) NOT NULL DEFAULT 'cash'", "deposit_guest_choice": "BOOLEAN NOT NULL DEFAULT 0", "provider_id": "INTEGER REFERENCES organizations(id) ON DELETE SET NULL",
+                  "online_price_review": "BOOLEAN NOT NULL DEFAULT 0",
                   "deposit_release": "BOOLEAN NOT NULL DEFAULT 0", "protocol_to_booker": "BOOLEAN NOT NULL DEFAULT 1",
                   "protocol_to_staff": "BOOLEAN NOT NULL DEFAULT 1", "caretaker_public": "BOOLEAN NOT NULL DEFAULT 0",
                   "caretaker_remind": "BOOLEAN NOT NULL DEFAULT 0",

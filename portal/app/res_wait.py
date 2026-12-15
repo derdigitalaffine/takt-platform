@@ -100,7 +100,7 @@ def position(db, w: ResourceWait) -> int:
 def offer_next(db, res: Resource, start, end) -> int:
     """Für einen frei gewordenen Zeitraum: Wartende der Reihe nach prüfen und dem oder der Ersten anbieten,
     deren Zeitraum jetzt ganz frei ist."""
-    if not res.waitlist:
+    if not res.waitlist or res.online_price_review:
         return 0
     db.flush()
     now = utcnow()

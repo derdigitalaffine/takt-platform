@@ -20,6 +20,8 @@ from .db import (
 from .main import app, check_csrf, enabled_modules, flash, get_db, rate_limit, redirect, render, session_user
 from .routes_resources import VIEWS, _range, files_dir, list_view, remember_view
 
+PRICE_REVIEW_MESSAGE = "Für diese Ressource sind derzeit keine neuen Online-Anfragen möglich."
+
 CART = "res_cart"   # Sitzung: {"group": …, "contact": {…}} solange eine Sammelbuchung zusammengestellt wird
 
 
@@ -117,11 +119,9 @@ def catalog(request: Request, db: Session = Depends(get_db)):
                        key=lambda o: (o.position, o.name))
 
     def props(r):
-        pf = res_view.price_from(r)
-        unit = res_view.price_from_unit(r)
         return {"id": r.id, "name": r.name, "url": f"/r/{r.slug}", "color": colors.get(r.category, colors[""]),
                 "category": r.category, "location": r.location, "capacity": r.capacity or "", "rooms": len(r.parts) or "",
-                "price": (f"ab {pay.money(pf)}" + (f" je {unit}" if unit else "")) if pf else "kostenlos",
+                "price": res_view.public_price_label(r, with_unit=True), "pricing_paused": r.online_price_review,
                 "provider": r.provider.name if r.provider else "", "logo": orgs.logo_url(r.provider) if r.provider else "",
                 "photo": f"/r/{r.slug}/photo/{r.photos[0].id}?s=thumb" if r.photos else "", "free": free.get(r.id, ""),
                 "teaser": (r.description or "").strip().split("\n")[0][:180]}
@@ -136,7 +136,7 @@ def catalog(request: Request, db: Session = Depends(get_db)):
     keep = {k: v for k, v in f.items() if v}
     view_links = {v: "?" + urlencode({**keep, "ansicht": v}) for v in VIEWS}
     response = render(request, "res_catalog.html", None if embed else session_user(request, db), rows=rows, f=f, free=free,
-                      categories=categories, features=features, geo_bundle=geo_bundle, price_from=res_view.price_from, money=pay.money,
+                      categories=categories, features=features, geo_bundle=geo_bundle, price_label=res_view.public_price_label,
                       colors=colors, providers=providers, provider_logo=orgs.logo_url,
                       embed=embed, cart=[] if embed else _cart(request, db), club=None if embed else res_clubs.current(request, db),
                       signup=get_settings(db).get("res_club_signup") == "1", view=view, view_links=view_links)
@@ -249,6 +249,8 @@ async def resource_quote(request: Request, slug: str, db: Session = Depends(get_
     staff = res is not None and request.query_params.get("staff") == "1" and user is not None and rs.level(db, user, res) >= 3
     if not staff:
         res = _public_res(db, slug)
+        if res.online_price_review:
+            return JSONResponse({"ok": False, "pricing_paused": True, "errors": [PRICE_REVIEW_MESSAGE], "waitlist": False}, status_code=409)
     data = await request.form()
     exclude = request.query_params.get("exclude", "")
     q = rs.quote(db, res, data, staff=staff, exclude_id=int(exclude) if staff and exclude.isdigit() else None,
@@ -278,6 +280,11 @@ def _wait_of(db, token: str, res: Resource) -> ResourceWait | None:
 async def resource_book(request: Request, slug: str, db: Session = Depends(get_db)):
     res = _public_res(db, slug)
     rate_limit(request, "res-book", limit=20, window=600)
+    if res.online_price_review:
+        page = render(request, "res_public.html", session_user(request, db), staff=False,
+                      **booking_ctx(db, res, request), **page_ctx(db, res, request))
+        page.status_code = 409
+        return page
     data = await request.form()
     if data.get("website"):           # Honigtopf
         raise HTTPException(400)
@@ -443,7 +450,8 @@ def wait_confirm(request: Request, token: str, code: str, db: Session = Depends(
         raise HTTPException(404, "Dieser Bestätigungslink ist nicht gültig.")
     res_wait.confirm(db, w)
     db.commit()
-    flash(request, "Danke – Sie stehen auf der Warteliste." if w.status == "waiting" else
+    flash(request, PRICE_REVIEW_MESSAGE if w.status == "offered" and w.resource.online_price_review else
+          "Danke – Sie stehen auf der Warteliste." if w.status == "waiting" else
           "Danke – der Zeitraum ist gerade frei geworden, Sie können jetzt buchen.")
     return redirect(f"/r/w/{token}")
 

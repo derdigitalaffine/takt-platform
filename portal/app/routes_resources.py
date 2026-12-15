@@ -546,6 +546,8 @@ async def resource_save(request: Request, rid: int, user: User = Depends(current
     new_slug = rs.slug(text("slug", 80) or res.name)
     res.slug = rs.unique_slug(db, new_slug, res.id)
     res.active, res.public = data.get("active") == "1", data.get("public") == "1"
+    if data.get("online_price_review") in ("0", "1"):
+        res.online_price_review = data["online_price_review"] == "1"
     res.mode = "instant" if data.get("mode") == "instant" else "request"
     res.units = ",".join(m for m in rs.MODES if m in data.getlist("units")) or "day"
     res.slot_minutes = _int(data.get("slot_minutes"), 5, 1440, 60)

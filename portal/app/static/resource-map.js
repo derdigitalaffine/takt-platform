@@ -25,7 +25,7 @@
       (p.provider ? '<div class="small mb-2 d-flex align-items-center gap-1">' + (p.logo ? '<img class="org-logo org-logo-sm" src="' + esc(p.logo) + '" alt="">' : '<i class="fa-solid fa-landmark-flag text-secondary"></i>') + '<span>' + esc(p.provider) + '</span></div>' : '') +
       '<div class="small d-flex flex-wrap gap-3 mb-3">' + facts.join('') + '</div>' +
       (p.teaser ? '<p class="small mb-3">' + esc(p.teaser) + '</p>' : '') +
-      '<a class="btn btn-primary w-100" href="' + esc(p.url) + '">Ansehen &amp; buchen <i class="fa-solid fa-arrow-right ms-1"></i></a></div>';
+      '<a class="btn btn-primary w-100" href="' + esc(p.url) + '">' + (p.pricing_paused ? 'Details ansehen' : 'Ansehen &amp; buchen') + ' <i class="fa-solid fa-arrow-right ms-1"></i></a></div>';
     bootstrap.Modal.getOrCreateInstance(modal).show();
   }
 
