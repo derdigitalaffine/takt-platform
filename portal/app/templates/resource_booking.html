@@ -5,13 +5,30 @@
 {% block content %}
 {% set st = statuses[b.status] %}
 {% call rm.head('bookings', [('Buchungen', '/resources/bookings'), (b.ref, '')], res.name ~ (' – ' ~ units if units else ''), when(b) ~ ' · ' ~ b.title) %}
-  {% if level >= 2 %}<a class="btn btn-outline-secondary" href="/resources/bookings/{{ b.id }}/pdf" target="_blank"><i class="fa-regular fa-file-pdf me-1"></i>Bestätigung (PDF)</a>{% endif %}
+  {% if level >= 2 and not period_draft %}<a class="btn btn-outline-secondary" href="/resources/bookings/{{ b.id }}/pdf" target="_blank"><i class="fa-regular fa-file-pdf me-1"></i>Bestätigung (PDF)</a>{% endif %}
   {% if can_review_price %}<a class="btn btn-outline-secondary" href="/resources/bookings/{{ b.id }}/preispruefung">Grundpreis intern prüfen</a>{% endif %}
   {% if can_edit_contact %}<a class="btn btn-outline-secondary" href="/resources/bookings/{{ b.id }}/kontakt">Kontaktdaten korrigieren</a>{% endif %}
   {% if level >= 3 and not native_price_locked and b.status in ('unconfirmed', 'requested', 'confirmed') %}<a class="btn btn-primary" href="/resources/bookings/{{ b.id }}/edit"><i class="fa-solid fa-pen me-1"></i>Ändern / verschieben</a>{% endif %}
 {% endcall %}
 {% if native_price_locked %}<p class="alert alert-info">Der geprüfte Buchungspreis ist dokumentiert. Termin, Raum und Tarif lassen sich nicht mit dem Standardeditor neu berechnen. Kontaktdaten können getrennt korrigiert werden.</p>{% endif %}
-{% if b.status == 'requested' and level >= 3 %}
+{% if native_price_checks | length > 1 %}
+<section class="card mb-4" aria-labelledby="locked-price-sources"><div class="card-body">
+  <h2 class="h5" id="locked-price-sources">Belegte Grundmiete je Nutzungstag</h2>
+  <ul class="mb-0">{% for row in native_price_checks %}<li>{{ row.day }} · {{ row.usage }} · {{ money(row.amount_cents) }} · {{ row.source_locator }}</li>{% endfor %}</ul>
+</div></section>
+{% endif %}
+{% if open_period_draft and level >= 3 %}
+<section class="card mb-4" aria-labelledby="period-draft-actions"><div class="card-body">
+  <h2 class="h5" id="period-draft-actions">Interner Mehrtagesentwurf</h2>
+  <p>Der Preis ist dokumentiert. Der Entwurf reserviert keinen Termin und kann weder bestätigt noch abgerechnet werden.</p>
+  <form method="post" action="/resources/bookings/{{ b.id }}/decide"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="form-label" for="period-draft-message">Interner Vermerk (optional)</label>
+    <textarea class="form-control mb-2" id="period-draft-message" name="message" rows="2"></textarea>
+    <button class="btn btn-outline-danger" name="accept" value="0" type="submit"
+      data-confirm-title="Entwurf verwerfen?" data-confirm="Der Entwurf reserviert keinen Termin. Es wird keine Nachricht versandt." data-confirm-button="Entwurf verwerfen">Entwurf verwerfen</button>
+  </form>
+</div></section>
+{% elif b.status == 'requested' and level >= 3 %}
 <div class="card border-warning border-2 mb-4"><div class="card-body">
   <h2 class="h5"><i class="fa-solid fa-hourglass-half me-1"></i>Anfrage entscheiden</h2>
   <form method="post" action="/resources/bookings/{{ b.id }}/decide"><input type="hidden" name="csrf" value="{{ csrf }}">
@@ -23,7 +40,7 @@
 
 <div class="row g-4">
   <div class="col-12 col-xl-8">
-    <div class="card mb-4"><div class="card-header"><i class="fa-solid fa-circle-info me-2"></i>Buchung</div><div class="card-body">
+    <div class="card mb-4"><div class="card-header"><i class="fa-solid fa-circle-info me-2"></i>{{ "Preisentwurf" if period_draft else "Buchung" }}</div><div class="card-body">
       <div class="d-flex flex-wrap gap-2 align-items-center mb-3 pb-3 border-bottom"><span class="badge fs-6 text-bg-{{ st[1] }}"><i class="fa-solid {{ st[2] }} me-1"></i>{{ st[0] }}</span>
   <span class="font-monospace text-secondary">{{ b.ref }}</span>{% if b.internal %}<span class="badge text-bg-light border">intern eingetragen von {{ b.created_by }}</span>{% endif %}
   {% if b.decided_by %}<span class="small text-secondary">entschieden von {{ b.decided_by }} am {{ b.decided_at | local }}</span>{% endif %}
@@ -92,6 +109,7 @@
       {% if b.note %}<div class="mb-2" style="white-space: pre-line">{{ b.note }}</div>{% endif %}
       <form method="post" action="/resources/bookings/{{ b.id }}/note" class="d-flex gap-2"><input type="hidden" name="csrf" value="{{ csrf }}"><input class="form-control form-control-sm" name="note" placeholder="Interne Notiz"><button class="btn btn-sm btn-outline-secondary" type="submit">Hinzufügen</button></form>
     </div></div>
+    {% if not period_draft %}
     <div class="card mb-4"><div class="card-body small"><label class="form-label fw-semibold" for="mlink">Link der buchenden Person</label>
       <div class="input-group input-group-sm"><input class="form-control" id="mlink" value="{{ manage_link }}" readonly><button class="btn btn-outline-secondary" type="button" data-copy="#mlink" aria-label="Kopieren"><i class="fa-regular fa-copy"></i></button>{{ m.qr_button(manage_link, "Buchung " ~ b.ref) }}</div></div></div>
     {% if b.status in ('unconfirmed', 'requested', 'confirmed') %}
@@ -99,6 +117,7 @@
       <label class="form-label fw-semibold" for="c-reason">Stornieren</label>
       <textarea class="form-control form-control-sm mb-2" id="c-reason" name="reason" rows="2" placeholder="Grund (geht per Mail an {{ b.name }})"></textarea>
       <button class="btn btn-sm btn-outline-danger" type="submit" data-confirm-title="Buchung stornieren?" data-confirm="Bezahltes wird vollständig erstattet (PayPal automatisch), offene Zahlungen werden storniert." data-confirm-button="Stornieren"><i class="fa-solid fa-ban me-1"></i>Buchung stornieren</button></div></form>
+    {% endif %}
     {% endif %}
     {% endif %}
   </div>

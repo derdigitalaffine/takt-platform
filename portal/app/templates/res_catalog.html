@@ -3,7 +3,7 @@
 {% block title %}Räume & Plätze buchen{% endblock %}
 {% block head %}{% if geo_bundle %}<link rel="stylesheet" href="/static/vendor/maplibre/maplibre-gl.css"><link rel="stylesheet" href="/static/map.css">{% endif %}{% endblock %}
 {% block content %}
-{{ rm.pub_head([], 'Räume & Plätze buchen', 'Bürgerhäuser, Veranstaltungsräume, Grillplätze, Spülmobile und mehr – Belegung ansehen und online buchen.') }}
+{{ rm.pub_head([], 'Räume & Plätze buchen', 'Bürgerhäuser, Veranstaltungsräume, Grillplätze, Spülmobile und mehr – Belegung ansehen und, wo möglich, online buchen.') }}
 {% if cart %}<div class="alert alert-info d-flex flex-wrap gap-2 align-items-center"><i class="fa-solid fa-basket-shopping fa-lg"></i>
   <div class="flex-grow-1"><strong>Ihre Merkliste:</strong> {% for b in cart %}{{ b.resource.name }} ({{ b.starts_at | local('%d.%m.') }}){{ ', ' if not loop.last }}{% endfor %}.
     Wählen Sie eine weitere Ressource – Ihre Angaben werden übernommen – oder schließen Sie ab. Vorgemerkt für 24 Stunden.</div>
@@ -37,21 +37,21 @@
 <div class="card"><div class="table-responsive">
 <table class="table table-hover align-middle mb-0 res-table">
   <thead><tr><th scope="col">Ressource</th><th scope="col" class="d-none d-md-table-cell">Art</th><th scope="col" class="d-none d-sm-table-cell text-end">Personen</th>
-    <th scope="col" class="d-none d-sm-table-cell text-end">Preis</th>{% if f.date %}<th scope="col" class="d-none d-sm-table-cell">Am {{ f.date[8:10] }}.{{ f.date[5:7] }}.</th>{% endif %}<th scope="col" class="d-none d-lg-table-cell"><span class="visually-hidden">Buchen</span></th></tr></thead>
+    <th scope="col" class="d-none d-sm-table-cell text-end">Preis</th>{% if f.date %}<th scope="col" class="d-none d-sm-table-cell">Am {{ f.date[8:10] }}.{{ f.date[5:7] }}.</th>{% endif %}<th scope="col" class="d-none d-lg-table-cell"><span class="visually-hidden">Details</span></th></tr></thead>
   <tbody>
-  {% for r in rows %}{% set pf = price_from(r) %}
+  {% for r in rows %}
     <tr>
       <td><div class="d-flex align-items-center gap-2">
         {% if r.photos %}<img class="res-table-thumb" src="/r/{{ r.slug }}/photo/{{ r.photos[0].id }}?s=thumb" alt="" loading="lazy">{% else %}<span class="res-table-thumb res-table-thumb-empty"><i class="fa-solid fa-building"></i></span>{% endif %}
         <div class="min-w-0"><a class="fw-semibold text-decoration-none" href="/r/{{ r.slug }}" {% if embed %}target="_blank"{% endif %}>{{ r.name }}</a>
           {% if r.location %}<div class="small text-secondary text-truncate"><i class="fa-solid fa-location-dot me-1"></i>{{ r.location }}</div>{% endif %}
           {% if r.parts %}<div class="small text-secondary">{{ r.parts | length }} Räume</div>{% endif %}
-          <div class="small d-sm-none mt-1 d-flex flex-wrap gap-2 align-items-center">{% if r.capacity %}<span><i class="fa-solid fa-users me-1"></i>bis {{ r.capacity }}</span>{% endif %}<span>{{ ('ab ' ~ money(pf)) if pf else 'kostenlos' }}</span>{{ free_badge(free.get(r.id)) if f.date }}</div></div></div></td>
+          <div class="small d-sm-none mt-1 d-flex flex-wrap gap-2 align-items-center">{% if r.capacity %}<span><i class="fa-solid fa-users me-1"></i>bis {{ r.capacity }}</span>{% endif %}<span>{{ price_label(r) }}</span>{{ free_badge(free.get(r.id)) if f.date }}</div></div></div></td>
       <td class="d-none d-md-table-cell">{{ r.category }}</td>
       <td class="d-none d-sm-table-cell text-end">{{ ('bis ' ~ r.capacity) if r.capacity else '–' }}</td>
-      <td class="d-none d-sm-table-cell text-end text-nowrap">{{ ('ab ' ~ money(pf)) if pf else 'kostenlos' }}</td>
+      <td class="d-none d-sm-table-cell text-end text-nowrap">{{ price_label(r) }}</td>
       {% if f.date %}<td class="d-none d-sm-table-cell">{{ free_badge(free.get(r.id)) }}</td>{% endif %}
-      <td class="d-none d-lg-table-cell text-end"><a class="btn btn-sm btn-primary" href="/r/{{ r.slug }}" {% if embed %}target="_blank"{% endif %}>Ansehen &amp; buchen</a></td>
+      <td class="d-none d-lg-table-cell text-end"><a class="btn btn-sm btn-primary" href="/r/{{ r.slug }}" {% if embed %}target="_blank"{% endif %}>{{ 'Details ansehen' if r.online_price_review else 'Ansehen & buchen' }}</a></td>
     </tr>
   {% endfor %}
   </tbody>
@@ -69,7 +69,7 @@
       <div class="small text-secondary mb-2">{% if r.category %}<span class="res-dot me-1" style="background: {{ colors.get(r.category, colors['']) }}"></span>{{ r.category }}{% endif %}{% if r.location %}{{ ' · ' if r.category }}<i class="fa-solid fa-location-dot me-1"></i>{{ r.location }}{% endif %}</div>
       <div class="small mt-auto d-flex flex-wrap gap-3">{% if r.capacity %}<span><i class="fa-solid fa-users me-1"></i>bis {{ r.capacity }}</span>{% endif %}
         {% if r.parts %}<span><i class="fa-solid fa-door-open me-1"></i>{{ r.parts | length }} Räume</span>{% endif %}
-        {% set pf = price_from(r) %}{% if pf %}<span><i class="fa-solid fa-euro-sign me-1"></i>ab {{ money(pf) }}</span>{% else %}<span>kostenlos</span>{% endif %}</div>
+        <span>{{ price_label(r) }}</span></div>
     </div></div></div>
   {% endfor %}
 </div>

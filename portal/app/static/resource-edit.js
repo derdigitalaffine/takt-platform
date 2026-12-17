@@ -189,6 +189,10 @@
     ['day', 'block', 'hour'].forEach(function (m) { main.classList.toggle('m-' + m, on.indexOf(m) >= 0); });
     if (wkdOn) main.classList.toggle('wkd', wkdOn.checked);
     if (!preview) return;
+    if ((document.getElementById('p-online-review') || {}).value === '1') {
+      preview.textContent = 'Preis auf Anfrage · Online-Anfragen pausiert';
+      return;
+    }
     var unit = { day: 'Tag', block: 'Zeitblock', hour: 'Stunde' }, best = null;
     on.forEach(function (m) {
       main.querySelectorAll('[name="price_' + m + '"], #ed-units [data-k="price_' + m + '"]').forEach(function (inp) {
@@ -201,7 +205,7 @@
       (dep ? '<div><i class="fa-solid fa-rotate-left me-1 text-secondary"></i>Kaution ' + fmt(dep) + ' (wird erstattet)</div>' : '') +
       '<div class="text-secondary mt-1">Buchbar: ' + (on.map(function (m) { return { day: 'tageweise', block: 'in Zeitblöcken', hour: 'stundenweise' }[m]; }).join(', ') || '–') + '</div>';
   }
-  document.addEventListener('change', function (e) { if (e.target.name === 'units' || e.target === wkdOn) priceSync(); });
+  document.addEventListener('change', function (e) { if (e.target.name === 'units' || e.target.name === 'online_price_review' || e.target === wkdOn) priceSync(); });
   document.addEventListener('input', function (e) { if (e.target.closest && e.target.closest('#preise')) priceSync(); });
   priceSync();
 })();

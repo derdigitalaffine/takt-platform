@@ -6,7 +6,7 @@ import json
 import re
 from datetime import date, datetime, time, timedelta
 
-from . import resources as rs
+from . import payments as pay, resources as rs
 from .db import Resource, get_settings, to_local, utcnow
 
 # Gut unterscheidbare Farben (auch für Farbsehschwäche), in dieser Reihenfolge an die Arten vergeben
@@ -90,6 +90,16 @@ def _prices(res: Resource) -> list[tuple[int, str]]:
 def price_from(res: Resource) -> int:
     values = _prices(res)
     return min(v for v, _ in values) if values else 0
+
+
+def public_price_label(res: Resource, *, with_unit: bool = False) -> str:
+    if res.online_price_review:
+        return "Preis auf Anfrage"
+    amount = price_from(res)
+    if not amount:
+        return "kostenlos"
+    unit = price_from_unit(res) if with_unit else ""
+    return f"ab {pay.money(amount)}" + (f" je {unit}" if unit else "")
 
 
 def price_from_unit(res: Resource) -> str:

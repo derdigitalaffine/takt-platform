@@ -25,7 +25,12 @@ from .db import (
 )
 
 MODES = {"day": ("Ganze Tage", "fa-calendar-day"), "block": ("Zeitblöcke", "fa-clock"), "hour": ("Stundenweise", "fa-hourglass-half")}
+PRICE_DRAFT = "price_draft"
+PRICE_DISCARDED = "price_discarded"
+PRICE_DRAFT_STATES = (PRICE_DRAFT, PRICE_DISCARDED)
 STATUSES = {
+    PRICE_DRAFT: ("Interner Preisentwurf", "secondary", "fa-file-lines"),
+    PRICE_DISCARDED: ("Preisentwurf verworfen", "secondary", "fa-box-archive"),
     "unconfirmed": ("E-Mail unbestätigt", "secondary", "fa-envelope"),
     "requested": ("Anfrage", "warning", "fa-hourglass-half"),
     "confirmed": ("bestätigt", "success", "fa-circle-check"),
@@ -407,7 +412,10 @@ def _blocking(db, res: Resource, start: datetime, end: datetime, exclude_id: int
     q = select(ResourceBooking).where(
         ResourceBooking.resource_id == res.id, ResourceBooking.status.in_(ACTIVE),
         ResourceBooking.starts_at < end + after + before, ResourceBooking.ends_at > start - before - after,
-        or_(ResourceBooking.status != "unconfirmed", ResourceBooking.created_at > stale))
+        or_(ResourceBooking.status != "unconfirmed", ResourceBooking.created_at > stale),
+        # Known unsent cart drafts expire as holds once the price-review state changes.
+        or_(ResourceBooking.cart_price_review_revision.is_(None),
+            ResourceBooking.cart_price_review_revision == res.online_price_review_revision))
     if exclude_id:
         q = q.where(ResourceBooking.id != exclude_id)
     return db.scalars(q).all()
@@ -513,7 +521,7 @@ def _price(target, mode: str, special: bool) -> int:
 
 
 def quote(db, res: Resource, data, staff: bool = False, exclude_id: int | None = None, club=None,
-          wait_token: str = "", *, exact_day_rent: tuple[str | tuple[int, ...], int, int] | None = None) -> dict:
+          wait_token: str = "", *, exact_day_rent: tuple[str | tuple[int, ...], int, int | tuple[int, ...]] | None = None) -> dict:
     """Verfügbarkeit prüfen und Preis berechnen (eine Quelle für Vorschau, Buchung und Verwaltung).
     club: angemeldeter Verein (eigener Tarif); wait_token: Angebot aus der Warteliste, das den Zeitraum hält."""
     sp = span(res, data)
@@ -529,7 +537,8 @@ def quote(db, res: Resource, data, staff: bool = False, exclude_id: int | None =
     # Nur ein ausdrücklich übergebener, serverseitig geprüfter Regelsatz
     # verwendet eine exakte Raumoption; Formularparameter aktivieren das nicht.
     if exact_day_rent is not None:
-        rule_room, rule_tariff, rule_cents = exact_day_rent
+        rule_room, rule_tariff, supplied_cents = exact_day_rent
+        rule_cents = supplied_cents if isinstance(supplied_cents, tuple) else (supplied_cents,)
         raw_room = next(iter(submitted_units)) if len(raw_units) == 1 and units_valid else None
         if isinstance(rule_room, tuple):
             # Ein serverseitig geprüftes Bündel besteht aus echten Räumen, nicht
@@ -559,9 +568,10 @@ def quote(db, res: Resource, data, staff: bool = False, exclude_id: int | None =
                 tariff = res.tariffs[0]
     if exact_day_rent is not None and (not staff or tid != str(rule_tariff) or
             tariff is None or tariff.id != rule_tariff or sp["mode"] != "day" or
-            len(sp["days"]) != 1 or type(rule_cents) is not int or rule_cents < 0):
+            not (1 <= len(rule_cents) == len(sp["days"])) or
+            any(type(cents) is not int or cents < 0 for cents in rule_cents)):
         tariff_valid = False
-        errors.append("Der geprüfte Regelsatz gilt nur für die gewählte Tarifgruppe und einen ganzen Tag.")
+        errors.append("Der geprüfte Regelsatz gilt nur für die gewählte Tarifgruppe und die angegebenen ganzen Tage.")
     pct = tariff.percent if tariff else 100
     lines, warnings, cancel_only = [], [], []
     raw_persons = str(data.get("persons", "") or "0").strip()
@@ -590,8 +600,10 @@ def quote(db, res: Resource, data, staff: bool = False, exclude_id: int | None =
             selection_name = " + ".join(t.name for t in targets) if ids else (
                 f"{res.name} (gesamt)" if res.parts else res.name)
             tariff_txt = f" – {tariff.name}" if tariff and len(res.tariffs) > 1 else ""
-            lines.append({"label": f"{selection_name}{tariff_txt}", "qty": 1, "unit_cents": rule_cents,
-                          "cents": rule_cents, "kind": "rent", "unit": "Tag"})
+            for day, cents in zip(sp["days"], rule_cents):
+                day_label = f" · {day:%d.%m.%Y}" if len(rule_cents) > 1 else ""
+                lines.append({"label": f"{selection_name}{tariff_txt}{day_label}", "qty": 1, "unit_cents": cents,
+                              "cents": cents, "kind": "rent", "unit": "Tag"})
         for t in (() if exact_day_rent is not None else targets):
             name = t.name if ids else (f"{res.name} (gesamt)" if res.parts else res.name)
             tariff_txt = f" – {tariff.name}" if tariff and len(res.tariffs) > 1 else ""
@@ -726,7 +738,10 @@ def contact_from(data) -> tuple[dict, list[str]]:
 
 
 def create(db, res: Resource, q: dict, contact: dict, answers: dict, *, internal: bool = False, by: str = "",
-           free: bool = False, series_id: str = "", group_ref: str = "", club=None, pending_internal: bool = False) -> ResourceBooking:
+           free: bool = False, series_id: str = "", group_ref: str = "", club=None, pending_internal: bool = False,
+           price_draft: bool = False) -> ResourceBooking:
+    if price_draft and (not pending_internal or group_ref or series_id or club is not None):
+        raise ValueError("Ein interner Preisentwurf kann nicht gruppiert oder extern zugeordnet werden.")
     if pending_internal and (not internal or res.mode != "request"):
         raise ValueError("Nur interne Anfragen mit Freigabe können vorgemerkt werden.")
     lines = [] if free else q["lines"]
@@ -741,7 +756,8 @@ def create(db, res: Resource, q: dict, contact: dict, answers: dict, *, internal
                         cancel_json=json.dumps([] if free else q.get("cancel_only", []), ensure_ascii=False),
                         deposit_cents=0 if free else q["deposit"], token=secrets.token_urlsafe(24),
                         confirm_code=secrets.token_urlsafe(12), internal=internal, created_by=by[:255], series_id=series_id,
-                        status="requested" if pending_internal else ("confirmed" if internal else "unconfirmed"), group_ref=group_ref,
+                        status=(PRICE_DRAFT if price_draft else "requested" if pending_internal
+                                else "confirmed" if internal else "unconfirmed"), group_ref=group_ref,
                         club_id=club.id if club is not None else None, billing=billing, **contact)
     db.add(b)
     db.flush()
@@ -892,6 +908,7 @@ def _new_deposit_payment(db, b):
 def new_payment(db, bookings: list[ResourceBooking]):
     """Eine Zahlung für eine Buchung oder für alle bestätigten Buchungen einer Sammelbuchung (mit Frist).
     Bei „Rechnung“ (Vereine) nur per Überweisung und ohne Verfall der Reservierung."""
+    bookings = [b for b in bookings if b.status not in PRICE_DRAFT_STATES]
     for b in bookings:
         _new_deposit_payment(db, b)
     bookings = [b for b in bookings if b.total_cents - (b.deposit_cents if b.deposit_payment_id else 0) > 0 and b.billing != "monthly"]
@@ -949,7 +966,26 @@ def _finalize(db, b: ResourceBooking) -> None:
     sync_dms(db, b, with_pdf=True)
 
 
+PERIOD_DRAFT_NO_SETTLEMENT = ("Dieser Mehrtagesentwurf kann nicht bestätigt oder abgerechnet werden. "
+                              "Es wurde keine Nachricht an die buchende Person versandt.")
+
+
 def decide(db, b: ResourceBooking, user: User, accept: bool, message: str = "") -> bool:
+    if b.status in PRICE_DRAFT_STATES:
+        if accept:
+            return False
+        # The only draft decision is discard. Serialize duplicate submissions
+        # and refresh status before mutating; never notify its contact.
+        connection = db.connection()
+        if not connection.connection.driver_connection.in_transaction:
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+        db.refresh(b, ["status"])
+        if b.status != PRICE_DRAFT:
+            return False
+        b.status = PRICE_DISCARDED
+        b.decided_at, b.decided_by = utcnow(), user.name
+        b.message = message.strip()[:2000]
+        return True
     if b.status not in ("requested", "unconfirmed"):
         return False
     b.message = message.strip()[:2000]
@@ -1251,6 +1287,8 @@ def record_handover(db, b: ResourceBooking, actor: str, part: str, data, by_care
     """Übergabe (Schlüssel, Zustand) und Abnahme (Schäden, Kaution zurück/einbehalten).
     Von Hausmeister:innen erfasst und an der Ressource „Kaution erst nach Freigabe“ eingestellt: die Kaution
     wartet auf die Freigabe der Verwaltung (release_deposit). Nach der Abnahme geht das Protokoll raus."""
+    if b.status in PRICE_DRAFT_STATES:
+        raise ValueError("Interne Preisentwürfe haben keine Übergabe oder Abnahme.")
     h = handover(b)
     entry = {"at": utcnow().isoformat(timespec="minutes"), "by": actor[:200], "caretaker": by_caretaker,
              "note": str(data.get("note", "")).strip()[:2000]}
@@ -1308,6 +1346,8 @@ def deposit_pending(b: ResourceBooking) -> dict | None:
 
 def release_deposit(db, b: ResourceBooking, user: User, keep_cents: int | None = None) -> str:
     """Freigabe der Kaution durch die Verwaltung (nach Abnahme durch Hausmeister:in), Einbehalt änderbar."""
+    if b.status in PRICE_DRAFT_STATES:
+        raise ValueError("Interne Preisentwürfe haben keine Kautionsfreigabe.")
     h = handover(b)
     pending = h.get("deposit_pending")
     if not pending or h.get("deposit_done"):
@@ -1327,6 +1367,8 @@ def release_deposit(db, b: ResourceBooking, user: User, keep_cents: int | None =
 
 def protocol_pdf(db, b: ResourceBooking) -> bytes:
     """Übergabe- und Abnahmeprotokoll."""
+    if b.status in PRICE_DRAFT_STATES:
+        raise ValueError("Interne Preisentwürfe haben kein Übergabeprotokoll.")
     from xml.sax.saxutils import escape
 
     from reportlab.lib import colors
@@ -1471,7 +1513,7 @@ def expire_unconfirmed() -> int:
 def sync_dms(db, b: ResourceBooking, with_pdf: bool = False, *, existing_only: bool = False):
     from . import dms
     from .db import DmsArea, DmsRecord
-    if (b.internal and not b.email and not existing_only) or not dms.enabled(db):
+    if b.status in PRICE_DRAFT_STATES or (b.internal and not b.email and not existing_only) or not dms.enabled(db):
         return None
     res = b.resource
     record = db.scalar(select(DmsRecord).where(DmsRecord.booking_id == b.id))

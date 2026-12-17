@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% import "_res_macros.html" as rm with context %}
-{% block title %}{{ res.name }} buchen{% endblock %}
+{% block title %}{{ res.name }}{{ ' buchen' if not res.online_price_review else '' }}{% endblock %}
 {% block head %}{% if geo_bundle %}<link rel="stylesheet" href="/static/vendor/maplibre/maplibre-gl.css"><link rel="stylesheet" href="/static/map.css">{% endif %}{% endblock %}
 {% block content %}
 {% set lede = [res.category, res.location] | select | join(' · ') %}
@@ -21,14 +21,20 @@
   {% endif %}
 </div>
 
+{% set has_public_contact = provider and (provider.contact or provider.email or provider.phone or provider.website) %}
+
 {# --- Eckdaten ------------------------------------------------------------------------------------- #}
 <div class="res-facts mb-4">
   {% if res.capacity %}<div class="res-fact"><i class="fa-solid fa-users"></i><div><strong>bis {{ res.capacity }}</strong><span>Personen</span></div></div>{% endif %}
   {% if res.parts %}<div class="res-fact"><i class="fa-solid fa-door-open"></i><div><strong>{{ res.parts | length }} Räume</strong><span>einzeln oder zusammen</span></div></div>{% endif %}
+  {% if res.online_price_review %}
+  <div class="res-fact"><i class="fa-solid fa-euro-sign" aria-hidden="true"></i><div><strong>Preis auf Anfrage</strong><span>Keine Online-Anfrage</span></div></div>
+  {% else %}
   <div class="res-fact"><i class="fa-solid fa-euro-sign"></i><div><strong>{% if price_from %}ab {{ money(price_from) }}{% else %}kostenlos{% endif %}</strong><span>{% if price_from and price_unit %}je {{ price_unit }}{% else %}Nutzung{% endif %}</span></div></div>
   <div class="res-fact"><i class="fa-solid {{ modes[res_modes[0]][1] }}"></i><div><strong>{% for m in res_modes %}{{ {'day': 'Tageweise', 'block': 'Zeitblöcke', 'hour': 'Stundenweise'}[m] }}{{ ', ' if not loop.last }}{% endfor %}</strong><span>buchbar</span></div></div>
   <div class="res-fact"><i class="fa-solid {{ 'fa-bolt' if res.mode == 'instant' else 'fa-user-check' }}"></i><div><strong>{{ 'Sofort gebucht' if res.mode == 'instant' else 'Mit Freigabe' }}</strong><span>{{ 'nach E-Mail-Bestätigung' if res.mode == 'instant' else 'die Verwaltung bestätigt' }}</span></div></div>
   {% if res.deposit_cents %}<div class="res-fact"><i class="fa-solid fa-rotate-left"></i><div><strong>{{ money(res.deposit_cents) }}</strong><span>Kaution, wird erstattet</span></div></div>{% endif %}
+  {% endif %}
 </div>
 
 <div class="row g-4">
@@ -49,6 +55,8 @@
     {% endif %}
 
     <section class="res-section" aria-labelledby="rs-price"><h2 class="h5" id="rs-price"><i class="fa-solid fa-euro-sign"></i>Preise</h2>
+      {% if res.online_price_review %}<p class="mb-0">Die Kosten können derzeit nicht online berechnet werden.</p>
+      {% else %}
       <div class="table-responsive"><table class="table table-sm align-middle res-price-table">
         <thead><tr><th scope="col">Was</th><th scope="col" class="text-end">Preis</th><th scope="col" class="text-end">Wochenende/Feiertag</th></tr></thead>
         <tbody>{% for r in price_rows %}<tr><td>{{ r.name }} <span class="text-secondary small">je {{ r.unit }}</span></td><td class="text-end text-nowrap fw-semibold">{{ money(r.base) if r.base else 'kostenlos' }}</td><td class="text-end text-nowrap">{{ money(r.weekend) if r.weekend else '–' }}</td></tr>{% endfor %}</tbody>
@@ -57,6 +65,7 @@
       {% if extras_public %}<p class="small mb-1"><strong>Zusatzleistungen:</strong></p><ul class="small mb-2">{% for x in extras_public %}<li>{{ x.name }}: {{ extra_price(x) }}{% if x.cancel_rule != 'only' and x.mandatory %} <span class="badge text-bg-secondary">immer dabei</span>{% endif %}{% if x.cancel_rule in ('keep', 'only', 'refund') %} <span class="text-secondary">– {{ extra_cancel(x) }}</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
       {% if res.deposit_cents %}<p class="small mb-2"><strong>Kaution:</strong> {{ money(res.deposit_cents) }} – wird zusammen mit der Gebühr gezahlt und nach der Rückgabe erstattet.</p>{% endif %}
       <p class="small mb-0"><strong>Stornierung:</strong> {{ cancel_rules }}</p>
+      {% endif %}
       {% if legal or res.terms_file %}<ul class="list-unstyled small mt-2 mb-0 res-legal">
         {% for r in legal %}<li><i class="fa-solid fa-scale-balanced fa-fw me-1 text-secondary"></i>{{ r.role_label }}: <a class="law-ref" href="{{ r.url }}" data-preview="{{ r.url }}" target="_blank" rel="noopener" title="{{ r.title }}">{{ r.title }}{% if r.para %}, {{ r.para }}{% endif %}</a></li>{% endfor %}
         {% if res.terms_file %}<li><i class="fa-regular fa-file-pdf fa-fw me-1 text-secondary"></i><a href="/r/{{ res.slug }}/nutzungsordnung.pdf" target="_blank">Nutzungsordnung (PDF)</a></li>{% endif %}
@@ -64,8 +73,8 @@
     </section>
 
     <section class="res-section" aria-labelledby="rs-cal"><h2 class="h5" id="rs-cal"><i class="fa-solid fa-calendar-days"></i>Belegung</h2>
-      <div class="js-res-cal small" data-src="/r/{{ res.slug }}/busy.json" data-views="0" data-pick="{{ '#r-from' if res_modes[0] == 'day' else ('#r-bdate' if res_modes[0] == 'block' else '#r-hdate') }}"></div>
-      <div class="small text-secondary mt-2"><span class="badge text-bg-primary">belegt</span> <span class="badge text-bg-primary res-ev res-tentative">vorgemerkt</span> · Zum Buchen den Kalender im Formular nutzen.</div>
+      <div class="js-res-cal small" data-src="/r/{{ res.slug }}/busy.json" data-views="0"{% if not res.online_price_review %} data-pick="{{ '#r-from' if res_modes[0] == 'day' else ('#r-bdate' if res_modes[0] == 'block' else '#r-hdate') }}"{% endif %}></div>
+      <div class="small text-secondary mt-2"><span class="badge text-bg-primary">belegt</span> <span class="badge text-bg-primary res-ev res-tentative">vorgemerkt</span>{% if not res.online_price_review %} · Zum Buchen den Kalender im Formular nutzen.{% endif %}</div>
     </section>
 
     {% if feature or res.location or provider %}
@@ -91,7 +100,13 @@
     </section>
     {% endif %}
   </div>
-  <div class="col-12 col-xl-5 order-1 order-xl-2" id="buchen">{% include "_res_booking_form.html" %}</div>
+  <div class="col-12 col-xl-5 order-1 order-xl-2" id="buchen">{% if res.online_price_review %}
+    <section class="res-section" aria-labelledby="rs-price-review">
+      <h2 class="h5" id="rs-price-review">Online-Anfragen pausiert</h2>
+      <p class="{{ 'mb-2' if has_public_contact else 'mb-0' }}">Für diese Ressource sind derzeit keine neuen Online-Anfragen möglich.</p>
+      {% if has_public_contact %}<a href="#rs-where">Kontakt zum Anbieter</a>{% endif %}
+    </section>
+  {% else %}{% include "_res_booking_form.html" %}{% endif %}</div>
 </div>
 
 {% if photos %}
@@ -109,8 +124,8 @@
 <script src="/static/vendor/fullcalendar/index.global.min.js"></script>
 <script src="/static/vendor/fullcalendar/de.global.min.js"></script>
 <script src="/static/resource-cal.js"></script>
-<script src="/static/form-fill.js"></script>
-<script src="/static/resource-book.js"></script><script src="/static/resource-pick.js"></script>
+{% if not res.online_price_review %}<script src="/static/form-fill.js"></script>
+<script src="/static/resource-book.js"></script><script src="/static/resource-pick.js"></script>{% endif %}
 <script src="/static/resource-gallery.js"></script>
 {% if geo_bundle %}<script type="application/json" id="geo-bundle">{{ geo_bundle | tojson }}</script>
 <script type="module" src="/static/maplibre-global.js"></script><script type="module" src="/static/map-core.js"></script><script type="module" src="/static/resource-map.js"></script>{% endif %}
