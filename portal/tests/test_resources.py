@@ -4,7 +4,7 @@ Kopieren/Ex-/Import, Sammelaktionen, Vereine, Merkliste."""
 import html
 import json
 import re
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 
 import pytest
 from sqlalchemy import select
@@ -515,6 +515,47 @@ def test_list_as_table_remembered_and_consistent_head():
     assert "res-table" in pub.text and "ansicht=karten" in pub.text and "q=Tabellen" in pub.text
 
 
+def public_month(c, slug, d):
+    response = c.get(f"/r/{slug}/month.json?m={d:%Y-%m}&mode=day")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["month"] == f"{d:%Y-%m}" and data["mode"] == "day"
+    return data["days"]
+
+
+def month_days_for_booking_and_following_day(c, slug, d):
+    following = d + timedelta(days=1)
+    occupied_month = public_month(c, slug, d)
+    if following.day == 1:  # /month.json deliberately returns only the requested month.
+        assert following.isoformat() not in occupied_month
+        following_month = public_month(c, slug, following)
+    else:
+        following_month = occupied_month
+    return occupied_month[d.isoformat()], following_month[following.isoformat()]
+
+
+@pytest.mark.parametrize(("today", "reserved"), [
+    pytest.param(date(2026, 12, 21), date(2026, 12, 31), id="new-year"),
+    pytest.param(date(2024, 2, 19), date(2024, 2, 29), id="leap-day"),
+    pytest.param(date(2026, 12, 1), date(2026, 12, 11), id="same-month"),
+])
+def test_public_month_calendar_boundary(monkeypatch, today, reserved):
+    from app import res_view
+
+    monkeypatch.setattr(res_view, "utcnow", lambda: rs._utc(datetime.combine(today, time(12))))
+    rid = make_resource(f"Kalendergrenze {reserved:%Y-%m-%d}", units="day", max_advance_days=60)
+    with SessionLocal() as db:
+        db.add(ResourceBooking(
+            resource_id=rid, ref=f"T-month-{reserved:%Y%m%d}", token=f"tok-month-{reserved:%Y%m%d}",
+            status="confirmed", mode="day", name="X", email="x@example.org",
+            starts_at=rs._utc(datetime.combine(reserved, time())),
+            ends_at=rs._utc(datetime.combine(reserved + timedelta(days=1), time())),
+        ))
+        db.commit()
+
+    assert month_days_for_booking_and_following_day(client(), slug_of(rid), reserved) == ("busy", "free")
+
+
 def test_public_page_month_calendar_map_and_provider():
     from app.db import Organization
     with SessionLocal() as db:
@@ -533,10 +574,11 @@ def test_public_page_month_calendar_map_and_provider():
         db.add(ResourceBooking(resource_id=rid, ref="T-1", token="tok-month-1", status="confirmed", mode="day", name="X", email="x@example.org",
                                starts_at=rs._utc(datetime.combine(d, time())), ends_at=rs._utc(datetime.combine(d + timedelta(days=1), time()))))
         db.commit()
-    m = client().get(f"/r/{slug}/month.json?m={d:%Y-%m}&mode=day").json()
-    assert m["days"][d.isoformat()] == "busy" and m["mode"] == "day"
-    assert m["days"][(d + timedelta(days=1)).isoformat()] in ("free", "off")
-    assert client().get(f"/r/{slug}/month.json?m=1999-13").status_code == 400
+    c = client()
+    occupied, following = month_days_for_booking_and_following_day(c, slug, d)
+    assert occupied == "busy"
+    assert following in ("free", "off")
+    assert c.get(f"/r/{slug}/month.json?m=1999-13").status_code == 400
     # Ressourcenseite: Anbieter mit Kontakt, Ausstattung als Symbole, Kaution getrennt, Karte
     page = client().get(f"/r/{slug}").text
     assert "Ortsgemeinde Heiligenmoschel" in page and "06363 1" in page and "fa-wheelchair" in page and "fa-kitchen-set" in page
