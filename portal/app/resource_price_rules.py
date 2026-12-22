@@ -14,7 +14,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from . import resources
 from .resource_room_bundles import list_valid_bundles, load_bundle
-from .db import Base, LawText, Resource, ResourceTariff, to_local, utcnow
+from .db import Base, LawText, Resource, ResourceBooking, ResourceTariff, to_local, utcnow
 
 STATES = {"fixed": "Festbetrag", "free": "Unentgeltlich", "manual": "Manuell prüfen"}
 MAX_RULES = 250
@@ -23,6 +23,8 @@ MISSING = {"state": "missing", "amount_cents": None, "label": "Keine passende Re
 STALE = {"state": "manual", "amount_cents": None, "label": "Rechtsquelle erneut prüfen"}
 AMOUNT = re.compile(r"[0-9]{1,7}(?:[,.][0-9]{1,2})?")
 ISO = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+MAX_RULE_AMOUNT_CENTS = 999_999_999
+INVALID_AMOUNT = {"state": "manual", "amount_cents": None, "label": "Preisstatus und Betrag erneut prüfen"}
 
 
 class _PriceRuleData:
@@ -312,7 +314,20 @@ def row_status(rule, choices, rooms, *, fingerprints=None):
         return "Raumoption fehlt"
     if not current_source(rule, choices, fingerprints=fingerprints):
         return "Rechtsquelle erneut prüfen"
+    if not _valid_rule_amount(rule):
+        return INVALID_AMOUNT["label"]
     return STATES.get(rule.state, "Manuell prüfen")
+
+
+def _valid_rule_amount(rule):
+    """The persisted value must match the configured state, even in old databases."""
+    amount = rule.amount_cents
+    if rule.state == "manual":
+        return amount is None
+    if type(amount) is not int:
+        return False
+    return ((rule.state == "free" and amount == 0) or
+            (rule.state == "fixed" and 0 < amount <= MAX_RULE_AMOUNT_CENTS))
 
 
 def _resolve(res, data, rules, sources, *, fingerprints=None):
@@ -332,6 +347,8 @@ def _resolve_selected(res, data, rules, sources, selected, *, fingerprints=None)
     rule = hits[0]
     if rule.state not in STATES:
         return {"state": "manual", "amount_cents": None, "label": "Preisstatus erneut prüfen"}, None
+    if not _valid_rule_amount(rule):
+        return dict(INVALID_AMOUNT), None
     source_url = current_source(rule, sources, fingerprints=fingerprints)
     if not source_url:
         return STALE | {"source_locator": rule.source_locator}, None
@@ -342,6 +359,32 @@ def _resolve_selected(res, data, rules, sources, selected, *, fingerprints=None)
 def preview(res, data, rules, sources, *, fingerprints=None):
     result, _ = _resolve(res, data, rules, sources, fingerprints=fingerprints)
     return result
+
+
+def _daily_rule_results(res, selected, first, last, follow_usage, rules, sources, *, fingerprints=None):
+    """One exact calendar-day selection path for advisory and binding quote candidates.
+
+    Do not normalize distinct room keys into the legacy whole-resource selection.
+    The calling path remains responsible for authorization, availability and whether
+    its quote may be saved or paid. A failed daily match always stays unresolved.
+    """
+    tariff_id, room, usage, _ = selected
+    rules = tuple(rules)
+    if fingerprints is None:
+        fingerprints = {}
+    days = (last - first).days + 1
+    if not 1 <= days <= MAX_PROBE_DAYS:
+        raise ValueError(f"Die Rechenprobe umfasst 1 bis {MAX_PROBE_DAYS} Kalendertage.")
+    if days > 1 and not (follow_usage or "").strip():
+        raise ValueError("Bitte die Nutzungsart für die Folgetage ausdrücklich wählen.")
+    if days == 1 and follow_usage:
+        raise ValueError("Eine Nutzungsart für Folgetage braucht einen mehrtägigen Zeitraum.")
+    for offset in range(days):
+        day = (first + timedelta(days=offset)).isoformat()
+        daily = _selection(res, {"tariff_id": str(tariff_id), "room_key": room,
+                                 "usage": follow_usage if offset else usage}, {room})
+        result, rule = _resolve_selected(res, {"am": day}, rules, sources, daily, fingerprints=fingerprints)
+        yield day, daily[2], result, rule
 
 
 def _exact_bundle_selection(db, res, bundle_id, data):
@@ -414,28 +457,15 @@ def probe_bundle_day(db, res, bundle_id, data, sources):
 
 
 def probe_bundle_days(db, res, bundle_id, data, sources):
-    """Explain sourced rent per day for one exact bundle, not a booking quote."""
-    first, days, subsequent = _probe_calendar_range(data)
-    if days == 1:
+    """Use the shared sourced-day resolver for an exact bundle, not a booking quote."""
+    first, last, subsequent = _probe_calendar_range(data)
+    if first == last:
         return probe_bundle_day(db, res, bundle_id, data, sources)
-    first_selection = _exact_bundle_selection(db, res, bundle_id, data)
-    follow_selection = _selection(
-        res, data | {"room_key": first_selection[1], "usage": subsequent}, {first_selection[1]},
-    )
-    rules = _bundle_rules(db, res, bundle_id)
-    fingerprints, rows = {}, []
-    for offset in range(days):
-        day = (first + timedelta(days=offset)).isoformat()
-        selected = follow_selection if offset else first_selection
-        result, rule = _resolve_selected(res, data | {"am": day}, rules, sources, selected,
-                                         fingerprints=fingerprints)
-        amount = result.get("amount_cents")
-        if rule is not None and rule.state != "manual" and not (
-            type(amount) is int and ((rule.state == "fixed" and amount > 0) or
-                                     (rule.state == "free" and amount == 0))
-        ):
-            result = {"label": "Preisstatus und Betrag erneut prüfen"}
-        row = dict(result, day=day, usage=selected[2])
+    selected = _exact_bundle_selection(db, res, bundle_id, data)
+    rows = []
+    for day, usage, result, _ in _daily_rule_results(
+            res, selected, first, last, subsequent, _bundle_rules(db, res, bundle_id), sources):
+        row = dict(result, day=day, usage=usage)
         if not row.get("source_url"):
             row.pop("source_locator", None)
         rows.append(row)
@@ -531,6 +561,36 @@ def _quote_bundle_request(db, res, bundle, selected, day, persons):
                     "source_locator": rule.source_locator}
 
 
+def _quote_span_request(db, res, bundle, selected, first, last, follow_usage, persons):
+    tariff_id, room, usage, _ = selected
+    rules = _bundle_rules(db, res, bundle.id) if bundle is not None else list_rules(db, res)
+    sources, fingerprints = source_choices(db, res), {}
+    room_ids = bundle.room_unit_ids if bundle is not None else (() if room == "all" else (int(room),))
+    proof = []
+    for day, daily_usage, result, rule in _daily_rule_results(
+            res, selected, first, last, follow_usage, rules, sources, fingerprints=fingerprints):
+        amount = result.get("amount_cents")
+        if (rule is None or type(amount) is not int or
+                not ((rule.state == "fixed" and amount > 0) or (rule.state == "free" and amount == 0))):
+            raise ValueError(f"Kein eindeutig belegter Buchungspreis für {day}. Die Anfrage wird nicht angelegt.")
+        identity = ("span-day-v1", res.id, room, room_ids, day, rule.id, rule.tariff_id, rule.usage_key,
+                    rule.state, amount, rule.valid_from, rule.valid_until, rule.law_id,
+                    rule.source_anchor, rule.source_locator, rule.source_digest)
+        proof.append({"rule_id": rule.id, "rule_revision": sha256(json.dumps(identity, ensure_ascii=False)
+                                                                .encode("utf-8")).hexdigest(),
+                      "law_id": rule.law_id, "source_anchor": rule.source_anchor,
+                      "source_digest": rule.source_digest, "source_locator": rule.source_locator,
+                      "day": day, "usage": daily_usage, "rent_cents": amount})
+    scope = room_ids if bundle is not None else room
+    quote = resources.quote(db, res, {"mode": "day", "date_from": first.isoformat(), "date_to": last.isoformat(),
+                                    "units": list(map(str, room_ids)), "tariff": str(tariff_id), "persons": persons},
+                            staff=True, exact_day_rent=(scope, tariff_id, tuple(row["rent_cents"] for row in proof)))
+    if quote["unit_ids"] != (set(room_ids) or None):
+        return None
+    return quote | {"day_proof": proof, "rule_revision": sha256(
+        json.dumps(proof, ensure_ascii=False).encode("utf-8")).hexdigest()}
+
+
 def quote_native_request(db, res, values, actor_id):
     """Price a new staff request with a canonical exact rent quote, never a fallback."""
     from . import res_wait
@@ -538,6 +598,17 @@ def quote_native_request(db, res, values, actor_id):
     day = when(values["am"])
     if day < to_local(utcnow()).date().isoformat() or day == date.max.isoformat():
         raise ValueError("Bitte einen anstehenden Nutzungstag wählen.")
+    first = date.fromisoformat(day)
+    last = date.fromisoformat(when(values.get("bis") or day))
+    count = (last - first).days + 1
+    max_days = min(MAX_PROBE_DAYS, max(1, res.max_days))
+    if last == date.max or not 1 <= count <= max_days:
+        raise ValueError(f"Bitte einen gültigen Zeitraum mit höchstens {max_days} Nutzungstagen wählen.")
+    follow_usage = (values.get("folge_nutzung") or "").strip()
+    if count > 1 and not follow_usage:
+        raise ValueError("Bitte die Nutzungsart für die Folgetage ausdrücklich wählen.")
+    if count == 1 and follow_usage:
+        raise ValueError("Eine Nutzungsart für Folgetage braucht einen mehrtägigen Zeitraum.")
     room_option = values.get("room_key", "")
     match = re.fullmatch(r"bundle:([1-9][0-9]{0,18})", room_option)
     bundle = None
@@ -560,8 +631,11 @@ def quote_native_request(db, res, values, actor_id):
         raise ValueError("Bitte die Personenzahl für die Pflichtzuschläge angeben.")
     data = {"mode": "day", "date_from": day, "room_scope": "whole" if room == "all" else "unit",
             "units": [] if room == "all" else [room], "tariff": str(tariff_id), "usage": usage, "persons": persons}
-    quote = (_quote_bundle_request(db, res, bundle, selected, day, persons) if bundle is not None
-             else quote_reviewed_day(db, res, data, list_rules(db, res), source_choices(db, res)))
+    if count > 1:
+        quote = _quote_span_request(db, res, bundle, selected, first, last, follow_usage, persons)
+    else:
+        quote = (_quote_bundle_request(db, res, bundle, selected, day, persons) if bundle is not None
+                 else quote_reviewed_day(db, res, data, list_rules(db, res), source_choices(db, res)))
     if not quote:
         raise ValueError("Kein eindeutig belegter Buchungspreis für diese Auswahl. Die Anfrage wird nicht angelegt.")
     if not quote["ok"]:
@@ -570,7 +644,7 @@ def quote_native_request(db, res, values, actor_id):
         raise ValueError("Der Zeitraum ist für die Warteliste vorgemerkt.")
     lines = quote["lines"]
     rents = [line for line in lines if line["kind"] == "rent"]
-    if (len(rents) != 1 or rents[0]["qty"] != 1 or any(line["cents"] < 0 for line in lines)
+    if (len(rents) != count or any(line["qty"] != 1 for line in rents) or any(line["cents"] < 0 for line in lines)
             or not 0 <= quote["total"] <= 2_147_483_647):
         raise ValueError("Der vollständige Preis kann für diese Auswahl nicht zuverlässig gespeichert werden.")
     identity = ("native-request-v1", res.id, actor_id, tariff_id, room, usage_key, quote["persons"],
@@ -578,7 +652,7 @@ def quote_native_request(db, res, values, actor_id):
                 lines, quote["extras"], quote["cancel_only"], quote["total"], quote["deposit"])
     revision = sha256(json.dumps(identity, ensure_ascii=False).encode("utf-8")).hexdigest()
     return quote | {"revision": revision, "usage": usage, "room_key": room, "day": day,
-                    "rent_cents": rents[0]["cents"]}
+                    "rent_cents": sum(line["cents"] for line in rents)}
 
 
 def native_request_evidence(booking, quote):
@@ -590,6 +664,26 @@ def native_request_evidence(booking, quote):
                             quote["law_id"], quote["source_anchor"], quote["source_digest"], quote["source_locator"])
 
 
+def native_request_checks(booking, quote):
+    if not quote.get("day_proof"):
+        yield native_request_evidence(booking, quote)
+        return
+    for daily in quote["day_proof"]:
+        yield RequestRentCheck(daily["rule_id"], daily["rule_revision"], _period_review_revision(quote, daily["day"]),
+                               booking.tariff_id, quote["room_key"], daily["usage"], daily["day"],
+                               daily["rent_cents"], "EUR", daily["law_id"], daily["source_anchor"],
+                               daily["source_digest"], daily["source_locator"])
+
+
+def native_request_saved_checks(db, booking):
+    if not booking.internal:
+        return []
+    return db.scalars(select(ResourceBookingRentReview).where(
+        ResourceBookingRentReview.booking_id == booking.id,
+        ResourceBookingRentReview.revision.like("native:%"),
+    ).order_by(ResourceBookingRentReview.day)).all()
+
+
 def has_native_request_price(db, booking):
     return booking.internal and db.scalar(select(ResourceBookingRentReview.id).where(
         ResourceBookingRentReview.booking_id == booking.id,
@@ -597,9 +691,22 @@ def has_native_request_price(db, booking):
     ).limit(1)) is not None
 
 
+def _period_review_revision(quote, day):
+    return "native:" + sha256(f'{quote["revision"]}:{day}'.encode("ascii")).hexdigest()[:57]
+
+
+def existing_period_draft(db, resource_id, quote, actor_id):
+    return db.scalar(select(ResourceBookingRentReview.id).join(ResourceBooking).where(
+        ResourceBooking.resource_id == resource_id, ResourceBooking.status == resources.PRICE_DRAFT,
+        ResourceBookingRentReview.actor_id == actor_id,
+        ResourceBookingRentReview.revision == _period_review_revision(quote, quote["day_proof"][0]["day"]),
+    ).limit(1))
+
+
 def can_review_request(booking):
     """The pilot cannot reinterpret grouped, settled, or non-day requests."""
     return (booking.status == "requested" and booking.mode == "day" and booking.tariff_id is not None
+            and to_local(booking.ends_at - timedelta(seconds=1)).date() == to_local(booking.starts_at).date()
             and "," not in (booking.unit_ids or "")
             and not (booking.group_ref or booking.series_id or booking.club_id or booking.billing
                      or booking.payment_id or booking.deposit_payment_id or booking.billed_payment_id))
@@ -729,12 +836,12 @@ def _probe_calendar_range(data):
         raise ValueError("Bitte die Nutzungsart für die Folgetage ausdrücklich wählen.")
     if days == 1 and subsequent:
         raise ValueError("Eine Nutzungsart für Folgetage braucht einen mehrtägigen Zeitraum.")
-    return first, days, subsequent
+    return first, last, subsequent
 
 
 def _sum_probed_days(rows):
     amounts = [row.get("amount_cents") for row in rows]
-    complete = all(value is not None for value in amounts)
+    complete = bool(rows) and all(type(value) is int and value >= 0 for value in amounts)
     return {
         "state": "summary" if complete else "manual",
         "label": "Summe der geprüften Tagessätze" if complete else "Keine Summe: Mindestens ein Tag ist offen",
@@ -747,13 +854,8 @@ def preview_days(res, data, rules, sources, *, fingerprints=None):
     """Check each calendar day explicitly; an incomplete probe has no total."""
     if fingerprints is None:
         fingerprints = {}
-    first, days, subsequent = _probe_calendar_range(data)
-    if days == 1:
+    first, last, subsequent = _probe_calendar_range(data)
+    if first == last:
         return preview(res, data, rules, sources, fingerprints=fingerprints)
-    rows = []
-    for offset in range(days):
-        day = (first + timedelta(days=offset)).isoformat()
-        probe = dict(data) | {"am": day, "usage": subsequent if offset else data.get("usage")}
-        rows.append(preview(res, probe, rules, sources, fingerprints=fingerprints)
-                    | {"day": day, "usage": selection(res, probe)[2]})
-    return _sum_probed_days(rows)
+    return _sum_probed_days([result | {"day": day, "usage": usage} for day, usage, result, _ in _daily_rule_results(
+        res, selection(res, data), first, last, subsequent, rules, sources, fingerprints=fingerprints)])

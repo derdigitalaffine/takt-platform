@@ -23,7 +23,7 @@ FIELDS = ("name", "category", "description", "location", "lat", "lon", "capacity
           "price_hour", "wkd_day", "wkd_block", "wkd_hour", "deposit_cents", "pay_methods", "pay_days", "cost_center",
           "self_cancel", "cancel_free_days", "cancel_fee_percent", "fields_json", "terms_text", "remind_days",
           "remind_staff_days", "remind_text", "waitlist", "deposit_release", "protocol_to_booker", "protocol_to_staff",
-          "caretaker_public", "caretaker_remind")
+          "caretaker_public", "caretaker_remind", "online_price_review")
 UNIT_FIELDS = ("name", "description", "capacity", "position", "price_day", "price_block", "price_hour", "wkd_day",
                "wkd_block", "wkd_hour")
 TARIFF_FIELDS = ("name", "percent", "description", "needs_proof", "position")

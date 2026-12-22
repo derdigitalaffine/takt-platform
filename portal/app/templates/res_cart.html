@@ -2,25 +2,33 @@
 {% import "_res_macros.html" as rm with context %}
 {% block title %}Merkliste{% endblock %}
 {% block content %}
-{{ rm.pub_head([('Merkliste', '')], 'Merkliste', 'Mehrere Ressourcen in einer Buchung – z. B. Saal, Küche und Spülmobil. Die Zeiträume sind 24 Stunden für Sie vorgemerkt.') }}
+{{ rm.pub_head([('Merkliste', '')], 'Merkliste', 'Mehrere Ressourcen in einer Buchung. Nur aktuelle Positionen sind bis zu 24 Stunden vorgemerkt.') }}
 <div class="res-narrow">
+{% if blocked_items %}
+<p class="alert alert-warning" role="status">Die Merkliste kann noch nicht abgeschickt werden. Entfernen Sie die markierten Positionen. Nach Freigabe können Sie diese zu den aktuellen Preisen neu hinzufügen.</p>
+{% else %}
 <p class="small text-secondary">{% if club %}Mit „Abschicken“ wird alles verbindlich angefragt.{% else %}Mit „Abschicken“ bekommen Sie <strong>eine</strong> E-Mail, mit der Sie alles auf einmal bestätigen.{% endif %}</p>
+{% endif %}
 {% if rows %}
 <div class="list-group mb-3">
   {% for b in rows %}
   <div class="list-group-item d-flex flex-wrap gap-2 align-items-center">
     <div class="flex-grow-1"><div class="fw-semibold">{{ b.resource.name }}{% if units(b) %} <span class="text-secondary fw-normal">– {{ units(b) }}</span>{% endif %}</div>
       <div class="small text-secondary">{{ when(b) }} · {{ b.title }}</div></div>
-    <div class="text-nowrap fw-semibold">{{ money(b.total_cents) }}</div>
+    {% if blocked_items.get(b.id) == 'paused' %}
+    <div class="fw-semibold">Preis auf Anfrage <span class="d-block small fw-normal">Online-Anfragen pausiert</span></div>
+    {% elif blocked_items.get(b.id) == 'reprice' %}
+    <div class="fw-semibold">Preis neu prüfen <span class="d-block small fw-normal">Der bisherige Tarifstand ist nicht mehr gültig.</span></div>
+    {% else %}<div class="text-nowrap fw-semibold">{{ money(b.total_cents) }}</div>{% endif %}
     <form method="post" action="/r/merkliste"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="remove"><input type="hidden" name="token" value="{{ b.token }}">
       <button class="btn btn-sm btn-outline-danger" type="submit" aria-label="Aus der Merkliste entfernen"><i class="fa-solid fa-xmark"></i></button></form>
   </div>
   {% endfor %}
-  <div class="list-group-item d-flex fw-semibold"><span class="flex-grow-1">Summe</span><span>{{ money(total) }}</span></div>
+  {% if not blocked_items %}<div class="list-group-item d-flex fw-semibold"><span class="flex-grow-1">Summe</span><span>{{ money(total) }}</span></div>{% endif %}
 </div>
 <div class="d-flex flex-wrap gap-2">
-  <form method="post" action="/r/merkliste"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="send">
-    <button class="btn btn-primary btn-lg" type="submit"><i class="fa-solid fa-paper-plane me-1"></i>Alles abschicken</button></form>
+  {% if not blocked_items %}<form method="post" action="/r/merkliste"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="send">
+    <button class="btn btn-primary btn-lg" type="submit"><i class="fa-solid fa-paper-plane me-1"></i>Alles abschicken</button></form>{% endif %}
   <a class="btn btn-outline-primary btn-lg" href="/r"><i class="fa-solid fa-plus me-1"></i>Weitere Ressource</a>
   <form method="post" action="/r/merkliste" class="ms-auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="discard">
     <button class="btn btn-link text-danger" type="submit" data-confirm-title="Merkliste verwerfen?" data-confirm="Alle vorgemerkten Zeiträume werden wieder freigegeben." data-confirm-button="Verwerfen">Merkliste verwerfen</button></form>

@@ -353,6 +353,37 @@ def test_booking_base_identity_changes_without_legacy_fallback(matrix):
         assert stale["amount_cents"] is None and "rule_revision" not in stale
 
 
+@pytest.mark.parametrize("state,amount", [
+    ("fixed", None), ("fixed", 0), ("fixed", -1), ("fixed", 1_000_000_000),
+    ("free", None), ("free", 1), ("manual", 123), ("invalid", 123),
+])
+def test_invalid_persisted_price_never_yields_single_or_period_amount(matrix, state, amount):
+    """Existing SQLite rows can predate validation; advice and quote share the check."""
+    from app import resource_price_rules as rules
+
+    c, url, data = session(matrix)
+    assert post(c, url, data).status_code == 303
+    rid, _, _, _, tariffs, *_ = matrix
+    with SessionLocal() as db:
+        resource = db.get(Resource, rid)
+        row = rules.list_rules(db, resource)[0]
+        row.state, row.amount_cents = state, amount
+        db.commit()
+        stored = rules.list_rules(db, resource)
+        sources = rules.source_choices(db, resource)
+        choice = {"tariff_id": str(tariffs[0]), "room_key": "all", "usage": "Kurs", "am": "2035-01-01"}
+        single = rules.preview(resource, choice, stored, sources)
+        assert single["state"] == "manual" and single["amount_cents"] is None
+        period = rules.preview_days(resource, choice | {"bis": "2035-01-02", "folge_nutzung": "Kurs"},
+                                    stored, sources)
+        assert period["state"] == "manual" and period["amount_cents"] is None
+        assert all(item["amount_cents"] is None for item in period["rows"])
+        exact = rules.booking_base_preview(resource, {"mode": "day", "date_from": "2035-01-01",
+                                "room_scope": "whole", "units": [], "tariff": str(tariffs[0]), "usage": "Kurs"},
+                                stored, sources)
+        assert exact["amount_cents"] is None and "rule_revision" not in exact
+
+
 def test_native_base_comparison_shows_discrepancy_without_quoting_extras(matrix):
     from app.db import ResourceExtra
 
