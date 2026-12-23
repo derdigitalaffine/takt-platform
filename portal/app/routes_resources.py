@@ -2,6 +2,7 @@
 Serienbuchungen, geteilte Kalender, Feiertage."""
 
 import json
+import logging
 import re
 import secrets
 from datetime import date, datetime, timedelta
@@ -24,6 +25,7 @@ from .db import (
 )
 from .main import app, check_csrf, current_user, enabled_modules, flash, get_db, redirect, render, require
 
+logger = logging.getLogger(__name__)
 res_user = require("resources")
 PHOTO_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
 MAX_PHOTO = 25 * 1024 * 1024    # Handyfotos; gespeichert wird eine verkleinerte Fassung
@@ -32,6 +34,15 @@ MAX_PHOTOS = 40
 
 def files_dir(resource_id: int):
     return settings.data_dir / "resources" / str(resource_id)
+
+def _cleanup_removed_resource_files(resource_id: int, names: tuple[str, ...]) -> None:
+    """Best-effort cleanup after the database no longer references these files."""
+    for name in filter(None, names):
+        try:
+            (files_dir(resource_id) / name).unlink(missing_ok=True)
+        except OSError:
+            # The reference is already removed; do not report the committed change as failed.
+            logger.warning("Bereinigung nach Ressourcen-Dateilöschung fehlgeschlagen (Ressource %s).", resource_id)
 
 
 def _module_on() -> None:
@@ -875,13 +886,12 @@ def resource_photo_delete(request: Request, rid: int, pid: int, user: User = Dep
     res, _ = _res(db, rid, user, 3)
     photo = db.get(ResourcePhoto, pid)
     if photo and photo.resource_id == res.id:
-        for name in (photo.file, photo.thumb):
-            if name:
-                (files_dir(res.id) / name).unlink(missing_ok=True)
+        names = (photo.file, photo.thumb)
         res.photos.remove(photo)
         db.delete(photo)
         _renumber(res)
         db.commit()
+        _cleanup_removed_resource_files(rid, names)
     if _wants_json(request):
         return _photo_json(res)
     return redirect(f"/resources/{res.id}/edit#fotos")
@@ -922,9 +932,9 @@ async def resource_terms(request: Request, rid: int, user: User = Depends(curren
     res, _ = _res(db, rid, user, 3)
     data = await request.form()
     f = data.get("file")
+    removed_name = ""
     if data.get("remove") == "1":
-        if res.terms_file:
-            (files_dir(res.id) / res.terms_file).unlink(missing_ok=True)
+        removed_name = res.terms_file
         res.terms_file = ""
     elif isinstance(f, UploadFile) and f.filename:
         content = await f.read(20 * 1024 * 1024 + 1)
@@ -936,6 +946,8 @@ async def resource_terms(request: Request, rid: int, user: User = Depends(curren
         (files_dir(res.id) / name).write_bytes(content)
         res.terms_file = name
     db.commit()
+    if removed_name:
+        _cleanup_removed_resource_files(rid, (removed_name,))
     flash(request, "Nutzungsordnung gespeichert.")
     return redirect(f"/resources/{res.id}/edit#bedingungen")
 
