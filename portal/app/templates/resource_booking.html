@@ -10,17 +10,35 @@
   {% if can_edit_contact %}<a class="btn btn-outline-secondary" href="/resources/bookings/{{ b.id }}/kontakt">Kontaktdaten korrigieren</a>{% endif %}
   {% if level >= 3 and not native_price_locked and b.status in ('unconfirmed', 'requested', 'confirmed') %}<a class="btn btn-primary" href="/resources/bookings/{{ b.id }}/edit"><i class="fa-solid fa-pen me-1"></i>Ändern / verschieben</a>{% endif %}
 {% endcall %}
+{% include "_res_payment_terms_status.html" %}
+{% if priority_decision %}<section class="card mb-3" aria-labelledby="priority-decision"><div class="card-body"><h2 id="priority-decision" class="h5">Dokumentierte Vorrangentscheidung</h2>
+<dl class="row small mb-0"><dt class="col-sm-4">Fundstelle</dt><dd class="col-sm-8">{{priority_decision.source_locator}}</dd>
+<dt class="col-sm-4">Entscheidungsstelle</dt><dd class="col-sm-8">{{priority_decision.authority}}</dd>
+<dt class="col-sm-4">Nachweis</dt><dd class="col-sm-8">{{priority_decision.reference}}</dd>
+<dt class="col-sm-4">Interne Begründung</dt><dd class="col-sm-8">{{priority_decision.reason}}</dd>
+<dt class="col-sm-4">Dokumentiert am</dt><dd class="col-sm-8">{{priority_decision.at | local('%d.%m.%Y %H:%M')}} Uhr</dd></dl></div></section>{% endif %}
 {% if native_price_locked %}<p class="alert alert-info">Der geprüfte Buchungspreis ist dokumentiert. Termin, Raum und Tarif lassen sich nicht mit dem Standardeditor neu berechnen. Kontaktdaten können getrennt korrigiert werden.</p>{% endif %}
-{% if native_price_checks | length > 1 %}
+{% if native_price_checks %}
 <section class="card mb-4" aria-labelledby="locked-price-sources"><div class="card-body">
   <h2 class="h5" id="locked-price-sources">Belegte Grundmiete je Nutzungstag</h2>
-  <ul class="mb-0">{% for row in native_price_checks %}<li>{{ row.day }} · {{ row.usage }} · {{ money(row.amount_cents) }} · {{ row.source_locator }}</li>{% endfor %}</ul>
+  <ul class="mb-0">{% for row in native_price_checks %}<li>{{ row.day }} · {{ row.usage }} · {% if deferred_rent %}Nach tatsächlichem Eintritt separat festzusetzen{% else %}{{ money(row.amount_cents) }}{% endif %} · {{ row.source_locator }}</li>{% endfor %}</ul>
+  {% if individual_evidence and individual_evidence.decision %}<p><strong>Belegte Einzelfallentscheidung:</strong> {{individual_evidence.decision.authority}} · {{individual_evidence.decision.reference}} · {{individual_evidence.decision.reason}}</p>{% endif %}
+  {% if day_window_label %}<p class="small">{{day_window_label}}</p>{% endif %}
+  {% with rule_extra_sources=extra_rule_evidence %}{% include "_res_rule_extra_sources.html" %}{% endwith %}
+  {% if deposit_evidence and deposit_evidence.selected %}<p class="mt-2 mb-0"><strong>Kaution:</strong> {{money(deposit_evidence.amount_cents)}} · {{deposit_evidence.day}} · {{deposit_evidence.selected.source_locator}}</p>
+  {% if deposit_evidence.decision %}<p class="small">{{"Angeordnet" if deposit_evidence.decision.state=="ordered" else "Ausdrücklich nicht angeordnet"}} · {{deposit_evidence.decision.authority}} · {{deposit_evidence.decision.reference}} · {{deposit_evidence.decision.reason}}</p>{% endif %}
+  {% endif %}
+  {% if quota_proof %}<p class="small"><strong>Jahresfreikontingent {{quota_proof.year}}:</strong> {{quota_proof.policy.source_locator}} · eine Freinutzung {% if open_period_draft %}nach Übernahme reserviert{% else %}für diese Anfrage dokumentiert{% endif %}.</p>{% endif %}
+  {% if periodic_proof %}<p class="small"><strong>Vertragsgebühr separat:</strong> {{money(periodic_proof.period_amount_cents)}} pro {{'Monat' if periodic_proof.unit=='month' else 'Jahr'}} · {{periodic_proof.source_locator}}.</p>{% endif %}
+  {% with event_evidence=event_price_evidence %}{% include "_res_participant_summary.html" %}{% endwith %}
+  {% include "_res_notice_proof.html" %}
 </div></section>
 {% endif %}
 {% if open_period_draft and level >= 3 %}
 <section class="card mb-4" aria-labelledby="period-draft-actions"><div class="card-body">
   <h2 class="h5" id="period-draft-actions">Interner Mehrtagesentwurf</h2>
   <p>Der Preis ist dokumentiert. Der Entwurf reserviert keinen Termin und kann weder bestätigt noch abgerechnet werden.</p>
+  <p><a class="btn btn-primary" href="/resources/bookings/{{b.id}}/uebernehmen">Verfügbarkeit und Übernahme prüfen</a></p>
   <form method="post" action="/resources/bookings/{{ b.id }}/decide"><input type="hidden" name="csrf" value="{{ csrf }}">
     <label class="form-label" for="period-draft-message">Interner Vermerk (optional)</label>
     <textarea class="form-control mb-2" id="period-draft-message" name="message" rows="2"></textarea>
@@ -33,7 +51,20 @@
   <h2 class="h5"><i class="fa-solid fa-hourglass-half me-1"></i>Anfrage entscheiden</h2>
   <form method="post" action="/resources/bookings/{{ b.id }}/decide"><input type="hidden" name="csrf" value="{{ csrf }}">
     <textarea class="form-control mb-2" name="message" rows="2" placeholder="Mitteilung an {{ b.name }} (optional, z. B. Schlüsselübergabe am Freitag 16 Uhr)"></textarea>
-    <div class="d-flex gap-2"><button class="btn btn-success" name="accept" value="1" type="submit"><i class="fa-solid fa-check me-1"></i>Bestätigen{% if b.total_cents %} und Zahlung anfordern{% endif %}</button>
+    {% if proof_required %}
+    <fieldset class="border rounded p-3 mb-3"><legend class="h6">Tarifberechtigung prüfen</legend>
+      {% if proof_receipt %}
+      <p class="small">{{proof_receipt.tariff_name}} · {{proof_receipt.tariff_description}}</p>
+      {% if proof_receipt.paper %}<p class="small"><strong>Interner Aktennachweis:</strong> {{proof_receipt.paper.reference}} · {{proof_receipt.paper.description}}</p>{% endif %}
+      <ul class="small">{% for f in proof_receipt.files %}<li><a href="/resources/bookings/{{b.id}}/files/{{f.file}}">{{f.name}}</a></li>{% endfor %}</ul>
+      <input type="hidden" name="proof_digest" value="{{proof_receipt.digest}}">
+      <div class="form-check mb-2"><input class="form-check-input" id="proof-checked" name="proof_checked" value="1" type="checkbox"><label class="form-check-label" for="proof-checked">Die eingereichten Nachweise belegen die gewählte Tarifgruppe.</label></div>
+      <label class="form-label" for="proof-reason">Begründung (nur intern)</label>
+      <textarea class="form-control" id="proof-reason" name="proof_reason" maxlength="500" rows="2"></textarea>
+      {% else %}<p class="alert alert-warning mb-0">Nachweis fehlt oder wurde verändert. Eine Bestätigung ist nicht möglich.</p>{% endif %}
+    </fieldset>
+    {% endif %}
+    <div class="d-flex gap-2"><button class="btn btn-success" name="accept" value="1" type="submit" {% if proof_required and not proof_receipt %}disabled{% endif %}><i class="fa-solid fa-check me-1"></i>Bestätigen{% if b.total_cents %} und Zahlung anfordern{% endif %}</button>
       <button class="btn btn-outline-danger" name="accept" value="0" type="submit" data-confirm-title="Anfrage ablehnen?" data-confirm="{{ b.name }} bekommt eine Mail mit Ihrer Mitteilung." data-confirm-button="Ablehnen"><i class="fa-solid fa-xmark me-1"></i>Ablehnen</button></div>
   </form></div></div>
 {% endif %}
@@ -57,12 +88,23 @@
       <dt class="col-sm-4">Gebucht von</dt><dd class="col-sm-8">{{ b.name }}{% if b.email %} · <a href="mailto:{{ b.email }}">{{ b.email }}</a>{% endif %}{% if b.phone %} · <a href="tel:{{ b.phone }}">{{ b.phone }}</a>{% endif %}{% if b.street %}<br>{{ b.street }}, {{ b.zip }} {{ b.city }}{% endif %}
         {% if b.person_id %}<br><a href="/dms/persons/{{ b.person_id }}"><i class="fa-regular fa-circle-user me-1"></i>Personenseite</a>{% endif %}</dd>
       {% for q in questions %}<dt class="col-sm-4">{{ q.title }}</dt><dd class="col-sm-8">{% set v = answers.get(q.id) %}{% if q.type == 'file' and v %}{% for f in v %}<a href="/resources/bookings/{{ b.id }}/files/{{ f.file }}"><i class="fa-solid fa-paperclip me-1"></i>{{ f.name }}</a><br>{% endfor %}{% else %}{{ display(q, v) or '–' }}{% endif %}</dd>{% endfor %}
-      {% if answers.proof %}<dt class="col-sm-4">Nachweis</dt><dd class="col-sm-8">{% for f in answers.proof %}<a href="/resources/bookings/{{ b.id }}/files/{{ f.file }}"><i class="fa-solid fa-paperclip me-1"></i>{{ f.name }}</a><br>{% endfor %}</dd>{% endif %}
+      {% if tariff_proof.review %}<dt class="col-sm-4">Tarifberechtigung festgestellt</dt><dd class="col-sm-8">{{tariff_proof.review.actor_name}} · {{tariff_proof.review.reason}}</dd>{% endif %}
+      {% if answers.proof and (b.pricing_basis not in ("rules","native_rules","individual") or level >= 3 and b.status != "unconfirmed") %}<dt class="col-sm-4">Nachweis</dt><dd class="col-sm-8">{% for f in answers.proof %}<a href="/resources/bookings/{{ b.id }}/files/{{ f.file }}"><i class="fa-solid fa-paperclip me-1"></i>{{ f.name }}</a><br>{% endfor %}</dd>{% endif %}
       {% endif %}
     </dl></div>
-      {% if lines %}<table class="table table-sm small mb-0"><tbody>{% for l in lines %}<tr><td class="ps-3">{{ l.label }}</td><td class="text-end pe-3">{{ money(l.cents) }}</td></tr>{% endfor %}</tbody><tfoot><tr class="fw-semibold"><td class="ps-3">Summe</td><td class="text-end pe-3">{{ money(b.total_cents) }}</td></tr></tfoot></table>{% endif %}
+      {% if lines %}<table class="table table-sm small mb-0"><tbody>{% for l in lines if not l.deferred_rent %}<tr><td class="ps-3">{{ l.label }}</td><td class="text-end pe-3">{{ money(l.cents) }}</td></tr>{% endfor %}</tbody><tfoot><tr class="fw-semibold"><td class="ps-3">{{"Zusätzlicher Buchungsbetrag (Vertragsgebühr separat)" if b.periodic_agreement_id else "Ursprünglicher Buchungsbetrag" if actual_records else "Feststehender Betrag" if deferred_extras else "Summe"}}</td><td class="text-end pe-3">{{ money(b.total_cents) }}</td></tr></tfoot></table>{% endif %}
     </div>
 
+    {% include "_res_deferred_costs.html" %}
+    {% if cancellation %}<section class="card mt-3"><div class="card-body"><h2 class="h5">Gesonderte Absagefestsetzung</h2>
+    {% if corrections %}<p class="small">Nachträgliche Berichtigungen: {% for record in corrections %}<br>{{money(record.draft.old_fee_cents)}} → {{money(record.draft.new_fee_cents)}} · {{record.draft.reference}}{% endfor %}</p>{% endif %}
+    {% if correction_available %}<p><a class="btn btn-outline-primary" href="/resources/bookings/{{b.id}}/absage-berichtigen">Belegte Absagegebühr berichtigen</a></p>{% elif correction_error %}<p class="small text-secondary">{{correction_error}}</p>{% endif %}
+    <p>Absagegebühr: {{money(cancellation.draft.fee_cents)}}{% if cancellation_payment %} · <a href="/payments/{{cancellation_payment.id}}">Zahlung {{cancellation_payment.ref}}</a>{% endif %}</p>
+    {% if cancellation.draft.retained_cents %}<p>Einbehalten aus Zahlung: {{money(cancellation.draft.retained_cents)}}</p>{% endif %}
+    {% if refund_records %}<h3 class="h6">Erstattungen</h3><ul>{% for row in refund_records %}<li>{{row.payment_ref}} · {{money(row.amount_cents)}} · {{row.state}}{% if row.remaining is not none and row.remaining>0 %} (offen {{money(row.remaining)}}){% if row.payment and not row.payment.active_refund %}<br><a class="btn btn-outline-primary btn-sm mt-1" href="/resources/bookings/{{b.id}}/absage-erstattung/{{row.payment_id}}">Erstattung prüfen und abwickeln</a>{% endif %}{% endif %}{% for evidence in row.evidence or [] %}<br><small>Auszahlungsnachweis: {{evidence.reference}}</small>{% endfor %}</li>{% endfor %}</ul>{% endif %}
+    {% if cancellation.reason %}<p class="small">{{cancellation.reason}}</p>{% endif %}</div></section>{% endif %}
+    {% if actual_records %}<section class="card mt-3"><div class="card-body"><h2 class="h5">Separat festgesetzte Istkosten</h2>
+    <dl>{% for row in actual_records %}<dt>{{money(row.amount_cents)}} · {{row.assessment.reference}}</dt><dd>{{row.assessment.reason}}{% if row.payment %}<br><a href="/payments/{{row.payment.id}}">Zahlung {{row.payment.ref}} ansehen</a>{% elif row.assessment.collection=="monthly" %}<br>{{ "Abgerechnet über Sammelzusatzrechnung" if row.monthly_billed else "Zur Sammelzusatzrechnung vorgemerkt" }}{% else %}<br>Keine Zahlungsforderung{% endif %}</dd>{% endfor %}</dl></div></section>{% endif %}
     {% if level >= 3 and b.status == 'confirmed' %}
     {% set out = handover.get('out') %}{% set back = handover.get('back') %}
     <div class="card mb-4" id="uebergabe"><div class="card-header"><i class="fa-solid fa-key me-2"></i>Übergabe und Abnahme</div><div class="card-body row g-3 small">
@@ -76,21 +118,43 @@
       </div>
       <div class="col-md-6">
         <h3 class="h6">Abnahme / Rückgabe</h3>
-        {% if back %}<p class="mb-1"><i class="fa-solid fa-check text-success me-1"></i>{{ back.at | isodate | local }} durch {{ back.by }}{% if back.caretaker %} <span class="badge text-bg-light border">Hausmeister:in</span>{% endif %}{% if back.keep_cents %} · einbehalten {{ money(back.keep_cents) }}{% endif %}</p>{% if back.damages %}<p class="text-danger mb-1">Schäden: {{ back.damages }}</p>{% endif %}{% if back.note %}<p class="text-secondary">{{ back.note }}</p>{% endif %}
+        {% if back %}<p class="mb-1"><i class="fa-solid fa-check text-success me-1"></i>{{ back.at | isodate | local }} durch {{ back.by }}{% if back.caretaker %} <span class="badge text-bg-light border">Hausmeister:in</span>{% endif %}{% if back.keep_cents %} · {{'vorgeschlagen:' if b.pricing_basis in ('rules','native_rules') and handover.get('deposit_pending') else 'einbehalten'}} {{ money(back.keep_cents) }}{% endif %}</p>{% if back.damages %}<p class="text-danger mb-1">Schäden: {{ back.damages }}</p>{% endif %}{% if back.note %}<p class="text-secondary">{{ back.note }}</p>{% endif %}
           <p class="mb-2"><a href="/resources/bookings/{{ b.id }}/protokoll.pdf" target="_blank"><i class="fa-regular fa-file-pdf me-1"></i>Protokoll (PDF)</a></p>{% endif %}
-        {% if handover.get('deposit_pending') %}{% set pend = handover.get('deposit_pending') %}
+        {% set sourced_deposit=b.pricing_basis in ("rules","native_rules") %}
+        {% if handover.get('deposit_pending') and sourced_deposit %}
+          {% if deposit_review_error %}<p class="alert alert-warning mb-2" role="alert">{{deposit_review_error}}</p>{% endif %}
+          {% if deposit_review %}{% set d=deposit_review.draft %}
+          <form method="post" action="/resources/bookings/{{b.id}}/deposit-release" class="border rounded p-3 mb-2" aria-label="Belegte Kautionsabrechnung">
+            <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="revision" value="{{deposit_review.revision}}">
+            <h4 class="h6">Kautionsabrechnung prüfen</h4><dl class="row small"><dt class="col-7">Gezahlte Kaution</dt><dd class="col-5 text-end">{{money(d.amount_cents)}}</dd><dt class="col-7">Einbehalt</dt><dd class="col-5 text-end">{{money(d.keep_cents)}}</dd><dt class="col-7">Rückzahlung</dt><dd class="col-5 text-end">{{money(d.refund_cents)}}</dd></dl>
+            {% if deposit_review.record %}<p class="small">Die Abrechnung ist dokumentiert. Bitte den bestehenden Zahlungsstand überprüfen, nicht erneut auszahlen.</p>{% else %}
+            <label class="form-label" for="dep-release-ref">Aktenzeichen / Auszahlungsnachweis</label><input class="form-control mb-2" id="dep-release-ref" name="reference" maxlength="200" required>
+            <label class="form-label" for="dep-release-reason">Begründung der Abrechnung</label><textarea class="form-control mb-2" id="dep-release-reason" name="reason" maxlength="500" rows="2" required></textarea>
+            {% if d.refund_cents and d.method in ('cash','transfer') %}<label class="form-label" for="dep-release-at">Tatsächliche, bereits erfolgte Auszahlung</label><input class="form-control mb-2" id="dep-release-at" name="actual_datetime" type="datetime-local" required>{% elif d.refund_cents and d.method=='paypal' %}<p class="small">Mit der Bestätigung wird ein PayPal-Erstattungsauftrag ausgelöst. Das ist noch keine bestätigte Auszahlung.</p>{% endif %}
+            <p class="small">Soll sich der Einbehalt ändern, bitte die Abnahme zuerst korrigieren.</p>{% endif %}
+            <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="dep-release-confirm" name="confirm_review" value="1" required><label class="form-check-label" for="dep-release-confirm">Den genannten Betrag und die belegte Abrechnung ausdrücklich bestätigen.</label></div>
+            <button class="btn btn-primary btn-sm" type="submit">{{'Abrechnungsstand prüfen' if deposit_review.record else 'Kaution verbindlich abrechnen'}}</button>
+          </form>{% endif %}
+        {% elif handover.get('deposit_pending') %}{% set pend = handover.get('deposit_pending') %}
         <form method="post" action="/resources/bookings/{{ b.id }}/deposit-release" class="alert alert-warning py-2 mb-2"><input type="hidden" name="csrf" value="{{ csrf }}">
           <div class="fw-semibold mb-1"><i class="fa-solid fa-hand-holding-dollar me-1"></i>Kaution wartet auf Freigabe</div>
           <div class="mb-2">Abnahme durch {{ pend.by }}; Vorschlag: {{ money(pend.keep_cents) }} einbehalten, {{ money(b.deposit_cents - pend.keep_cents) }} erstatten.</div>
           <div class="input-group input-group-sm mb-2" style="max-width: 20rem"><span class="input-group-text">einbehalten</span><input class="form-control" name="keep" value="{{ '%.2f' | format(pend.keep_cents / 100) | replace('.', ',') }}" inputmode="decimal" aria-label="Einbehalt in Euro"><span class="input-group-text">€</span></div>
           <button class="btn btn-sm btn-warning" type="submit">Kaution freigeben</button></form>{% elif handover.get('deposit_released') %}<p class="small text-success mb-2"><i class="fa-solid fa-check me-1"></i>Kaution freigegeben von {{ handover.deposit_released.by }}</p>{% endif %}
+        {% if sourced_deposit and handover.get("deposit_settlement") %}{% set ds=handover.deposit_settlement %}
+        <details class="border rounded p-2 mb-2"><summary class="fw-semibold">Dokumentierter Kautionsnachweis (intern)</summary>
+          <dl class="mt-2 mb-0"><dt>Nachweis / Aktenzeichen</dt><dd class="text-break">{{ds.review.reference}}</dd><dt>Begründung</dt><dd style="white-space:pre-wrap">{{ds.review.reason}}</dd>
+          {% if ds.review.occurred_at %}<dt>Tatsächliche Auszahlung</dt><dd>{{ds.review.occurred_at | isodate | local}}</dd>{% endif %}
+          <dt>Erfasst durch</dt><dd>{{ds.review.actor}} · {{ds.review.at | isodate | local}}</dd><dt>Rückzahlung / Einbehalt</dt><dd>{{money(ds.draft.refund_cents)}} / {{money(ds.draft.keep_cents)}}</dd></dl>
+        </details>{% endif %}
+        {% if not (sourced_deposit and handover.get("deposit_settlement")) %}
         <form method="post" action="/resources/bookings/{{ b.id }}/handover"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="part" value="back">
-          <div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="deposit_defer" value="1" id="deposit-defer"><label class="form-check-label" for="deposit-defer">Kaution noch nicht ausgezahlt – Rückzahlung später separat erfassen</label></div>
+          {% if not sourced_deposit %}<div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="deposit_defer" value="1" id="deposit-defer"><label class="form-check-label" for="deposit-defer">Kaution noch nicht ausgezahlt – Rückzahlung später separat erfassen</label></div>{% endif %}
           <textarea class="form-control form-control-sm mb-1" name="damages" rows="2" placeholder="Schäden / Mängel (leer = keine)"></textarea>
           <input class="form-control form-control-sm mb-1" name="note" placeholder="Notiz">
           {% if b.deposit_cents %}<div class="input-group input-group-sm mb-1"><span class="input-group-text">Von {{ money(b.deposit_cents) }} Kaution einbehalten</span><input class="form-control" name="keep" value="0,00" inputmode="decimal" aria-label="Einbehalten in Euro"><span class="input-group-text">€</span></div>
-          <div class="form-text mb-1">Der Rest wird erstattet (bei PayPal automatisch).</div>{% endif %}
-          <button class="btn btn-sm btn-outline-primary" type="submit" {% if handover.get('deposit_done') %}data-confirm="Die Kaution wurde schon erstattet. Abnahme trotzdem erneut speichern?"{% endif %}>Abnahme festhalten</button></form>
+          <div class="form-text mb-1">{{ 'Vorschlag; die Kaution wird danach gesondert mit Nachweis abgerechnet.' if sourced_deposit else 'Der Rest wird erstattet (bei PayPal automatisch).' }}</div>{% endif %}
+          <button class="btn btn-sm btn-outline-primary" type="submit" {% if handover.get('deposit_done') %}data-confirm="Die Kaution wurde schon erstattet. Abnahme trotzdem erneut speichern?"{% endif %}>Abnahme festhalten</button></form>{% endif %}
       </div>
     </div></div>
     {% endif %}
@@ -102,7 +166,7 @@
 
   <div class="col-12 col-xl-4">
     {% include "_payment_box.html" %}
-    {% if deposit_box.pay_p %}{% with pay_p=deposit_box.pay_p, pay_manage=deposit_box.pay_manage, pay_next=deposit_box.pay_next %}{% include "_payment_box.html" %}{% endwith %}{% endif %}
+    {% if deposit_box.pay_p %}{% with pay_p=deposit_box.pay_p, pay_manage=deposit_box.pay_manage, pay_next=deposit_box.pay_next, pay_terms_protected=deposit_box.pay_terms_protected, pay_rule_protected=deposit_box.pay_rule_protected, pay_contact_mismatch=deposit_box.pay_contact_mismatch, pay_claim_invalid=deposit_box.pay_claim_invalid %}{% include "_payment_box.html" %}{% endwith %}{% endif %}
     {% if extra_payments %}<div class="card mb-4"><div class="card-header small"><i class="fa-solid fa-receipt me-2"></i>Weitere Zahlungen</div><ul class="list-group list-group-flush small">{% for p in extra_payments %}<li class="list-group-item d-flex gap-2"><a class="flex-grow-1" href="/payments/{{ p.id }}">{{ p.ref }} – {{ p.purpose }}</a><span>{{ money(p.amount_cents) }}</span><span class="badge text-bg-{{ pay_statuses[p.status][1] }}">{{ pay_statuses[p.status][0] }}</span></li>{% endfor %}</ul></div>{% endif %}
     {% if level >= 3 %}
     <div class="card mb-4"><div class="card-header"><i class="fa-solid fa-note-sticky me-2"></i>Verlauf und Notizen</div><div class="card-body small">
@@ -112,7 +176,9 @@
     {% if not period_draft %}
     <div class="card mb-4"><div class="card-body small"><label class="form-label fw-semibold" for="mlink">Link der buchenden Person</label>
       <div class="input-group input-group-sm"><input class="form-control" id="mlink" value="{{ manage_link }}" readonly><button class="btn btn-outline-secondary" type="button" data-copy="#mlink" aria-label="Kopieren"><i class="fa-regular fa-copy"></i></button>{{ m.qr_button(manage_link, "Buchung " ~ b.ref) }}</div></div></div>
-    {% if b.status in ('unconfirmed', 'requested', 'confirmed') %}
+    {% if b.status in ('unconfirmed','requested','confirmed') and b.pricing_basis in ('rules','native_rules') %}
+    <a class="btn btn-outline-danger" href="/resources/bookings/{{b.id}}/absage-pruefen">Absage und Gebühren prüfen</a>
+    {% elif b.status in ('unconfirmed', 'requested', 'confirmed') %}
     <form method="post" action="/resources/bookings/{{ b.id }}/cancel" class="card border-danger-subtle"><div class="card-body small"><input type="hidden" name="csrf" value="{{ csrf }}">
       <label class="form-label fw-semibold" for="c-reason">Stornieren</label>
       <textarea class="form-control form-control-sm mb-2" id="c-reason" name="reason" rows="2" placeholder="Grund (geht per Mail an {{ b.name }})"></textarea>

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Absage prüfen{% endblock %}
+{% block content %}
+<div class="mx-auto" style="max-width:48rem">
+  <h1 class="h3">Absage und Gebühren prüfen</h1>
+  <p>{{b.resource.name}} · {{b.ref}} · {{b.title}}</p>
+  {% if error %}<p class="alert alert-warning" role="alert">{{error}}</p>{% endif %}
+  {% if draft %}
+  <section class="card"><div class="card-body">
+    <h2 class="h5">Geprüfter Absagestand</h2>
+    {% if draft.row %}<p>Fundstelle: {{draft.row.source_locator}}.</p>{% else %}<p>Unbestätigte Anfrage – keine Absagegebühr.</p>{% endif %}
+    <dl>{% for row in draft.fees %}<div class="d-flex justify-content-between gap-2"><dt>{{row.label}}<br><small>{{row.source_locator}}</small></dt><dd class="text-nowrap">{{money(row.cents)}}</dd></div>{% endfor %}</dl>
+    <p class="h5">Festzusetzende Absagegebühr: {{money(draft.fee_cents)}}</p>
+    {% if draft.retained_cents %}<p>Einbehalt aus bereits bezahltem Nutzungsentgelt: {{money(draft.retained_cents)}}.</p>{% endif %}
+    {% if draft.due_date and draft.get('new_due_cents',draft.fee_cents)>0 %}<p>Neue offene Forderung: {{money(draft.get('new_due_cents',draft.fee_cents))}} · fällig am {{draft.due_date}}.</p>{% endif %}
+    {% if draft.payment and draft.payment.status=="open" or draft.deposit_payment and draft.deposit_payment.status=="open" %}<p>Geprüfte offene bisherige Forderungen werden aufgehoben.</p>{% endif %}
+    {% if draft.refund_plan %}<div class="alert alert-info"><strong>Noch abzuwickelnde Erstattungen:</strong><ul class="mb-1">{% for row in draft.refund_plan %}<li>{{row.payment_ref}}: {{money(row.amount_cents)}}</li>{% endfor %}</ul>Die Absage löst noch keine Auszahlung aus. Der Kassenabgleich erfolgt separat.</div>{% endif %}
+    <p>Die Absage wird verbindlich gespeichert, der ursprüngliche Buchungspreis bleibt dokumentiert.</p>
+    <form method="post" action="/resources/bookings/{{b.id}}/cancel">
+      <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="cancel_revision" value="{{revision}}">
+      <label class="form-label" for="cancel-reason">Absagegrund (Mitteilung an die buchende Person)</label>
+      <textarea class="form-control mb-3" id="cancel-reason" name="reason" maxlength="1000" rows="2"></textarea>
+      <div class="form-check mb-3"><input class="form-check-input" id="confirm-cancel" name="confirm_cancel" value="1" type="checkbox" required><label class="form-check-label" for="confirm-cancel">Ich bestätige die Absage und den geprüften Gebührenstand.</label></div>
+      <button class="btn btn-danger btn-lg" type="submit">Absage festsetzen</button>
+    </form>
+  </div></section>
+  {% endif %}
+  <a class="btn btn-outline-secondary mt-3" href="/resources/bookings/{{b.id}}">Zurück zur Buchung</a>
+</div>
+{% endblock %}

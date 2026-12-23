@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Istkosten festsetzen{% endblock %}
+{% block content %}
+<div class="mx-auto" style="max-width:48rem">
+  <h1 class="h3">Istkosten nach Nutzung festsetzen</h1>
+  <p>{{b.resource.name}} · {{b.ref}} · {{b.title}}</p>
+  {% if error %}<p class="alert alert-warning" role="alert">{{error}}</p>{% endif %}
+  {% if item %}
+  {% set base="/resources/bookings/" ~ b.id ~ "/istkosten/" ~ eid %}
+  <section class="card mb-4"><div class="card-body">
+  <h2 class="h5">{{item.name}}</h2>
+  <p>Fundstelle: {{item.source_locator}}<br>{% if item.actual.method=="meter" %}Belegter Satz: {{money(item.actual.rate_cents)}} je {{item.actual.unit}}{% elif item.actual.method=="tickets" %}{{item.actual.percent}} % je Eintrittspreis, mindestens {{money(item.actual.minimum_cents)}} pro Person; Freikarten {{'zählen' if item.actual.count_free else 'sind ausgenommen'}}{% else %}Nachgewiesener tatsächlicher Rechnungsaufwand{% endif %}</p>
+  <p class="small text-secondary">Der ursprüngliche Buchungspreis und die Kaution bleiben unverändert. Eine zusätzliche Forderung entsteht erst nach ausdrücklicher Festsetzung.</p>
+  <form method="post" action="{{base}}/pruefen" class="row g-3">
+    <input type="hidden" name="csrf" value="{{csrf}}">
+    {% if item.actual.method=="meter" %}
+    <div class="col-sm-6"><label class="form-label" for="actual-start">Anfangszählerstand ({{item.actual.unit}})</label><input id="actual-start" name="reading_start" class="form-control" inputmode="decimal" value="{{raw.get('reading_start','')}}" required></div>
+    <div class="col-sm-6"><label class="form-label" for="actual-end">Endzählerstand ({{item.actual.unit}})</label><input id="actual-end" name="reading_end" class="form-control" inputmode="decimal" value="{{raw.get('reading_end','')}}" required></div>
+    {% elif item.actual.method=="tickets" %}
+    <div class="col-12"><h3 class="h6">Tatsächliche Eintritte je Preisgruppe</h3><p class="small">Je Eintrittspreis eine Gruppe erfassen; Freikarten haben den Eintrittspreis 0,00 €.</p></div>
+    {% for i in range(1,9) %}
+    <div class="col-6"><label class="form-label" for="ticket-qty-{{i}}">Anzahl Gruppe {{i}}</label><input id="ticket-qty-{{i}}" name="ticket_qty_{{i}}" class="form-control" type="number" min="1" max="100000" value="{{raw.get('ticket_qty_' ~ i,'')}}"></div>
+    <div class="col-6"><label class="form-label" for="ticket-price-{{i}}">Eintritt € Gruppe {{i}}</label><input id="ticket-price-{{i}}" name="ticket_price_{{i}}" class="form-control" inputmode="decimal" value="{{raw.get('ticket_price_' ~ i,'')}}"></div>
+    {% endfor %}
+    {% else %}
+    <div class="col-12"><label class="form-label" for="actual-amount">Tatsächlicher Aufwand in Euro</label><input id="actual-amount" name="amount" class="form-control" inputmode="decimal" value="{{raw.get('amount','')}}" required></div>
+    {% endif %}
+    <div class="col-12"><label class="form-label" for="actual-ref">Nachweis / Aktenzeichen</label><input id="actual-ref" name="reference" maxlength="200" class="form-control" value="{{raw.get('reference','')}}" required></div>
+    <div class="col-12"><label class="form-label" for="actual-reason">Begründung und geprüfter Aufwand</label><textarea id="actual-reason" name="reason" maxlength="500" rows="3" class="form-control" required>{{raw.get('reason','')}}</textarea></div>
+    {% if b.billing=="monthly" %}
+    <div class="col-md-6"><label class="form-label" for="actual-collection">Abrechnungsart (bei positivem Betrag)</label><select class="form-select" id="actual-collection" name="collection"><option value="">Bitte ausdrücklich auswählen</option><option value="separate" {{'selected' if raw.get('collection')=='separate'}}>Separate Einzelforderung</option><option value="monthly" {{'selected' if raw.get('collection')=='monthly'}}>Gesonderte Sammelzusatzrechnung</option></select></div>
+    <div class="col-md-6"><label class="form-label" for="actual-month">Belegter Abrechnungsmonat (nur Sammelzusatzrechnung)</label><input id="actual-month" name="billing_month" type="month" class="form-control" value="{{raw.get('billing_month','')}}"></div>
+    {% endif %}
+    <div class="col-sm-6"><label class="form-label" for="actual-due">Fällig am (nur bei positivem Betrag)</label><input id="actual-due" name="due_date" type="date" min="{{today}}" class="form-control" value="{{raw.get('due_date','')}}"></div>
+    <div class="col-sm-6"><label class="form-label" for="actual-due-reason">Rechtsgrundlage der Fälligkeit</label><input id="actual-due-reason" name="due_reason" maxlength="200" class="form-control" value="{{raw.get('due_reason','')}}"></div>
+    <div class="col-12"><div class="form-check"><input class="form-check-input" id="actual-zero" type="checkbox" name="zero_confirm" value="1" {{'checked' if raw.get('zero_confirm')=='1'}}><label class="form-check-label" for="actual-zero">Nur bei nachgewiesenem Nullbetrag: Es sind tatsächlich keine festzusetzenden Kosten entstanden.</label></div></div>
+    <div class="col-12"><button class="btn btn-primary" type="submit">Istkosten prüfen</button></div>
+  </form></div></section>
+  {% if draft %}
+  <section class="card"><div class="card-body"><h2 class="h5">Geprüfte Festsetzung</h2>
+    <p>{% if item.actual.method=="meter" %}Verbrauch: {{quantity_text(draft.basis.consumed_milli)}} {{item.actual.unit}} × {{money(item.actual.rate_cents)}}{% elif item.actual.method=="tickets" %}Tatsächliche Eintritte: {{draft.basis.visitors}}{% else %}Nachgewiesener Rechnungsaufwand{% endif %}</p>
+    {% if item.actual.method=="tickets" %}<table class="table table-sm"><thead><tr><th>Anzahl</th><th>Eintritt</th><th>Gebühr je Person</th><th>Summe</th></tr></thead><tbody>{% for group in draft.basis.groups %}<tr><td>{{group.qty}}</td><td>{{money(group.price_cents)}}</td><td>{{money(group.per_person_cents)}}</td><td>{{money(group.amount_cents)}}</td></tr>{% endfor %}</tbody></table>{% endif %}
+    <p class="h5">Festzusetzender Betrag: {{money(draft.amount_cents)}}</p>
+    {% if draft.collection=="monthly" %}<p class="alert alert-info">Vormerkung zur getrennten Sammelzusatzrechnung {{draft.monthly.month}}. Noch keine Zahlungsforderung oder E-Mail.</p>{% endif %}
+    <dl><dt>Nachweis</dt><dd>{{draft.reference}} · {{draft.reason}}</dd>
+      {% if draft.amount_cents %}<dt>Fälligkeit</dt><dd>{{draft.due_date}} · {{draft.due_reason}}</dd><dt>Zahlungspflichtige Person</dt><dd>{{draft.payer_name}}{% if draft.payer_email %} · {{draft.payer_email}}{% endif %}</dd>{% else %}<dt>Nullbetrag</dt><dd>Keine Zahlung wird angelegt.</dd>{% endif %}</dl>
+    <form method="post" action="{{base}}/festsetzen"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="assessment_revision" value="{{revision}}">
+      {% for key,value in raw.items() %}<input type="hidden" name="{{key}}" value="{{value}}">{% endfor %}
+      <div class="form-check mb-3"><input class="form-check-input" id="actual-confirm" name="confirm_assessment" value="1" type="checkbox" required><label class="form-check-label" for="actual-confirm">Ich habe den Nachweis, den Betrag und die Fälligkeit geprüft und bestätige die gesonderte Festsetzung.</label></div>
+      <button class="btn btn-primary btn-lg" type="submit">{{"Istkosten festsetzen und Sammelzusatzrechnung vormerken" if draft.collection=="monthly" else "Istkosten festsetzen und Zahlungsforderung anlegen" if draft.amount_cents else "Nachgewiesenen Nullbetrag dokumentieren"}}</button>
+    </form>
+  </div></section>
+  {% endif %}
+  {% endif %}
+  <a class="btn btn-outline-secondary mt-3" href="/resources/bookings/{{b.id}}">Zurück zur Buchung</a>
+</div>
+{% endblock %}

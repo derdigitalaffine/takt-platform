@@ -10,7 +10,7 @@ from fastapi import Depends, Form, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 from starlette.datastructures import UploadFile  # das liefert request.form() (nicht fastapi.UploadFile)
-from sqlalchemy import or_, select, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -55,7 +55,7 @@ def _booking(db, bid: int, user: User, need: int) -> tuple[ResourceBooking, int]
     if b is None:
         raise HTTPException(404, "Buchung nicht gefunden.")
     _, lvl = _res(db, b.resource_id, user, need)
-    if b.status in rs.PRICE_DRAFT_STATES and lvl < 3:
+    if b.status in rs.NO_SETTLEMENT_STATES and lvl < 3:
         raise HTTPException(404, "Buchung nicht gefunden.")
     return b, lvl
 
@@ -176,10 +176,10 @@ def resource_detail(request: Request, rid: int, user: User = Depends(current_use
                                                         ResourceBooking.ends_at > utcnow())
                           .order_by(ResourceBooking.starts_at).limit(50)).all()
     waits = db.scalars(select(ResourceWait).where(ResourceWait.resource_id == res.id,
-                                                  ResourceWait.status.in_(("waiting", "offered", "unconfirmed")))
+                                                  ResourceWait.status.in_(("waiting", "offered", "unconfirmed", "priority")))
                        .order_by(ResourceWait.starts_at, ResourceWait.created_at)).all() if lvl >= 2 else []
     return render(request, "resource.html", user, res=res, level=lvl, upcoming=upcoming, statuses=rs.STATUSES,
-                  waits=waits, wait_statuses=res_wait.STATUSES, wait_when=res_wait.when,
+                  waits=waits, wait_statuses=res_wait.STATUSES, wait_when=res_wait.when, wait_priority=res_wait.is_priority,
                   when=rs.when_text, unit_label=rs.unit_label, unit_ids=rs.unit_ids, money=pay.money,
                   share_levels=sh.LEVELS["resource"], users=_users(db) if lvl == 4 else [],
                   groups=_groups(db) if lvl == 4 else [], public_link=f"{links.base('resources')}/r/{res.slug}")
@@ -229,7 +229,7 @@ def resource_edit(request: Request, rid: int, user: User = Depends(current_user)
                      "needs_proof": t.needs_proof, "price_rule_linked": t.id in ruled_tariffs,
                      "bundle_price_rule_linked": t.id in bundled_tariffs}
                     for t in res.tariffs],
-        "extras": [{"id": x.id, "name": x.name, "description": x.description, "price": rs.money_input(x.price_cents), "per": x.per,
+        "extras": [{"id": x.id, "name": x.name, "description": x.description, "price": (rs.money_input(x.price_cents) or "0,00") if res.price_rule_mode=="rules" and x.per!="tier" else rs.money_input(x.price_cents), "per": x.per,
                     "stock": x.stock, "max_qty": x.max_qty, "mandatory": x.mandatory, "active": x.active, "per_n": x.per_n or "",
                     "tiers": rs.tiers_text(rs.tiers(x)), "min": rs.money_input(x.min_cents), "max": rs.money_input(x.max_cents),
                     "cancel_rule": x.cancel_rule, "cancel_days": x.cancel_days or ""} for x in res.extras],
@@ -327,11 +327,12 @@ def _price_rule_page(request, db, user, res, rules, *, selected=None, probe=None
                                                           "valid_until", "source_locator")},
             "tariff_id": str(selected.tariff_id), "source": f"{selected.law_id}:{selected.source_anchor}",
             "amount": rs.money_input(selected.amount_cents) if selected.state == "fixed" else "",
+            **price_rules.policies.form_values(selected.policy_json),
         }
     return render(request, "resource_price_rules.html", user, res=res, rules=rules, selected=selected, form=draft,
                   rooms=rooms, sources=sources, error=error, probe=probe or {}, probe_error=probe_error, quote=preview,
                   booking_base=booking_base, comparison=comparison, applied_rent=applied_rent,
-                  states=price_rules.STATES, tariffs={tariff.id: tariff.name for tariff in res.tariffs},
+                  states=price_rules.EDITOR_STATES, extra_choices={str(x.id):x.name for x in res.extras if x.active}, tariffs={tariff.id: tariff.name for tariff in res.tariffs},
                   statuses={row.id: price_rules.row_status(row, sources, rooms, fingerprints=fingerprints)
                             for row in rules},
                   money=pay.money)
@@ -344,12 +345,20 @@ async def resource_price_rule_save(request: Request, rid: int, user: User = Depe
     raw = await request.form()
     # Eine Datei kann kein Preisregel-Feld sein.
     data = {key: value for key, value in raw.items() if isinstance(value, str)}
+    if any(len(raw.getlist(key)) != 1 for key in raw):
+        raise HTTPException(422, "Bitte jedes Preisfeld genau einmal ausfüllen.")
+    db.execute(update(Resource).where(Resource.id == rid).values(id=Resource.id).execution_options(synchronize_session=False))
+    db.expire(res)
+    res, _ = _res(db, rid, user, 3)
     rules = price_rules.list_rules(db, res)
     rule_id = data.get("rule_id", "")
     selected = next((row for row in rules if str(row.id) == rule_id), None)
     if rule_id and selected is None:
         raise HTTPException(404, "Preisregel nicht gefunden.")
     if data.get("action") == "delete" and selected is not None:
+        if selected.policy_json and data.get("policy_revision") != price_rules.policies.digest(selected.policy_json):
+            db.rollback()
+            return _price_rule_page(request, db, user, res, rules, selected=selected, error="Die komplexe Preisregel wurde inzwischen geändert. Bitte neu öffnen.")
         db.delete(selected)
         db.commit()
         flash(request, "Preisregel entfernt. Buchungspreise sind unverändert.", "success")
@@ -376,6 +385,7 @@ async def resource_price_rule_save(request: Request, rid: int, user: User = Depe
 BUNDLE_PRICE_PATH = "/resources/{rid:int}/raumbuendelpreise"
 BUNDLE_PRICE_FIELDS = {"tariff_id", "usage", "state", "amount", "valid_from", "valid_until",
                        "source", "source_locator"}
+BUNDLE_POLICY_FIELDS = price_rules.policies.POLICY_FORM_KEYS
 
 
 def _bundle_price_page(request, db, user, res, *, data=None, selected_rooms=(), error="", probe=None):
@@ -402,23 +412,25 @@ def _bundle_price_page(request, db, user, res, *, data=None, selected_rooms=(), 
         rooms = bundles[rule.bundle_id]
         source_url = price_rules.current_source(rule, sources, fingerprints=fingerprints) if rooms else ""
         saved.append({"rule": rule, "rooms": rooms, "source_url": source_url,
+                      "policy_revision": price_rules.policies.digest(rule.policy_json),
                       "status": ("Raumbündel erneut prüfen" if not rooms else
                                  "Rechtsquelle erneut prüfen" if not source_url else
-                                 price_rules.STATES.get(rule.state, "Manuell prüfen"))})
+                                 price_rules.row_status(rule, sources, {rule.room_key}, fingerprints=fingerprints))})
     choices = {key: " + ".join(rooms) for key, rooms in bundles.items() if rooms}
     outcome = None
     if probe:
         try:
             keys = {"bundle", "tariff_id", "usage", "am"}
-            if (set(probe) != keys or any(len(probe.getlist(key)) != 1 for key in keys)
+            allowed = keys | {"bis", "folge_nutzung"}
+            if (not keys <= set(probe) <= allowed or any(len(probe.getlist(key)) != 1 for key in probe)
                     or not re.fullmatch(r"[1-9][0-9]{0,18}", probe["bundle"])
-                    or len(probe["usage"]) > 80):
-                raise ValueError("Bitte genau ein Bündel, eine Tarifgruppe, eine Nutzungsart und einen Tag wählen.")
-            outcome = price_rules.probe_bundle_day(db, res, int(probe["bundle"]), dict(probe), sources)
+                    or any(len(probe.get(key, "")) > 80 for key in ("usage", "folge_nutzung"))):
+                raise ValueError("Bitte genau ein Bündel, eine Tarifgruppe, eine Nutzungsart und einen gültigen Zeitraum wählen.")
+            outcome = price_rules.probe_bundle_days(db, res, int(probe["bundle"]), dict(probe), sources)
         except ValueError as exc:
             outcome = {"label": str(exc)}
     response = render(request, "resource_bundle_prices.html", user, res=res, room_names=names,
-                      tariffs=tariff_names, sources=sources, saved=saved, states=price_rules.STATES,
+                      tariffs=tariff_names, sources=sources, saved=saved, states=price_rules.EDITOR_STATES, extra_choices={str(x.id):x.name for x in res.extras if x.active},
                       data=data or {}, selected_rooms=selected_rooms, error=error, money=pay.money,
                       bundle_choices=choices, bundle_probe=probe or {}, bundle_outcome=outcome)
     response.headers["Cache-Control"] = "no-store"
@@ -439,20 +451,21 @@ async def resource_bundle_prices_save(request: Request, rid: int, user: User = D
                                      db: Session = Depends(get_db)):
     res, _ = _res(db, rid, user, 3)
     raw = await request.form()
-    fields = {key: value for key, value in raw.items() if isinstance(value, str) and key in BUNDLE_PRICE_FIELDS}
+    fields = {key: value for key, value in raw.items() if isinstance(value, str) and key in BUNDLE_PRICE_FIELDS | BUNDLE_POLICY_FIELDS}
     room_values = raw.getlist("rooms")
     selected = {value for value in room_values if isinstance(value, str)}
     deleting = "remove_rule" in raw
     try:
         if deleting:
             value = raw.get("remove_rule")
-            if (set(raw) != {"csrf", "remove_rule"} or len(raw.getlist("remove_rule")) != 1
+            if (not {"csrf","remove_rule"} <= set(raw) <= {"csrf","remove_rule","policy_revision"} or len(raw.getlist("remove_rule")) != 1
                     or not isinstance(value, str) or not re.fullmatch(r"[1-9][0-9]{0,18}", value)
                     or int(value) >= 2**63):
                 raise ValueError("Bitte genau eine vorhandene Bündelpreisregel wählen.")
         else:
-            if (set(raw) != BUNDLE_PRICE_FIELDS | {"csrf", "rooms"} or set(fields) != BUNDLE_PRICE_FIELDS
-                    or any(len(raw.getlist(key)) != 1 for key in BUNDLE_PRICE_FIELDS)):
+            if (not BUNDLE_PRICE_FIELDS | {"csrf", "rooms"} <= set(raw) <= BUNDLE_PRICE_FIELDS | BUNDLE_POLICY_FIELDS | {"csrf", "rooms"}
+                    or not BUNDLE_PRICE_FIELDS <= set(fields)
+                    or any(len(raw.getlist(key)) != 1 or key not in fields for key in set(raw) - {"csrf","rooms"})):
                 raise ValueError("Bitte eine Regel mit genau einer Angabe je Preisfeld ausfüllen.")
             if "laws" not in enabled_modules():
                 raise ValueError("Für Bündelpreise muss das Ortsrecht verfügbar sein.")
@@ -473,6 +486,8 @@ async def resource_bundle_prices_save(request: Request, rid: int, user: User = D
             ))
             if rule is None:
                 raise HTTPException(404, "Bündelpreisregel nicht gefunden.")
+            if rule.policy_json and raw.get("policy_revision") != price_rules.policies.digest(rule.policy_json):
+                raise ValueError("Die komplexe Preisregel wurde inzwischen geändert. Bitte neu öffnen.")
             bundle_id = rule.bundle_id
             db.delete(rule)
             db.flush()
@@ -537,20 +552,70 @@ async def resource_save(request: Request, rid: int, user: User = Depends(current
         return redirect(f"/resources/{rid}/edit")
     original, desired = data.get("online_price_review_original"), data.get("online_price_review")
     revision = data.get("online_price_review_revision")
-    if (original in ("0", "1") and desired in ("0", "1") and original != desired
+    requested_rule_mode = res.price_rule_mode
+    if (original in ("0", "1", "2") and desired in ("0", "1", "2") and original != desired
             and isinstance(revision, str) and re.fullmatch(r"[0-9]{1,18}", revision)
             and all(len(data.getlist(key)) == 1 for key in (
                 "online_price_review_original", "online_price_review", "online_price_review_revision"))):
+        # Rule requests remain paused in an older binary. A deliberate stop
+        # is required before switching back to the legacy percentage model.
+        if original == "2" and desired == "0":
+            flash(request, "Bitte Regelpreise zunächst pausieren und den Altpreisstand getrennt prüfen.", "error")
+            return redirect(f"/resources/{rid}/edit#preise")
+        requested_rule_mode = "rules" if desired == "2" else "legacy"
         changed = db.execute(update(Resource).where(
-            Resource.id == rid, Resource.online_price_review.is_(original == "1"),
+            Resource.id == rid, Resource.online_price_review.is_(original != "0"),
+            Resource.price_rule_mode == ("rules" if original == "2" else "legacy"),
             Resource.online_price_review_revision == int(revision)
-        ).values(online_price_review=desired == "1", online_price_review_revision=Resource.online_price_review_revision + 1
+        ).values(online_price_review=desired != "0", price_rule_mode=requested_rule_mode,
+                 online_price_review_revision=Resource.online_price_review_revision + 1
                  ).execution_options(synchronize_session=False))
         if changed.rowcount != 1:
             db.rollback()
             flash(request, "Nicht gespeichert: Der Status der Online-Anfragen wurde inzwischen geändert. "
                   "Bitte den aktuellen Stand prüfen.", "error")
             return redirect(f"/resources/{rid}/edit#preise")
+    rule_units=data.getlist("units")
+    if requested_rule_mode == "rules" and (
+            data.get("mode") != "request" or not rule_units or len(rule_units)!=len(set(rule_units))
+            or not set(rule_units)<=set(rs.MODES)):
+        db.rollback()
+        flash(request, "Belegte Regelpreise benötigen eine eindeutige Buchungsart mit Freigabe durch die Verwaltung.", "error")
+        return redirect(f"/resources/{rid}/edit#preise")
+    if requested_rule_mode=="rules" and "block" in rule_units:
+        block_rows=_clean_list(str(data.get("blocks_json","")),20)
+        if not block_rows or any(not isinstance(b,dict) or not isinstance(b.get("start"),str) or not isinstance(b.get("end"),str)
+                or not rs.TIME_RE.fullmatch(b["start"]) or not rs.TIME_RE.fullmatch(b["end"]) or b["start"]==b["end"]
+                or not isinstance(b.get("id",""),str) for b in block_rows):
+            db.rollback()
+            flash(request,"Bitte mindestens einen eindeutigen Zeitblock mit Beginn und Ende anlegen.","error")
+            return redirect(f"/resources/{rid}/edit#preise")
+        supplied_ids=[b["id"][:12] for b in block_rows if b.get("id")]
+        if len(supplied_ids)!=len(set(supplied_ids)):
+            db.rollback()
+            flash(request,"Zeitblock-Zuordnungen sind doppelt. Bitte einzeln prüfen.","error")
+            return redirect(f"/resources/{rid}/edit#preise")
+    strict_extras=requested_rule_mode=="rules"
+    extra_rows=_clean_list(str(data.get("extras_json","")),60)
+    referenced_extra_ids=price_rules.overridable_extra_ids(price_rules.native_rule_rows(db,res))
+    if "extras_json" in data or not strict_extras:
+        retained_extra_ids={row["id"] for row in extra_rows if isinstance(row,dict) and type(row.get("id")) is int
+                           and str(row.get("name","")).strip() and row.get("active",True) is not False}
+        if referenced_extra_ids-retained_extra_ids:
+            db.rollback()
+            flash(request,"Nicht gespeichert: Eine belegte Preisregel benötigt noch die entfernte oder deaktivierte Zusatzleistung.","error")
+            return redirect(f"/resources/{rid}/edit#extras")
+    if strict_extras and "extras_json" in data:
+        try:
+            if not isinstance(json.loads(str(data["extras_json"])),list):
+                raise ValueError("Zusatzleistungen erneut prüfen.")
+            for row in extra_rows:
+                if isinstance(row,dict) and str(row.get("name","")).strip() and row.get("active",True) is not False:
+                    _validate_rule_extra_form(row)
+        except (ValueError,TypeError) as exc:
+            db.rollback()
+            flash(request,"Nicht gespeichert: "+str(exc),"error")
+            return redirect(f"/resources/{rid}/edit#extras")
     text = lambda k, n=255: " ".join(str(data.get(k, "")).split())[:n]  # noqa: E731
     res.name = text("name", 200) or res.name
     res.category = text("category", 80)
@@ -583,6 +648,8 @@ async def resource_save(request: Request, rid: int, user: User = Depends(current
     res.buffer_after = _int(data.get("buffer_after"), 0, 1440, 0)
     for key in ("price_day", "price_block", "price_hour", "wkd_day", "wkd_block", "wkd_hour", "deposit_cents"):
         setattr(res, key, rs.parse_cents(data.get(key, "")))
+    if data.get("price_hour_started_present") == "1":
+        res.price_hour_started = data.get("price_hour_started") == "1"
     res.pay_methods = ",".join(m for m in ("paypal", "transfer", "cash", "epaybl") if m in data.getlist("pay_methods")) or "transfer"
     deposit_methods = [m for m in ("cash", "transfer", "paypal", "epaybl") if m in data.getlist("deposit_methods")]
     preferred = str(data.get("deposit_method", "cash"))
@@ -638,7 +705,8 @@ async def resource_save(request: Request, rid: int, user: User = Depends(current
     _sync_children(db, res, "tariffs", ResourceTariff, tariffs, _tariff)
     if not res.tariffs:
         res.tariffs.append(ResourceTariff(name="Standard", percent=100))
-    _sync_children(db, res, "extras", ResourceExtra, _clean_list(str(data.get("extras_json", "")), 60), _extra)
+    if not strict_extras or "extras_json" in data:
+        _sync_children(db, res, "extras", ResourceExtra, extra_rows, lambda x,row:_extra(x,row,strict=strict_extras))
     from .workflow import clean_request_items
     try:
         res.fields_json = json.dumps(clean_request_items(json.loads(str(data.get("fields_json", "[]")))), ensure_ascii=False)
@@ -693,7 +761,28 @@ def _tariff(t: ResourceTariff, row: dict) -> None:
     t.needs_proof = bool(row.get("needs_proof"))
 
 
-def _extra(x: ResourceExtra, row: dict) -> None:
+def _validate_rule_extra_form(row):
+    name=str(row.get("name","")).strip()
+    per=row.get("per")
+    if per not in rs.EXTRA_PER:
+        raise ValueError(f"{name}: Abrechnungsart erneut prüfen.")
+    if per=="tier":
+        rs.strict_tiers_input(row.get("tiers",""))
+    elif pay.parse_amount(row.get("price")) is None:
+        raise ValueError(f"{name}: Ausdrücklich einen gültigen Preis (ggf. 0,00) angeben.")
+    for key in ("min","max"):
+        value=str(row.get(key) or "").strip()
+        if value and pay.parse_amount(value) is None:
+            raise ValueError(f"{name}: Mindest-/Höchstbetrag erneut prüfen.")
+    lo,hi=pay.parse_amount(row.get("min")) or 0,pay.parse_amount(row.get("max")) or 0
+    if hi and lo>hi:
+        raise ValueError(f"{name}: Mindestbetrag darf den Höchstbetrag nicht überschreiten.")
+    if per=="persons" and not re.fullmatch(r"[1-9][0-9]{0,5}",str(row.get("per_n",""))) or (
+            per=="persons" and int(row["per_n"])>100000):
+        raise ValueError(f"{name}: Gültige Gruppengröße angeben.")
+
+
+def _extra(x: ResourceExtra, row: dict, *, strict=False) -> None:
     x.name = " ".join(str(row.get("name", "")).split())[:200]
     x.description = str(row.get("description", "")).strip()[:500]
     x.price_cents = rs.parse_cents(row.get("price", ""))
@@ -703,7 +792,8 @@ def _extra(x: ResourceExtra, row: dict) -> None:
     x.max_qty = _int(row.get("max_qty"), 1, 10000, 1)
     x.mandatory, x.active = bool(row.get("mandatory")), row.get("active", True) is not False
     x.per_n = _int(row.get("per_n"), 0, 100000, 0) if x.per == "persons" else 0
-    x.tiers_json = json.dumps(rs.parse_tiers(str(row.get("tiers", ""))) if x.per == "tier" else [])
+    x.tiers_json = json.dumps((rs.strict_tiers_input(row.get("tiers","")) if strict and x.active
+                               else rs.parse_tiers(str(row.get("tiers", "")))) if x.per == "tier" else [])
     x.min_cents, x.max_cents = rs.parse_cents(row.get("min", "")), rs.parse_cents(row.get("max", ""))
     if x.max_cents and x.min_cents > x.max_cents:
         x.min_cents, x.max_cents = x.max_cents, x.min_cents
@@ -880,10 +970,98 @@ def resource_closure_delete(request: Request, rid: int, cid: int, user: User = D
     return redirect(f"/resources/{res.id}/edit#zeiten")
 
 
+PRIORITY_REVIEW_PATH="/resources/{rid:int}/waits/{wid:int}/vorrang"
+PRIORITY_REVIEW_FIELDS={"authority","reference","reason"}
+
+
+def _priority_wait(db,rid,wid,user):
+    res,_=_res(db,rid,user,3)
+    w=db.get(ResourceWait,wid)
+    if w is None or w.resource_id!=rid or not res_wait.is_priority(w):
+        raise HTTPException(404)
+    return res,w
+
+
+def _priority_page(request,db,user,res,w,*,raw=None,draft=None,revision="",error="",status=200):
+    from . import resource_priority as priority
+    info=None
+    try:info=priority.context(db,w,user)
+    except ValueError as exc:error=error or str(exc);status=409
+    page=render(request,"resource_priority_review.html",user,res=res,w=w,info=info,
+                when=res_wait.when(w),raw=raw or {},draft=draft,revision=revision,error=error)
+    page.status_code=status;page.headers["Cache-Control"]="no-store";page.headers["Referrer-Policy"]="no-referrer"
+    return page
+
+
+@app.get(PRIORITY_REVIEW_PATH)
+def resource_priority_page(request:Request,rid:int,wid:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    res,w=_priority_wait(db,rid,wid,user)
+    return _priority_page(request,db,user,res,w)
+
+
+def _priority_form(form,settling=False):
+    meta={"csrf"}|({"revision","confirm"} if settling else set())
+    if not meta<=set(form)<=meta|PRIORITY_REVIEW_FIELDS or any(len(form.getlist(k))!=1 or not isinstance(form[k],str) for k in form):
+        raise HTTPException(422,"Ungültige Vorrangentscheidung.")
+    return {k:form.get(k,"") for k in PRIORITY_REVIEW_FIELDS}
+
+
+@app.post(PRIORITY_REVIEW_PATH+"/pruefen",dependencies=[Depends(check_csrf)])
+async def resource_priority_preview(request:Request,rid:int,wid:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    from . import resource_priority as priority
+    res,w=_priority_wait(db,rid,wid,user)
+    raw=_priority_form(await request.form())
+    try:draft,revision,_=priority.preview(db,w,user,raw)
+    except ValueError as exc:return _priority_page(request,db,user,res,w,raw=raw,error=str(exc),status=422)
+    return _priority_page(request,db,user,res,w,raw=raw,draft=draft,revision=revision)
+
+
+@app.post(PRIORITY_REVIEW_PATH+"/anbieten",dependencies=[Depends(check_csrf)])
+async def resource_priority_offer(request:Request,rid:int,wid:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    from . import resource_priority as priority
+    _priority_wait(db,rid,wid,user)
+    form=await request.form();raw=_priority_form(form,settling=True);revision=form["revision"]
+    if form["confirm"]!="1" or not re.fullmatch(r"[a-f0-9]{64}",revision):
+        raise HTTPException(422,"Bitte die aktuelle Entscheidung ausdrücklich bestätigen.")
+    connection=db.connection()
+    if not connection.connection.driver_connection.in_transaction:connection.exec_driver_sql("BEGIN IMMEDIATE")
+    db.expire_all();res,w=_priority_wait(db,rid,wid,user)
+    if w.status=="offered" and res_wait.data_of(w).get("_priority_decision",{}).get("revision")==revision:
+        flash(request,"Das Angebot wurde bereits gespeichert.")
+        return redirect(f"/resources/{rid}#warteliste")
+    try:
+        priority.offer(db,w,user,raw,revision);db.commit()
+    except ValueError as exc:
+        db.rollback();res,w=_priority_wait(db,rid,wid,user)
+        return _priority_page(request,db,user,res,w,raw=raw,error=str(exc),status=409)
+    flash(request,"Vorrangentscheidung dokumentiert und Angebot vorbereitet. Keine Buchung oder Zahlungsforderung.")
+    return redirect(f"/resources/{rid}#warteliste")
+
+
+@app.post(PRIORITY_REVIEW_PATH+"/schliessen",dependencies=[Depends(check_csrf)])
+async def resource_priority_close(request:Request,rid:int,wid:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    from . import resource_priority as priority
+    _priority_wait(db,rid,wid,user)
+    form=await request.form();raw=_priority_form(form)
+    connection=db.connection()
+    if not connection.connection.driver_connection.in_transaction:connection.exec_driver_sql("BEGIN IMMEDIATE")
+    db.expire_all();res,w=_priority_wait(db,rid,wid,user)
+    try:
+        priority.close(db,w,user,raw);db.commit()
+    except ValueError as exc:
+        db.rollback();res,w=_priority_wait(db,rid,wid,user)
+        return _priority_page(request,db,user,res,w,raw=raw,error=str(exc),status=409)
+    flash(request,"Vorrangprüfung mit Entscheidungsnachweis beendet.")
+    return redirect(f"/resources/{rid}#warteliste")
+
+
 @app.post("/resources/{rid:int}/waits/{wid:int}/delete", dependencies=[Depends(check_csrf)])
 def resource_wait_delete(request: Request, rid: int, wid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     res, _ = _res(db, rid, user, 3)
     w = db.get(ResourceWait, wid)
+    if w and w.resource_id==res.id and w.status=="priority" and res_wait.is_priority(w):
+        flash(request,"Bitte die Vorrangprüfung mit dokumentierter Entscheidung schließen.","error")
+        return redirect(f"/resources/{rid}/waits/{wid}/vorrang")
     if w and w.resource_id == res.id and w.status in ("unconfirmed", "waiting", "offered"):
         was_offered = w.status == "offered"
         w.status = "cancelled"
@@ -975,6 +1153,18 @@ async def clubs_save(request: Request, user: User = Depends(res_user), db: Sessi
         flash(request, "Einstellungen gespeichert.")
         return redirect("/resources/clubs")
     if action == "delete" and club:
+        from . import resource_club_actual as actual_batch
+        if db.scalar(select(actual_batch.ResourceClubActualBatch.id).where(actual_batch.ResourceClubActualBatch.club_id==club.id).limit(1)) or db.scalar(select(ResourceBooking.id).where(
+            ResourceBooking.club_id==club.id,ResourceBooking.pricing_basis.in_(("rules","native_rules"))).limit(1)):
+            flash(request,"Zu diesem Verein bestehen dokumentierte Buchungs- oder Abrechnungsvorgänge. Bitte nur deaktivieren.","error")
+            return redirect("/resources/clubs")
+        from . import resource_periodic_agreements as agreements
+        if db.scalar(select(agreements.ResourcePeriodicAgreement.id).where(agreements.ResourcePeriodicAgreement.club_id==club.id).limit(1)):
+            flash(request,"Zu diesem Verein bestehen dokumentierte Nutzungsverträge. Bitte nur deaktivieren.","error")
+            return redirect("/resources/clubs")
+        if db.scalar(select(price_rules.quotas.ResourceAnnualQuota.id).where(price_rules.quotas.ResourceAnnualQuota.club_id==club.id).limit(1)):
+            flash(request,"Zu diesem Verein bestehen dokumentierte Jahreskontingente. Bitte nur deaktivieren.","error")
+            return redirect("/resources/clubs")
         db.delete(club)
         db.commit()
         flash(request, f"„{club.name}“ gelöscht. Die Buchungen bleiben erhalten.")
@@ -995,6 +1185,12 @@ async def clubs_save(request: Request, user: User = Depends(res_user), db: Sessi
         db.commit()
         return redirect("/resources/clubs")
     values, errors = res_clubs.clean(data, club)
+    monthly=None
+    if "monthly_due_days" in data or "monthly_due_reference" in data:
+        try:
+            if any(len(data.getlist(k))!=1 for k in ("monthly_due_days","monthly_due_reference")):raise ValueError("Bitte die Monatsfälligkeit eindeutig angeben.")
+            monthly=res_clubs.monthly_due(data)
+        except ValueError as exc:errors.append(str(exc))
     other = res_clubs.by_email(db, values["email"])
     if other is not None and other is not club:
         errors.append("Diese E-Mail-Adresse gehört schon zu einem anderen Verein.")
@@ -1012,6 +1208,7 @@ async def clubs_save(request: Request, user: User = Depends(res_user), db: Sessi
             setattr(club, k, v)
     club.tariff_name = " ".join(str(data.get("tariff_name", "")).split())[:120]
     club.billing = data.get("billing") if data.get("billing") in res_clubs.BILLING else "instant"
+    if monthly is not None:club.monthly_due_days,club.monthly_due_reference=monthly
     club.note = str(data.get("note", "")).strip()[:5000]
     if club.active and data.get("active") != "1":
         res_clubs.logout_everywhere(club)
@@ -1022,16 +1219,53 @@ async def clubs_save(request: Request, user: User = Depends(res_user), db: Sessi
 
 
 @app.post("/resources/clubs/{cid:int}/bill", dependencies=[Depends(check_csrf)])
-def club_bill(request: Request, cid: int, month: str = Form(...), user: User = Depends(res_user), db: Session = Depends(get_db)):
+def club_bill(request: Request, cid: int, month: str = Form(...),group_key:str=Form(""),revision:str=Form(""), user: User = Depends(res_user), db: Session = Depends(get_db)):
     _module_on()
     club = db.get(ResourceClub, cid)
     if club is None:
         raise HTTPException(404)
-    p = res_clubs.bill(db, club, month, user)
-    db.commit()
-    flash(request, f"Sammelrechnung {p.ref} über {pay.money(p.amount_cents)} verschickt." if p else "Für diesen Monat ist nichts abzurechnen.",
-          "ok" if p else "error")
+    try:
+        if group_key and not re.fullmatch(r"[a-f0-9]{64}",group_key) or revision and not re.fullmatch(r"[a-f0-9]{64}",revision):
+            raise ValueError("Ungültiger Abrechnungsstand.")
+        p = res_clubs.bill(db, club, month, user,group_key=group_key,revision=revision)
+        queued=getattr(p,"_club_mail_queued",False)
+        db.commit()
+    except ValueError as exc:
+        db.rollback();flash(request,str(exc),"error")
+    else:
+        flash(request,f"Sammelrechnung {p.ref} über {pay.money(p.amount_cents)} erstellt. "+("Versand vorbereitet." if queued else "E-Mail-Versand nicht verfügbar.") if p else "Für diesen Monat ist nichts abzurechnen.","ok" if p else "error")
     return redirect(f"/resources/clubs/{club.id}")
+
+
+@app.get("/resources/vereinszusatzrechnungen/{batch_id:int}")
+def club_actual_detail(request:Request,batch_id:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    from . import resource_club_actual as batch
+    _module_on()
+    record=db.get(batch.ResourceClubActualBatch,batch_id)
+    payment=batch.batch_payment(db,record) if record is not None else None
+    if not payment:raise HTTPException(404)
+    if not pay.can_manage(db,user,payment):raise HTTPException(403)
+    return render(request,"resource_club_actual_detail.html",user,record=record,state=batch.snapshot(record),payment=payment,money=pay.money)
+
+
+@app.post("/resources/clubs/{cid:int}/istkosten-abrechnen",dependencies=[Depends(check_csrf)])
+def club_actual_bill(request:Request,cid:int,group_key:str=Form(...),revision:str=Form(...),user:User=Depends(res_user),db:Session=Depends(get_db)):
+    from . import resource_club_actual as batch
+    _module_on()
+    if not re.fullmatch(r"[a-f0-9]{64}",group_key) or not re.fullmatch(r"[a-f0-9]{64}",revision):raise HTTPException(422)
+    actor_id=user.id
+    connection=db.connection()
+    if not connection.connection.driver_connection.in_transaction:connection.exec_driver_sql("BEGIN IMMEDIATE")
+    db.expire_all();actor=db.get(User,actor_id);club=db.get(ResourceClub,cid)
+    if not actor or not actor.active or not club:raise HTTPException(404)
+    try:
+        _,payment,queued=batch.settle(db,club,actor,group_key,revision)
+        db.commit()
+    except ValueError as exc:
+        db.rollback();flash(request,str(exc),"error")
+    else:
+        flash(request,f"Sammelzusatzrechnung {payment.ref} über {pay.money(payment.amount_cents)} erstellt. "+("Versand vorbereitet." if queued else "E-Mail-Versand nicht verfügbar."))
+    return redirect(f"/resources/clubs/{cid}")
 
 
 @app.get("/resources/clubs/{cid:int}")
@@ -1044,9 +1278,11 @@ def club_detail(request: Request, cid: int, user: User = Depends(res_user), db: 
     statements = db.scalars(select(Payment).where(Payment.kind == "resource_club", Payment.subject_id == club.id)
                             .order_by(Payment.created_at.desc())).all()
     months = res_clubs.months_with_items(db, club)
+    from . import resource_periodic_assessments as assess,resource_club_actual as actual_batch
     return render(request, "resource_club.html", user, club=club, upcoming=res_clubs.bookings(db, club),
-                  past=res_clubs.bookings(db, club, upcoming=False), statements=statements, months=months,
-                  items={m: res_clubs.open_items(db, club, m) for m in months}, billing=res_clubs.BILLING,
+                  past=res_clubs.bookings(db, club, upcoming=False), statements=statements,periodic_statements=assess.for_club(db,club,user),actual_groups=actual_batch.groups(db,club,user),
+                  actual_statements=actual_batch.for_club(db,club,user), months=months,
+                  monthly_groups={m:res_clubs.monthly_groups(db,club,m) for m in months},billing=res_clubs.BILLING,
                   statuses=rs.STATUSES, when=rs.when_text, money=pay.money, pay_statuses=pay.STATUSES)
 
 
@@ -1056,6 +1292,17 @@ def resource_delete(request: Request, rid: int, user: User = Depends(current_use
     if db.scalar(select(ResourceBooking.id).where(ResourceBooking.resource_id == res.id, ResourceBooking.status.in_(rs.ACTIVE),
                                                   ResourceBooking.ends_at > utcnow()).limit(1)):
         flash(request, "Es gibt noch anstehende Buchungen – bitte zuerst stornieren oder die Ressource nur deaktivieren.", "error")
+        return redirect(f"/resources/{res.id}/edit")
+    if db.scalar(select(ResourceBooking.id).where(ResourceBooking.resource_id==res.id,
+                       or_(ResourceBooking.deferred_extra_json!="[]",ResourceBooking.cancellation_record_json!="{}")).limit(1)):
+        flash(request,"Zu dieser Ressource bestehen dokumentierte Istkosten- oder Absagevorgänge. Bitte nur deaktivieren.","error")
+        return redirect(f"/resources/{res.id}/edit")
+    from . import resource_periodic_agreements as agreements
+    if db.scalar(select(agreements.ResourcePeriodicAgreement.id).where(agreements.ResourcePeriodicAgreement.resource_id==res.id).limit(1)):
+        flash(request,"Zu dieser Ressource bestehen dokumentierte Nutzungsverträge. Bitte nur deaktivieren.","error")
+        return redirect(f"/resources/{res.id}/edit")
+    if db.scalar(select(price_rules.quotas.ResourceAnnualQuota.id).where(price_rules.quotas.ResourceAnnualQuota.resource_id==res.id).limit(1)):
+        flash(request,"Zu dieser Ressource bestehen dokumentierte Jahreskontingente. Bitte nur deaktivieren.","error")
         return redirect(f"/resources/{res.id}/edit")
     import shutil
     shutil.rmtree(files_dir(res.id), ignore_errors=True)
@@ -1094,10 +1341,12 @@ def bookings_list(request: Request, user: User = Depends(current_user), db: Sess
         raise HTTPException(403, "Keine Ressourcen freigegeben.")
     f = {k: request.query_params.get(k, "").strip()[:100] for k in ("status", "resource", "q", "when", "from", "to", "club", "pay", "organization")}
     q = select(ResourceBooking).where(ResourceBooking.resource_id.in_(list(items)))
-    if f["status"] in rs.PRICE_DRAFT_STATES:
-        q = q.where(ResourceBooking.resource_id.in_([rid for rid, (_, level) in items.items() if level >= 3]))
+    staff_ids=[rid for rid,(_,level) in items.items() if level>=3]
+    if f["status"] in rs.NO_SETTLEMENT_STATES:
+        q = q.where(ResourceBooking.resource_id.in_(staff_ids))
     else:
-        q = q.where(ResourceBooking.status.not_in(rs.PRICE_DRAFT_STATES))
+        q = q.where(or_(ResourceBooking.status.not_in(rs.NO_SETTLEMENT_STATES),
+                        and_(ResourceBooking.status.in_(rs.INDIVIDUAL_STATES),ResourceBooking.resource_id.in_(staff_ids))))
     if f["organization"]:
         q = q.where(ResourceBooking.resource_id.in_([rid for rid, (r, _) in items.items()
                                                       if str(r.provider_id or "") == f["organization"]] or [-1]))
@@ -1108,7 +1357,9 @@ def bookings_list(request: Request, user: User = Depends(current_user), db: Sess
     if f["status"] in rs.STATUSES:
         q = q.where(ResourceBooking.status == f["status"])
     elif f["status"] != "all":
-        q = q.where(ResourceBooking.status.in_(rs.ACTIVE))
+        q = q.where(or_(ResourceBooking.status.in_(rs.ACTIVE),
+                        and_(ResourceBooking.status.in_((rs.INDIVIDUAL_INQUIRY,rs.INDIVIDUAL_OFFERED)),
+                             ResourceBooking.resource_id.in_(staff_ids))))
     d1, d2 = rs._date(f["from"]), rs._date(f["to"])
     if d1 or d2:
         if d1:
@@ -1139,7 +1390,8 @@ def bookings_list(request: Request, user: User = Depends(current_user), db: Sess
     return render(request, "resource_bookings.html", user, rows=rows, items=items, f=f, statuses=rs.STATUSES,
                   when=rs.when_text, unit_label=rs.unit_label, unit_ids=rs.unit_ids, money=pay.money,
                   pay_statuses=pay.STATUSES, clubs=clubs, organizations=organizations, query=request.url.query,
-                  price_draft_filters=any(level >= 3 for _, level in items.values()), price_draft_states=rs.PRICE_DRAFT_STATES)
+                  price_draft_filters=any(level >= 3 for _, level in items.values()), price_draft_states=rs.NO_SETTLEMENT_STATES,individual_states=rs.INDIVIDUAL_STATES,
+                  actual_open=rs.open_actual_extras)
 
 
 @app.post("/resources/bookings/bulk", dependencies=[Depends(check_csrf)])
@@ -1374,23 +1626,176 @@ async def booking_contact_save(request: Request, bid: int, user: User = Depends(
 @app.get("/resources/bookings/{bid:int}")
 def booking_detail(request: Request, bid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     b, lvl = _booking(db, bid, user, 1)
+    if b.status in rs.INDIVIDUAL_STATES:
+        return redirect(f"/resources/bookings/{b.id}/einzelfallangebot")
     res = b.resource
     items = fm.questions(rs.fields(res))
     answers = rs.answers_of(b)
     series = db.scalars(select(ResourceBooking).where(ResourceBooking.series_id == b.series_id,
                                                       ResourceBooking.id != b.id).order_by(ResourceBooking.starts_at)).all() if b.series_id else []
     group = [m for m in rs.group_members(db, b) if m.id != b.id] if b.group_ref else []
-    extra_payments = [p for p in rs.payments_of(db, b) if p.id not in (b.payment_id, b.deposit_payment_id)]
+    extra_payments = [p for p in rs.payments_of(db, b) if p.id not in (b.payment_id, b.deposit_payment_id) and p.kind not in ("resource_actual","resource_cancellation")]
     native_checks = price_rules.native_request_saved_checks(db, b) if lvl >= 3 else ()
+    deposit_evidence = rs._json(b.deposit_evidence_json, {}) if lvl >= 3 else {}
+    extra_rule_evidence=rs._json(b.extra_rule_evidence_json, []) if lvl>=3 else []
+    individual_evidence=rs._json(b.individual_evidence_json,{}) if lvl>=3 else {}
+    from . import resource_tariff_proof
+    proof_required = lvl >= 3 and resource_tariff_proof.required(b)
+    proof_receipt = resource_tariff_proof.current_receipt(b) if proof_required and b.status == "requested" else None
+    tariff_proof = rs._json(b.tariff_proof_json, {}) if lvl>=3 else {}
+    from . import resource_actual_costs,resource_payment_terms,resource_priority
+    priority_decision=resource_priority.reviewed_for_view(db,b) if lvl>=3 else None
+    terms_rows,terms_condition=resource_payment_terms.rows_for_view(db,b)
+    terms_error=resource_payment_terms.view_error(db,b,terms_rows)
+    actual_records=resource_actual_costs.rows_for_view(db,b) if lvl>=3 else []
+    for row in actual_records:
+        if row["payment"] and row["payment"].kind=="resource_club_actual" and not pay.can_manage(db,user,row["payment"]):row["payment"]=None
+    from . import resource_cancellation
+    cancellation=resource_cancellation.decision_of(b) if lvl>=3 else None
+    correction_available=False;correction_error=""
+    if cancellation:
+        from . import resource_cancellation_correction as correction
+        try:
+            snapshot=resource_cancellation.source_policy(b)
+            if snapshot and snapshot["policy"].get("corrections"):
+                try:correction.context(db,b,user);correction_available=True
+                except ValueError as exc:correction_error=str(exc)
+        except ValueError:pass
+    cancellation_payment=resource_cancellation.payment_for(db,b) if cancellation else None
+    refund_records=resource_cancellation.refunds_for_view(db,b) if cancellation else []
+    from . import resource_deposit_settlement
+    deposit_review,deposit_review_error=resource_deposit_settlement.view(db,b) if lvl>=3 else (None,"")
     return render(request, "resource_booking.html", user, b=b, res=res, level=lvl, statuses=rs.STATUSES, when=rs.when_text,
                   units=rs.unit_label(res, rs.unit_ids(b)), lines=rs.lines_of(b), extras=rs.extras_of(b), money=pay.money,
                   questions=items, answers=answers, display=fm.display, handover=rs.handover(b), series=series,
+                  proof_required=proof_required, proof_receipt=proof_receipt, tariff_proof=tariff_proof,
+                  deferred_extras=rs.open_actual_extras(b),actual_records=actual_records,deferred_rent=rs.has_deferred_rent(b),
+                  terms_rows=terms_rows,terms_condition=terms_condition,terms_error=terms_error,terms_edit=lvl>=3 and b.status=="confirmed",
+                  priority_decision=priority_decision,
+                  cancellation=cancellation,cancellation_payment=cancellation_payment,
+                  correction_available=correction_available,correction_error=correction_error,
+                  corrections=resource_cancellation.corrections_of(b) if cancellation else [],
+                  notice_proof=rs._json(b.notice_proof_json,{}),
+                  quota_proof=rs._json(b.annual_quota_proof_json,{}),
+                  periodic_proof=rs._json(b.periodic_proof_json,{}),
+                  person_evidence=rs._json(b.person_evidence_json,{}),event_price_evidence=rs._json(b.event_price_evidence_json,{}),
+                  refund_records=refund_records,deposit_review=deposit_review,deposit_review_error=deposit_review_error,
+                  actual_can_settle=lvl>=3 and b.status=="confirmed" and b.ends_at<=utcnow(),
                   can_edit_contact=lvl >= 3 and b.status in rs.CONTACT_EDIT_STATUSES,
-                  native_price_locked=bool(native_checks), native_price_checks=native_checks,
+                  native_price_locked=bool(native_checks) or b.pricing_basis in ("rules", "native_rules"), native_price_checks=native_checks, deposit_evidence=deposit_evidence, extra_rule_evidence=extra_rule_evidence, day_window_label=rs.day_window_source_label(b) if lvl>=3 else "", individual_evidence=individual_evidence,
                   period_draft=b.status in rs.PRICE_DRAFT_STATES, open_period_draft=b.status == rs.PRICE_DRAFT,
                   can_review_price=lvl >= 3 and "laws" in enabled_modules() and price_rules.can_review_request(b),
                   group=group, extra_payments=extra_payments, billing=b.billing, deposit_box=pay.box(db, user, b.deposit_payment, f"/resources/bookings/{b.id}"),
                   manage_link=rs.manage_link(b), **pay.box(db, user, b.payment, f"/resources/bookings/{b.id}"))
+
+
+def _individual_offer_booking(db,bid,user):
+    b,_=_booking(db,bid,user,3)
+    if b.pricing_basis!="individual" or b.status not in rs.INDIVIDUAL_STATES:
+        raise HTTPException(404,"Preisanfrage nicht gefunden.")
+    return b
+
+
+def _individual_offer_page(request,db,user,b,*,draft=None,decision_data=None,error="",status=200):
+    from . import resource_individual_requests as ind
+
+    context=None
+    if b.individual_verified_at is not None and b.status in (rs.INDIVIDUAL_INQUIRY,rs.INDIVIDUAL_OFFERED):
+        try:
+            intent,q=ind.verify_intent(db,b)
+            individual=q.get("individual_proof") or {}
+            deposit=q.get("deposit_proof") or {}
+            context={"policy":individual.get("policy"),"source_locator":individual.get("source_locator") or q["day_proof"][0]["source_locator"],
+                     "usage":q["usage"],"day":q["day"],"deposit_order":deposit if deposit.get("pending") else None}
+        except ValueError as exc:
+            error=error or str(exc)
+    page=render(request,"resource_individual_offer.html",user,b=b,res=b.resource,when=rs.when_text,
+                units=rs.unit_label(b.resource,rs.unit_ids(b)),money=pay.money,
+                context=context,draft=draft,draft_revision=ind.draft_revision(draft) if draft else "",
+                decision_data=decision_data or {},error=error,
+                questions=fm.questions(rs.fields(b.resource)),answers=rs.answers_of(b),display=fm.display)
+    page.status_code=status
+    page.headers["Cache-Control"]="no-store"
+    page.headers["Referrer-Policy"]="no-referrer"
+    return page
+
+
+@app.get("/resources/bookings/{bid:int}/einzelfallangebot")
+def individual_offer_page(request: Request,bid:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    return _individual_offer_page(request,db,user,_individual_offer_booking(db,bid,user))
+
+
+def _offer_decision_form(form,*,sending=False):
+    keys={"csrf"}
+    if sending: keys|={"offer_revision","confirm_offer"}
+    rent=set(price_rules.policies.DECISION_FIELDS)
+    deposit=set(price_rules.policies.DEPOSIT_DECISION_FIELDS)
+    received=set(form)-keys
+    if received not in (rent,deposit,rent|deposit) or not keys<=set(form) or any(
+            len(form.getlist(key))!=1 or not isinstance(form[key],str) for key in form):
+        raise HTTPException(422,"Ungültige Einzelfall- oder Kautionsentscheidung.")
+    return {key:form[key] for key in received}
+
+
+def _offer_decisions(raw,actor_id):
+    rent=price_rules.policies.decision_from_form(raw,actor_id) if "decision_state" in raw else None
+    deposit=price_rules.policies.deposit_decision_from_form(raw,actor_id) if "deposit_order" in raw else None
+    return rent,deposit
+
+
+@app.post("/resources/bookings/{bid:int}/einzelfallangebot/pruefen",dependencies=[Depends(check_csrf)])
+async def individual_offer_preview(request:Request,bid:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    from . import resource_individual_requests as ind
+    b=_individual_offer_booking(db,bid,user)
+    raw=_offer_decision_form(await request.form())
+    try:
+        decision,deposit=_offer_decisions(raw,user.id)
+        draft,_=ind.prepare_offer(db,b,decision,user.id,deposit_decision=deposit)
+    except ValueError as exc:
+        return _individual_offer_page(request,db,user,b,decision_data=raw,error=str(exc),status=422)
+    return _individual_offer_page(request,db,user,b,draft=draft,decision_data=raw)
+
+
+@app.post("/resources/bookings/{bid:int}/einzelfallangebot/senden",dependencies=[Depends(check_csrf)])
+async def individual_offer_send(request:Request,bid:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    from . import resource_individual_requests as ind
+    _individual_offer_booking(db,bid,user)
+    form=await request.form()
+    raw=_offer_decision_form(form,sending=True)
+    if form["confirm_offer"]!="1" or not re.fullmatch(r"[a-f0-9]{64}",form["offer_revision"]):
+        raise HTTPException(422,"Bitte die Vorlage des aktuellen Preisangebots bestätigen.")
+    connection=db.connection()
+    if not connection.connection.driver_connection.in_transaction:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+    db.expire_all()
+    b=_individual_offer_booking(db,bid,user)
+    try:
+        decision,deposit=_offer_decisions(raw,user.id)
+        _,changed=ind.record_offer(db,b,decision,user.id,form["offer_revision"],deposit_decision=deposit)
+        if changed and not ind.send_offer(db,b):
+            raise ValueError("Das Preisangebot konnte nicht per E-Mail vorbereitet werden.")
+    except ValueError as exc:
+        db.rollback()
+        return _individual_offer_page(request,db,user,b,decision_data=raw,error=str(exc),status=409)
+    db.commit()
+    flash(request,"Preisangebot vorgelegt. Es besteht noch keine Reservierung oder Forderung." if changed else "Dieses Preisangebot wurde bereits vorgelegt.")
+    return redirect(f"/resources/bookings/{b.id}/einzelfallangebot")
+
+
+@app.post("/resources/bookings/{bid:int}/einzelfallangebot/schliessen",dependencies=[Depends(check_csrf)])
+def individual_offer_close(request:Request,bid:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    _individual_offer_booking(db,bid,user)
+    connection=db.connection()
+    if not connection.connection.driver_connection.in_transaction:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+    db.expire_all()
+    b=_individual_offer_booking(db,bid,user)
+    if b.status==rs.INDIVIDUAL_WITHDRAWN:
+        raise HTTPException(409,"Diese Preisanfrage wurde bereits geschlossen.")
+    b.status=rs.INDIVIDUAL_WITHDRAWN
+    db.commit()
+    flash(request,"Preisanfrage geschlossen. Keine Buchung oder Abrechnung ausgelöst.")
+    return redirect(f"/resources/bookings/{b.id}/einzelfallangebot")
 
 
 BOOKING_RENT_REVIEW_PATH = "/resources/bookings/{bid:int}/preispruefung"
@@ -1517,10 +1922,267 @@ async def booking_price_offer_save(request: Request, bid: int, user: User = Depe
                                    form["nutzung"].strip(), form["vorschlagsstand"])
 
 
+PAYMENT_TERMS_PATH="/resources/bookings/{bid:int}/faelligkeit/{part}"
+PAYMENT_TERMS_FIELDS={"event_at","reference","reason"}
+
+
+def _payment_terms_page(request,db,user,b,part,*,raw=None,draft=None,revision="",error="",status=200):
+    from . import resource_payment_terms as terms
+    row=None;amount=0
+    try:
+        snap,_,row=terms.context(db,b,part,user)
+        amount=snap[f"{part}_cents"]
+    except ValueError as exc:
+        status=409;error=error or str(exc)
+    page=render(request,"resource_payment_terms.html",user,b=b,part=part,row=row,amount=amount,raw=raw or {},draft=draft,
+                revision=revision,error=error,money=pay.money,rule_text=terms.rule_text,
+                due_label=to_local(datetime.fromisoformat(draft["due_at"])).strftime("%d.%m.%Y %H:%M Uhr") if draft else "",
+                today=to_local(utcnow()).strftime("%Y-%m-%dT%H:%M"))
+    page.status_code=status;page.headers["Cache-Control"]="no-store";page.headers["Referrer-Policy"]="no-referrer"
+    return page
+
+
+@app.get(PAYMENT_TERMS_PATH)
+def payment_terms_page(request:Request,bid:int,part:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    b,_=_booking(db,bid,user,3)
+    return _payment_terms_page(request,db,user,b,part)
+
+
+def _payment_terms_form(form,*,settling=False):
+    meta={"csrf"}|({"assessment_revision","confirm_assessment"} if settling else set())
+    if not meta<=set(form)<=meta|PAYMENT_TERMS_FIELDS or any(len(form.getlist(k))!=1 or not isinstance(form[k],str) for k in form):
+        raise HTTPException(422,"Ungültige Fälligkeitsfestsetzung.")
+    return {k:form.get(k,"") for k in PAYMENT_TERMS_FIELDS}
+
+
+@app.post(PAYMENT_TERMS_PATH+"/pruefen",dependencies=[Depends(check_csrf)])
+async def payment_terms_preview(request:Request,bid:int,part:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    from . import resource_payment_terms as terms
+    b,_=_booking(db,bid,user,3)
+    raw=_payment_terms_form(await request.form())
+    try:draft,revision=terms.preview(db,b,part,user,raw)
+    except ValueError as exc:return _payment_terms_page(request,db,user,b,part,raw=raw,error=str(exc),status=422)
+    return _payment_terms_page(request,db,user,b,part,raw=raw,draft=draft,revision=revision)
+
+
+@app.post(PAYMENT_TERMS_PATH+"/festsetzen",dependencies=[Depends(check_csrf)])
+async def payment_terms_settle(request:Request,bid:int,part:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    from . import resource_payment_terms as terms
+    _booking(db,bid,user,3)
+    form=await request.form();raw=_payment_terms_form(form,settling=True);revision=form["assessment_revision"]
+    if form["confirm_assessment"]!="1" or not re.fullmatch(r"[a-f0-9]{64}",revision):
+        raise HTTPException(422,"Bitte den aktuellen Prüfstand ausdrücklich festsetzen.")
+    connection=db.connection()
+    if not connection.connection.driver_connection.in_transaction:connection.exec_driver_sql("BEGIN IMMEDIATE")
+    db.expire_all()
+    b,_=_booking(db,bid,user,3)
+    existing=terms.entry_for(db,b,part)
+    if existing and existing["revision"]==revision:
+        flash(request,"Diese Forderung wurde bereits angelegt.")
+        return redirect(f"/resources/bookings/{bid}")
+    written=[]
+    try:
+        entry,payment=terms.settle(db,b,part,user,raw,revision,written_paths=written)
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        for path in written:path.unlink(missing_ok=True)
+        b,_=_booking(db,bid,user,3)
+        return _payment_terms_page(request,db,user,b,part,raw=raw,error=str(exc) if isinstance(exc,ValueError) else "Fälligkeit konnte nicht gespeichert werden. Bitte erneut prüfen.",status=409)
+    flash(request,"Fälligkeit und Forderung dokumentiert. Keine automatische Zahlung oder Benachrichtigung ausgelöst.")
+    return redirect(f"/resources/bookings/{bid}")
+
+
+ACTUAL_COST_PATH="/resources/bookings/{bid:int}/istkosten/{eid:int}"
+ACTUAL_COST_FIELDS={"amount","reading_start","reading_end","reference","reason","due_date","due_reason","zero_confirm","collection","billing_month"} | {
+    f"ticket_{key}_{i}" for i in range(1,9) for key in ("qty","price")}
+
+
+def _actual_cost_page(request,db,user,b,eid,*,raw=None,draft=None,revision="",error="",status=200):
+    from . import resource_actual_costs as actual
+    item=None
+    try:
+        _,item,_=actual.context(db,b,eid,user)
+    except ValueError as exc:
+        error=error or str(exc)
+        status=409
+    page=render(request,"resource_actual_cost.html",user,b=b,eid=eid,item=item,raw=raw or {},draft=draft,
+                revision=revision,error=error,money=pay.money,quantity_text=actual.quantity_text,
+                today=to_local(utcnow()).date().isoformat())
+    page.status_code=status
+    page.headers["Cache-Control"]="no-store"
+    page.headers["Referrer-Policy"]="no-referrer"
+    return page
+
+
+@app.get(ACTUAL_COST_PATH)
+def actual_cost_page(request:Request,bid:int,eid:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    b,_=_booking(db,bid,user,3)
+    return _actual_cost_page(request,db,user,b,eid)
+
+
+def _actual_form(form,*,settling=False):
+    meta={"csrf"} | ({"assessment_revision","confirm_assessment"} if settling else set())
+    if not meta<=set(form)<=meta|ACTUAL_COST_FIELDS or any(
+            len(form.getlist(k))!=1 or not isinstance(form[k],str) for k in form):
+        raise HTTPException(422,"Ungültige Istkostenfestsetzung.")
+    return {k:form.get(k,"") for k in ACTUAL_COST_FIELDS}
+
+
+@app.post(ACTUAL_COST_PATH+"/pruefen",dependencies=[Depends(check_csrf)])
+async def actual_cost_preview(request:Request,bid:int,eid:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    from . import resource_actual_costs as actual
+    b,_=_booking(db,bid,user,3)
+    raw=_actual_form(await request.form())
+    try:
+        draft,revision,_=actual.preview(db,b,eid,user,raw)
+    except ValueError as exc:
+        return _actual_cost_page(request,db,user,b,eid,raw=raw,error=str(exc),status=422)
+    return _actual_cost_page(request,db,user,b,eid,raw=raw,draft=draft,revision=revision)
+
+
+@app.post(ACTUAL_COST_PATH+"/festsetzen",dependencies=[Depends(check_csrf)])
+async def actual_cost_settle(request:Request,bid:int,eid:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    from . import resource_actual_costs as actual
+    _booking(db,bid,user,3)
+    form=await request.form()
+    raw=_actual_form(form,settling=True)
+    revision=form["assessment_revision"]
+    if form["confirm_assessment"]!="1" or not re.fullmatch(r"[a-f0-9]{64}",revision):
+        raise HTTPException(422,"Bitte den aktuellen Prüfstand ausdrücklich festsetzen.")
+    connection=db.connection()
+    if not connection.connection.driver_connection.in_transaction:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+    db.expire_all()
+    b,_=_booking(db,bid,user,3)
+    existing=next((x for x in actual.records(b) if x["extra_id"]==eid),None)
+    if existing and existing["revision"]==revision:
+        flash(request,"Diese Istkostenposition wurde bereits festgesetzt.")
+        return redirect(f"/resources/bookings/{b.id}")
+    written=[]
+    try:
+        entry,notified=actual.settle(db,b,eid,user,raw,revision,written_paths=written)
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        for path in written:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                import logging
+                logging.getLogger(__name__).exception("Nicht abgeschlossene Istkosten-Datei konnte nicht bereinigt werden.")
+        if not isinstance(exc,ValueError):
+            import logging
+            logging.getLogger(__name__).exception("Istkostenfestsetzung fehlgeschlagen.")
+        return _actual_cost_page(request,db,user,b,eid,raw=raw,
+            error=str(exc) if isinstance(exc,ValueError) else "Die Festsetzung konnte nicht sicher gespeichert werden.",
+            status=409)
+    message=("Istkosten festgesetzt und zur gesonderten Sammelzusatzrechnung vorgemerkt." if entry["assessment"].get("collection")=="monthly" else "Istkosten festgesetzt. Zahlungsaufforderung vorbereitet." if notified
+             else "Istkosten festgesetzt. Zahlungsaufforderung bitte bei Bedarf gesondert übermitteln." if entry["amount_cents"]
+             else "Nachgewiesener Nullbetrag dokumentiert; keine Zahlungsforderung.")
+    flash(request,message)
+    return redirect(f"/resources/bookings/{b.id}")
+
+
+CORRECTION_PATH="/resources/bookings/{bid:int}/absage-berichtigen"
+CORRECTION_FIELDS={"kind","authority","reference","reason","replacement_id","replacement_reference","new_amount","due_date","due_reason","cash_confirm"}
+
+
+def _correction_page(request,db,user,b,raw=None,draft=None,revision="",error="",status=200):
+    from . import resource_cancellation_correction as correction
+    options=[];paid=False
+    try:original,current,p=correction.context(db,b,user);options=original["policy"]["corrections"];paid=p.status=="paid"
+    except ValueError as exc:error=error or str(exc);status=409
+    page=render(request,"resource_cancellation_correction.html",user,b=b,options=options,titles=correction.TITLES,
+                  raw=raw or {},draft=draft,revision=revision,error=error,money=pay.money,paid=paid)
+    page.status_code=status;page.headers["Cache-Control"]="no-store"
+    return page
+
+
+@app.get(CORRECTION_PATH)
+def cancellation_correction_page(request:Request,bid:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    b,_=_booking(db,bid,user,3)
+    return _correction_page(request,db,user,b)
+
+
+@app.post(CORRECTION_PATH,dependencies=[Depends(check_csrf)])
+async def cancellation_correction_save(request:Request,bid:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    from . import resource_cancellation_correction as correction
+    b,_=_booking(db,bid,user,3)
+    form=await request.form()
+    if set(form)-CORRECTION_FIELDS-{"csrf","action","revision","confirm_correction"} or any(
+        len(form.getlist(k))!=1 or not isinstance(form[k],str) for k in form):
+        raise HTTPException(422,"Ungültige Absageberichtigung.")
+    raw={k:form.get(k,"") for k in CORRECTION_FIELDS}
+    if form.get("action")=="preview":
+        try:draft,revision=correction.preview(db,b,user,raw)
+        except ValueError as exc:return _correction_page(request,db,user,b,raw,error=str(exc),status=422)
+        return _correction_page(request,db,user,b,raw,draft,revision)
+    if form.get("action")!="settle" or form.get("confirm_correction")!="1" or not re.fullmatch(r"[a-f0-9]{64}",form.get("revision","")):
+        raise HTTPException(422,"Bitte den geprüften Berichtigungsstand ausdrücklich bestätigen.")
+    actor_id=user.id;connection=db.connection()
+    if not connection.connection.driver_connection.in_transaction:connection.exec_driver_sql("BEGIN IMMEDIATE")
+    db.expire_all();actor=db.get(User,actor_id)
+    if not actor or not actor.active:raise HTTPException(403)
+    b,_=_booking(db,bid,actor,3);written=[]
+    try:
+        _,queued,corrected=correction.settle(db,b,actor,raw,form["revision"],written_paths=written)
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        for path in written:path.unlink(missing_ok=True)
+        return _correction_page(request,db,actor,b,raw,error=str(exc) if isinstance(exc,ValueError) else "Die Berichtigung konnte nicht sicher gespeichert werden.",status=409)
+    flash(request,"Absagegebühr berichtigt. Zahlungsstand und gegebenenfalls offene Erstattung bitte prüfen. "+("Berichtigungsmitteilung vorbereitet." if corrected else "Mitteilung bitte ggf. gesondert übermitteln."))
+    return redirect(f"/resources/bookings/{bid}")
+
+
+@app.get("/resources/bookings/{bid:int}/uebernehmen")
+def period_promotion_page(request:Request,bid:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    from . import resource_period_promotion as promotion
+    b,_=_booking(db,bid,user,3)
+    try:
+        _,revision,q=promotion.preview(db,b)
+        error=""
+    except ValueError as exc:
+        revision,q,error="",None,str(exc)
+    response=render(request,"resource_period_promotion.html",user,b=b,q=q,revision=revision,error=error,money=pay.money)
+    response.status_code=409 if error else 200
+    response.headers["Cache-Control"]="no-store"
+    return response
+
+
+@app.post("/resources/bookings/{bid:int}/uebernehmen",dependencies=[Depends(check_csrf)])
+def period_promotion_save(request:Request,bid:int,revision:str=Form(...),confirm_promotion:str=Form(""),
+                          user:User=Depends(current_user),db:Session=Depends(get_db)):
+    from . import resource_period_promotion as promotion
+    _booking(db,bid,user,3)
+    if confirm_promotion!="1" or not re.fullmatch(r"[a-f0-9]{64}",revision):
+        raise HTTPException(422,"Bitte die Übernahme des aktuellen Prüfstands ausdrücklich bestätigen.")
+    connection=db.connection()
+    if not connection.connection.driver_connection.in_transaction:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+    db.expire_all()
+    b,_=_booking(db,bid,user,3)
+    if b.status=="requested" and rs._json(b.period_promotion_json,{}).get("revision")==revision and price_rules.native_rule_evidence_current(db,b):
+        return redirect(f"/resources/bookings/{b.id}")
+    try:
+        promotion.promote(db,b,user,revision)
+    except ValueError as exc:
+        db.rollback()
+        flash(request,str(exc),"error")
+        return redirect(f"/resources/bookings/{bid}/uebernehmen")
+    db.commit()
+    flash(request,"Mehrtagesentwurf als Nutzungsanfrage übernommen. Noch nicht bestätigt; keine Zahlungsanforderung ausgelöst.")
+    return redirect(f"/resources/bookings/{b.id}")
+
+
 @app.post("/resources/bookings/{bid:int}/decide", dependencies=[Depends(check_csrf)])
 def booking_decide(request: Request, bid: int, accept: str = Form(...), message: str = Form(""),
+                   proof_checked: str = Form(""), proof_digest: str = Form(""), proof_reason: str = Form(""),
                    user: User = Depends(current_user), db: Session = Depends(get_db)):
     b, _ = _booking(db, bid, user, 3)
+    if b.status in rs.INDIVIDUAL_STATES:
+        raise HTTPException(409,"Für eine Preisanfrage muss zuerst das Angebot angenommen werden.")
     if b.status in rs.PRICE_DRAFT_STATES:
         if accept == "1":
             flash(request, rs.PERIOD_DRAFT_NO_SETTLEMENT, "error")
@@ -1530,34 +2192,140 @@ def booking_decide(request: Request, bid: int, accept: str = Form(...), message:
             flash(request, "Der interne Mehrtagesentwurf ist bereits abgeschlossen.", "error")
         db.commit()
         return redirect(f"/resources/bookings/{b.id}")
-    if rs.decide(db, b, user, accept == "1", message):
+    proof_review = {"checked":proof_checked,"digest":proof_digest,"reason":proof_reason}
+    from . import resource_tariff_proof
+    if accept == "1" and resource_tariff_proof.required(b):
+        try:
+            resource_tariff_proof.review(b,user,proof_review)
+        except ValueError as exc:
+            flash(request,str(exc),"error")
+            return redirect(f"/resources/bookings/{b.id}")
+    if rs.decide(db, b, user, accept == "1", message, proof_review=proof_review):
         flash(request, "Buchung bestätigt – Bestätigung und Zahlungsaufforderung sind unterwegs." if accept == "1" else "Anfrage abgelehnt.")
     else:
-        flash(request, "Nicht möglich – der Zeitraum ist inzwischen anderweitig belegt oder die Anfrage ist schon entschieden.", "error")
+        flash(request, ("Nicht möglich: Der belegte Preisstand ist veraltet, unvollständig oder der Zeitraum nicht verfügbar."
+                        if b.pricing_basis in ("rules", "native_rules") and accept == "1"
+                        else "Nicht möglich – der Zeitraum ist inzwischen anderweitig belegt oder die Anfrage ist schon entschieden."), "error")
     db.commit()
     return redirect(f"/resources/bookings/{b.id}")
 
 
+REFUND_PATH="/resources/bookings/{bid:int}/absage-erstattung/{pid:int}"
+
+
+@app.get(REFUND_PATH)
+def cancellation_refund_page(request:Request,bid:int,pid:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    from . import resource_cancellation
+    b,_=_booking(db,bid,user,3)
+    try:
+        row,revision=resource_cancellation.refund_preview(db,b,pid)
+        error=""
+    except ValueError as exc:
+        row,revision,error=None,"",str(exc)
+    response=render(request,"resource_cancel_refund.html",user,b=b,row=row,revision=revision,error=error,money=pay.money,
+                    today=to_local(utcnow()).date().isoformat())
+    response.status_code=409 if error else 200
+    response.headers["Cache-Control"]="no-store"
+    return response
+
+
+@app.post(REFUND_PATH,dependencies=[Depends(check_csrf)])
+def cancellation_refund_save(request:Request,bid:int,pid:int,revision:str=Form(...),confirm_refund:str=Form(""),
+                            actual_datetime:str=Form(""),reference:str=Form(""),user:User=Depends(current_user),db:Session=Depends(get_db)):
+    from . import resource_cancellation
+    from datetime import time,timezone
+    from .db import LOCAL_TZ
+    _booking(db,bid,user,3)
+    if confirm_refund!="1" or not re.fullmatch(r"[a-f0-9]{64}",revision):
+        raise HTTPException(422,"Bitte die aktuelle Erstattung ausdrücklich bestätigen.")
+    connection=db.connection()
+    if not connection.connection.driver_connection.in_transaction:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+    db.expire_all()
+    b,_=_booking(db,bid,user,3)
+    try:
+        row,expected=resource_cancellation.refund_preview(db,b,pid)
+        if expected!=revision:raise ValueError("Der Erstattungsstand hat sich geändert. Bitte erneut prüfen.")
+        p=row["payment"]
+        occurred=None
+        if p.method in ("cash","transfer"):
+            if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}",actual_datetime):
+                raise ValueError("Bitte den Zeitpunkt der tatsächlich erfolgten Auszahlung angeben.")
+            local=datetime.fromisoformat(actual_datetime)
+            aware=local.replace(tzinfo=LOCAL_TZ,fold=0)
+            if aware.utcoffset()!=local.replace(tzinfo=LOCAL_TZ,fold=1).utcoffset():
+                raise ValueError("Der Auszahlungszeitpunkt ist wegen der Zeitumstellung nicht eindeutig. Bitte gesondert abgleichen.")
+            occurred=aware.astimezone(timezone.utc).replace(tzinfo=None)
+            minimum=max(b.cancelled_at,datetime.fromisoformat(resource_cancellation.decision_of(b)["at"]),p.paid_at or b.cancelled_at) if p.kind=="resource_cancellation" else b.cancelled_at
+            if occurred>utcnow() or occurred<minimum:
+                raise ValueError("Bitte den tatsächlichen Auszahlungszeitpunkt seit der Absage angeben.")
+            reference=price_rules.policies.decision_text(reference,200,"Auszahlungsnachweis")
+        elif actual_datetime:
+            raise ValueError("Eine PayPal-Erstattung ist ein neuer Auftrag, keine bereits erfolgte Auszahlung.")
+        note=f"Erstattung aufgrund Absage {b.ref}"
+        message=pay.refund(db,p,row["remaining"],user.name,note,occurred_at=occurred,cancellation_revision=expected)
+        if not message and occurred is not None:
+            resource_cancellation.remember_refund_evidence(db,b,p,user,reference,occurred,row["remaining"])
+        db.commit()
+        flash(request,message or "Erstattung verarbeitet. Zahlungsstand bitte prüfen.","error" if message else "success")
+    except ValueError as exc:
+        db.rollback()
+        flash(request,str(exc),"error")
+    return redirect(f"/resources/bookings/{bid}")
+
+
+@app.get("/resources/bookings/{bid:int}/absage-pruefen")
+def booking_cancel_preview(request:Request,bid:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    from . import resource_cancellation
+    b,_=_booking(db,bid,user,3)
+    try:
+        draft,revision=resource_cancellation.preview(db,b)
+        error=""
+    except ValueError as exc:
+        draft,revision,error=None,"",str(exc)
+    response=render(request,"resource_cancel_preview.html",user,b=b,draft=draft,revision=revision,error=error,money=pay.money)
+    response.status_code=409 if error else 200
+    response.headers["Cache-Control"]="no-store"
+    return response
+
+
 @app.post("/resources/bookings/{bid:int}/cancel", dependencies=[Depends(check_csrf)])
-def booking_cancel(request: Request, bid: int, reason: str = Form(""), user: User = Depends(current_user),
-                   db: Session = Depends(get_db)):
+def booking_cancel(request: Request, bid: int, reason: str = Form(""), cancel_revision:str=Form(""),confirm_cancel:str=Form(""),
+                    user: User = Depends(current_user), db: Session = Depends(get_db)):
     b, _ = _booking(db, bid, user, 3)
-    if b.status in rs.PRICE_DRAFT_STATES:
-        raise HTTPException(409, "Interne Mehrtagesentwürfe bitte über den Entwurf verwerfen.")
-    info = rs.cancel(db, b, user.name, reason.strip()[:1000], staff=True)
-    db.commit()
-    flash(request, "Buchung storniert. " + info)
+    if b.status in rs.NO_SETTLEMENT_STATES:
+        raise HTTPException(409, "Preisangebote bitte über die gesonderte Anfrage abschließen.")
+    if b.pricing_basis in ("rules","native_rules"):
+        if confirm_cancel!="1" or not re.fullmatch(r"[a-f0-9]{64}",cancel_revision):
+            return redirect(f"/resources/bookings/{b.id}/absage-pruefen")
+        connection=db.connection()
+        if not connection.connection.driver_connection.in_transaction:
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+        db.expire_all()
+        b,_=_booking(db,bid,user,3)
+    written=[]
+    info = rs.cancel(db, b, user.name, reason.strip()[:1000], staff=True,revision=cancel_revision,written_paths=written)
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        for path in written:path.unlink(missing_ok=True)
+        raise
+    flash(request, ("Buchung storniert. " + info) if b.status=="cancelled" else info,"success" if b.status=="cancelled" else "error")
     return redirect(f"/resources/bookings/{b.id}")
 
 
 @app.post("/resources/bookings/{bid:int}/handover", dependencies=[Depends(check_csrf)])
 async def booking_handover(request: Request, bid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     b, _ = _booking(db, bid, user, 3)
-    if b.status in rs.PRICE_DRAFT_STATES:
-        raise HTTPException(409, "Interne Preisentwürfe haben keine Übergabe oder Abnahme.")
+    if b.status in rs.NO_SETTLEMENT_STATES:
+        raise HTTPException(409, "Offene Preisangebote haben keine Übergabe oder Abnahme.")
     data = await request.form()
     part = "back" if data.get("part") == "back" else "out"
-    info = rs.record_handover(db, b, user.name, part, data)
+    try:info = rs.record_handover(db, b, user.name, part, data)
+    except ValueError as exc:
+        db.rollback();flash(request,str(exc),"error")
+        return redirect(f"/resources/bookings/{b.id}#uebergabe")
     db.commit()
     flash(request, ("Abnahme gespeichert. " if part == "back" else "Übergabe gespeichert. ") + info)
     return redirect(f"/resources/bookings/{b.id}#uebergabe")
@@ -1575,8 +2343,8 @@ def booking_note(request: Request, bid: int, note: str = Form(""), user: User = 
 @app.get("/resources/bookings/{bid:int}/pdf")
 def booking_pdf(bid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     b, _ = _booking(db, bid, user, 2)
-    if b.status in rs.PRICE_DRAFT_STATES:
-        raise HTTPException(409, "Für einen internen Mehrtagesentwurf gibt es keine Buchungsbestätigung.")
+    if b.status in rs.NO_SETTLEMENT_STATES:
+        raise HTTPException(409, "Für einen offenen Preisentwurf gibt es keine Buchungsbestätigung.")
     return Response(rs.confirmation_pdf(db, b), media_type="application/pdf",
                     headers={"Content-Disposition": f'inline; filename="Buchung-{b.ref}.pdf"'})
 
@@ -1584,33 +2352,44 @@ def booking_pdf(bid: int, user: User = Depends(current_user), db: Session = Depe
 @app.get("/resources/bookings/{bid:int}/files/{name}")
 def booking_file(bid: int, name: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
     from fastapi.responses import FileResponse
-    b, _ = _booking(db, bid, user, 2)
+    b, level = _booking(db, bid, user, 2)
+    if b.pricing_basis == "individual" and not b.individual_verified_at:
+        raise HTTPException(404)
     if not re.fullmatch(r"[0-9a-f]{16}(\.[a-z0-9]{1,10})?", name):
         raise HTTPException(404)
     path = settings.data_dir / "resources" / "bookings" / str(b.id) / name
     if not path.is_file():
         raise HTTPException(404)
+    from . import resource_tariff_proof
+    if b.pricing_basis in ("rules","native_rules","individual"):
+        if not any(isinstance(v,list) and any(isinstance(f,dict) and f.get("file")==name for f in v)
+                   for v in rs.answers_of(b).values()):
+            raise HTTPException(404)
+        if resource_tariff_proof.is_proof_file(b,name):
+            if (level < 3 or b.status == "unconfirmed"
+                    or not resource_tariff_proof.download_matches_receipt(b,name,path)):
+                raise HTTPException(404)
     label = next((f["name"] for v in rs.answers_of(b).values() if isinstance(v, list) for f in v
                   if isinstance(f, dict) and f.get("file") == name), name)
     # Dateiname stammt aus dem Upload: Starlette kodiert ihn korrekt (RFC 5987); Inhalt nie im Portal ausführen
     return FileResponse(path, filename=label, media_type="application/octet-stream",
-                        headers={"Content-Security-Policy": "default-src 'none'; sandbox", "X-Content-Type-Options": "nosniff"})
+                        headers={"Content-Security-Policy": "default-src 'none'; sandbox", "X-Content-Type-Options": "nosniff",
+                                 "Cache-Control":"no-store", "Referrer-Policy":"no-referrer"})
 
 
 # --- Interne Buchung / Serie ---------------------------------------------------------------
 
 PRICED_REQUEST_PATH = "/resources/{rid:int}/buchungsanfrage-mit-preis"
 PRICED_REQUEST_FIELDS = ("am", "tariff_id", "room_key", "usage", "persons")
-PRICED_REQUEST_OPTIONAL_FIELDS = ("bis", "folge_nutzung")
+PRICED_REQUEST_OPTIONAL_FIELDS = ("bis", "folge_nutzung", "daily_usages", "price_choice","quota_club_id",*price_rules.DURATION_INPUT_FIELDS)
 
 
 def _supports_priced_request(res):
     # This first path is intentionally not the public form, instant booking,
     # an import of past bookings, or a shortcut around extra choices/conditions.
-    return (res.active and res.mode == "request" and "day" in rs.modes(res) and bool(res.tariffs)
+    return (res.active and res.mode == "request" and bool(rs.modes(res)) and bool(res.tariffs)
             and not (rs.fields(res) or res.terms_text or res.terms_file
-                     or any(ref.get("accept") for ref in rs.legal_raw(res)))
-            and all(not extra.active or extra.mandatory or extra.cancel_rule == "only" for extra in res.extras))
+                     or any(ref.get("accept") for ref in rs.legal_raw(res))))
 
 
 def _priced_request_resource(db, rid, user):
@@ -1620,23 +2399,220 @@ def _priced_request_resource(db, rid, user):
     return res
 
 
-def _priced_request_page(request, db, user, res, values, *, quote=None, error="", status=200):
+def _priced_request_page(request, db, user, res, values, *, quote=None, error="", status=200,
+                         individual_needed=None, decision_data=None, deposit_needed=None, deposit_data=None):
     response = render(request, "resource_priced_request.html", user, res=res, values=values, quote=quote,
                       error=error, money=pay.money, rooms=price_rules.native_request_rooms(db, res),
-                      has_person_price=rs.needs_persons(res), when=rs.when_text)
+                      individual_needed=individual_needed, decision_data=decision_data or {},
+                      deposit_needed=deposit_needed,deposit_data=deposit_data or {},
+                      has_person_price=rs.needs_persons(res), has_event_choice=price_rules.includes_event_choice(price_rules.native_rule_rows(db,res)),
+                      rule_extra_ids=price_rules.overridable_extra_ids(price_rules.native_rule_rows(db,res)),extra_price=rs.extra_price_text,when=rs.when_text,
+                      rule_modes=rs.modes(res),duration_blocks=price_rules.duration_block_options(res) if "block" in rs.modes(res) else [],
+                      rule_usages=sorted({row.usage for row in price_rules.native_rule_rows(db,res)}),
+                      quota_clubs=price_rules.quotas.verified_clubs(db),participant_groups=price_rules.participant_groups(db,res))
     response.headers["Cache-Control"] = "no-store"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.status_code = status
     return response
 
 
+def _periodic_legal_agreement(db,aid,user):
+    from . import resource_periodic_agreements as agreements
+    agreement=db.get(agreements.ResourcePeriodicAgreement,aid)
+    if agreement is None:raise HTTPException(404)
+    res,_=_res(db,agreement.resource_id,user,3)
+    if "laws" not in enabled_modules():raise HTTPException(404)
+    return agreement,res
+
+
+def _periodic_assessment_page(request,db,user,agreement,res,raw=None,draft=None,revision="",error="",status=200):
+    from . import resource_periodic_assessments as assess
+    from . import resource_periodic_agreements as agreements
+    try:state=agreements.current_snapshot(db,agreement)
+    except ValueError as exc:
+        state={};error=error or str(exc);status=409
+    rows=list(db.scalars(select(assess.ResourcePeriodicAssessment).where(assess.ResourcePeriodicAssessment.agreement_id==agreement.id).order_by(assess.ResourcePeriodicAssessment.period_start)))
+    page=render(request,"resource_periodic_assessment.html",user,agreement=agreement,res=res,state=state,
+         raw=raw or {},draft=draft,revision=revision,error=error,rows=rows,money=pay.money,
+         can_archive=assess.archive_area(db,res,user) is not None)
+    page.status_code=status;page.headers["Cache-Control"]="no-store"
+    return page
+
+
+@app.get("/resources/nutzungsvertraege/{aid:int}/abrechnung")
+def periodic_assessment_page(request:Request,aid:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    agreement,res=_periodic_legal_agreement(db,aid,user)
+    return _periodic_assessment_page(request,db,user,agreement,res)
+
+
+@app.post("/resources/nutzungsvertraege/{aid:int}/abrechnung",dependencies=[Depends(check_csrf)])
+async def periodic_assessment_submit(request:Request,aid:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    from . import resource_periodic_assessments as assess
+    agreement,res=_periodic_legal_agreement(db,aid,user)
+    form=await request.form()
+    fields={"period_start","credit_days","reference","reason","due_date","due_reason","complete","zero_confirm","archive","report_received","report_reference","report_confirm","report_late_reason"}
+    if set(form)-{"csrf","action","revision","confirm_assessment"}-fields or any(len(form.getlist(k))!=1 or not isinstance(form[k],str) for k in form):
+        raise HTTPException(422,"Ungültige Abrechnungsdaten.")
+    raw={k:form.get(k,"") for k in fields}
+    if form.get("action")=="preview":
+        try:draft,revision=assess.preview(db,agreement,user,raw)
+        except ValueError as exc:return _periodic_assessment_page(request,db,user,agreement,res,raw,error=str(exc),status=422)
+        return _periodic_assessment_page(request,db,user,agreement,res,raw,draft,revision)
+    if form.get("action")!="settle" or form.get("confirm_assessment")!="1" or not re.fullmatch(r"[a-f0-9]{64}",form.get("revision","")):
+        raise HTTPException(422,"Bitte den geprüften Abrechnungsstand ausdrücklich festsetzen.")
+    actor_id=user.id;connection=db.connection()
+    if not connection.connection.driver_connection.in_transaction:connection.exec_driver_sql("BEGIN IMMEDIATE")
+    db.expire_all();actor=db.get(User,actor_id)
+    if not actor or not actor.active:raise HTTPException(403)
+    agreement,res=_periodic_legal_agreement(db,aid,actor)
+    paths=[]
+    try:
+        row,payment=assess.settle(db,agreement,actor,raw,form["revision"],written_paths=paths)
+        db.commit()
+    except (ValueError,OSError) as exc:
+        db.rollback()
+        for path in paths:path.unlink(missing_ok=True)
+        return _periodic_assessment_page(request,db,actor,agreement,res,raw,error=str(exc) if isinstance(exc,ValueError) else "Die Dokumentablage ist fehlgeschlagen.",status=409)
+    except Exception:
+        db.rollback()
+        for path in paths:path.unlink(missing_ok=True)
+        raise
+    flash(request,"Periodenabrechnung festgesetzt. Keine E-Mail versandt.")
+    return redirect(f"/resources/periodenabrechnungen/{row.id}")
+
+
+def _periodic_assessment_row(db,arid,user):
+    from . import resource_periodic_assessments as assess
+    row=db.get(assess.ResourcePeriodicAssessment,arid)
+    if not row:raise HTTPException(404)
+    agreement,res=_periodic_legal_agreement(db,row.agreement_id,user)
+    try:state=assess.assessment_of(row);payment=assess.payment_for(db,row)
+    except ValueError as exc:raise HTTPException(409,str(exc)) from None
+    return row,agreement,res,state,payment
+
+
+@app.get("/resources/periodenabrechnungen/{arid:int}")
+def periodic_assessment_detail(request:Request,arid:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    row,agreement,res,state,payment=_periodic_assessment_row(db,arid,user)
+    return render(request,"resource_periodic_assessment_detail.html",user,row=row,agreement=agreement,res=res,state=state,payment=payment,money=pay.money)
+
+
+@app.get("/resources/periodenabrechnungen/{arid:int}/pdf")
+def periodic_assessment_pdf(arid:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    from hashlib import sha256
+    from . import resource_periodic_assessments as assess
+    row,agreement,res,state,payment=_periodic_assessment_row(db,arid,user)
+    content=assess.pdf_bytes(agreement,state,row.payment_ref)
+    if sha256(content).hexdigest()!=row.pdf_sha256:raise HTTPException(409,"Der historische Dokumentnachweis stimmt nicht überein.")
+    return Response(content,media_type="application/pdf",headers={"Content-Disposition":f'attachment; filename="Periodenabrechnung-{row.id}.pdf"',"Cache-Control":"no-store"})
+
+
+@app.get("/resources/{rid:int}/nutzungsvertraege")
+def periodic_agreements_page(request:Request,rid:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    from . import resource_periodic_agreements as agreements
+    res,_=_res(db,rid,user,3)
+    if "laws" not in enabled_modules():raise HTTPException(404)
+    rows=list(db.scalars(select(agreements.ResourcePeriodicAgreement).where(
+        agreements.ResourcePeriodicAgreement.resource_id==rid).order_by(agreements.ResourcePeriodicAgreement.starts_on)))
+    clubs={c.id:c for c in db.scalars(select(ResourceClub))}
+    listing=[]
+    for row in rows:
+        try:
+            stored=agreements.read_snapshot(row)
+            agreements.current_snapshot(db,row)
+            status=""
+        except ValueError as exc:
+            status=str(exc)
+            try:stored=agreements.read_snapshot(row)
+            except ValueError:stored={}
+        listing.append({"row":row,"club":clubs.get(row.club_id),"snapshot":stored,"error":status})
+    return render(request,"resource_periodic_agreements.html",user,res=res,rows=listing,
+          options=agreements.rule_options(db,res),clubs=price_rules.quotas.verified_clubs(db),money=pay.money)
+
+
+@app.post("/resources/{rid:int}/nutzungsvertraege",dependencies=[Depends(check_csrf)])
+async def periodic_agreements_save(request:Request,rid:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    from . import resource_periodic_agreements as agreements
+    _res(db,rid,user,3)
+    if "laws" not in enabled_modules():raise HTTPException(404)
+    form=await request.form()
+    fields={"rule_key","club_id","starts_on","ends_before","reference","confirmed"}
+    if set(form)-{"csrf"}!=fields or any(len(form.getlist(k))!=1 or not isinstance(form[k],str) for k in fields) or form["confirmed"]!="1":
+        raise HTTPException(422,"Bitte den geprüften Nutzungsvertrag vollständig bestätigen.")
+    actor_id=user.id
+    connection=db.connection()
+    if not connection.connection.driver_connection.in_transaction:connection.exec_driver_sql("BEGIN IMMEDIATE")
+    db.expire_all()
+    actor=db.get(User,actor_id)
+    if actor is None or not actor.active:raise HTTPException(403)
+    res,_=_res(db,rid,actor,3)
+    try:
+        club=price_rules.quotas.club_by_value(db,form["club_id"])
+        agreements.create(db,res,club,form["rule_key"],agreements.exact_date(form["starts_on"]),
+                          agreements.exact_date(form["ends_before"]),form["reference"],actor_id)
+        db.commit()
+    except ValueError as exc:
+        db.rollback();flash(request,str(exc),"error")
+    else:
+        flash(request,"Geprüfter Nutzungsvertrag dokumentiert. Keine Buchung oder Zahlungsanforderung ausgelöst.")
+    return redirect(f"/resources/{rid}/nutzungsvertraege")
+
+
+@app.get("/resources/{rid:int}/jahreskontingente")
+def annual_quota_page(request:Request,rid:int,year:str="",user:User=Depends(current_user),db:Session=Depends(get_db)):
+    res,_=_res(db,rid,user,3)
+    if "laws" not in enabled_modules():raise HTTPException(404)
+    year=int(year) if re.fullmatch(r"[0-9]{4}",year) else to_local(utcnow()).year
+    if not 1900<=year<=9998:raise HTTPException(422)
+    qs=price_rules.quotas
+    items=list(db.scalars(select(qs.ResourceAnnualQuota).where(qs.ResourceAnnualQuota.resource_id==rid,
+                            qs.ResourceAnnualQuota.year==year).order_by(qs.ResourceAnnualQuota.quota_key)))
+    clubs={c.id:c for c in db.scalars(select(ResourceClub))}
+    return render(request,"resource_annual_quota.html",user,res=res,year=year,
+                  policies=qs.policy_options(db,res,year),clubs=qs.verified_clubs(db),
+                  grants=[{"row":g,"club":clubs.get(g.club_id),"used":qs.consumed(db,g)} for g in items])
+
+
+@app.post("/resources/{rid:int}/jahreskontingente",dependencies=[Depends(check_csrf)])
+async def annual_quota_save(request:Request,rid:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    _res(db,rid,user,3)
+    if "laws" not in enabled_modules():raise HTTPException(404)
+    form=await request.form()
+    fields={"year","club_id","quota_key","external_used","identity","reference","confirmed"}
+    if set(form)-{"csrf"}!=fields or any(len(form.getlist(k))!=1 or not isinstance(form[k],str) for k in fields):
+        raise HTTPException(422,"Ungültige Kontingentangaben.")
+    if not re.fullmatch(r"[0-9]{4}",form["year"]) or not re.fullmatch(r"[0-9]{1,3}",form["external_used"]) or form["confirmed"]!="1":
+        raise HTTPException(422,"Bitte den geprüften bisherigen Verbrauch ausdrücklich bestätigen.")
+    year=int(form["year"])
+    if not 1900<=year<=9998:raise HTTPException(422)
+    actor_id=user.id
+    connection=db.connection()
+    if not connection.connection.driver_connection.in_transaction:connection.exec_driver_sql("BEGIN IMMEDIATE")
+    db.expire_all()
+    actor=db.get(User,actor_id)
+    if actor is None or not actor.active:raise HTTPException(403)
+    res,_=_res(db,rid,actor,3)
+    try:
+        qs=price_rules.quotas
+        club=qs.club_by_value(db,form["club_id"])
+        qs.create_grant(db,res,club,form["quota_key"],year,int(form["external_used"]),form["identity"],form["reference"],actor_id)
+        db.commit()
+    except ValueError as exc:
+        db.rollback()
+        flash(request,str(exc),"error")
+    else:
+        flash(request,"Geprüfter Jahresbestand gespeichert. Keine Buchung oder Zahlungsanforderung ausgelöst.")
+    return redirect(f"/resources/{rid}/jahreskontingente?year={year}")
+
+
 @app.get(PRICED_REQUEST_PATH)
 def priced_request(request: Request, rid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     res = _priced_request_resource(db, rid, user)
     required = set(PRICED_REQUEST_FIELDS)
-    optional = set(PRICED_REQUEST_OPTIONAL_FIELDS)
+    optional = set(PRICED_REQUEST_OPTIONAL_FIELDS) | {f"extra_{x.id}" for x in res.extras if x.active} | price_rules.participant_fields(db,res)
     given = set(request.query_params)
     values = {key: request.query_params.get(key, "") for key in (*PRICED_REQUEST_FIELDS, *PRICED_REQUEST_OPTIONAL_FIELDS)}
+    values.update({key:request.query_params[key] for key in given & optional if key.startswith(("extra_","participant_"))})
     if not request.query_params:
         return _priced_request_page(request, db, user, res, values)
     try:
@@ -1644,12 +2620,78 @@ def priced_request(request: Request, rid: int, user: User = Depends(current_user
                 len(request.query_params.getlist(key)) != 1 for key in given):
             raise ValueError("Bitte Datum, Raum, Tarif und Nutzungsart im Formular wählen.")
         quote = price_rules.quote_native_request(db, res, values, user.id)
+    except price_rules.IndividualDecisionRequired as exc:
+        return _priced_request_page(request, db, user, res, values, individual_needed=exc.context)
+    except price_rules.policies.DepositDecisionRequired as exc:
+        return _priced_request_page(request,db,user,res,values,deposit_needed=exc.context)
     except ValueError as exc:
         return _priced_request_page(request, db, user, res, values, error=str(exc), status=422)
     return _priced_request_page(request, db, user, res, values, quote=quote)
 
 
-def _save_priced_request(request, db, rid, user, values, revision, name):
+def _individual_context(db,res,values,actor_id):
+    try:
+        price_rules.quote_native_request(db,res,values,actor_id)
+    except price_rules.IndividualDecisionRequired as exc:
+        return exc.context
+    except ValueError:
+        pass
+    return None
+
+
+@app.post(PRICED_REQUEST_PATH + "/pruefen", dependencies=[Depends(check_csrf)])
+async def priced_request_decision_preview(request: Request, rid: int, user: User = Depends(current_user),
+                                          db: Session = Depends(get_db)):
+    res=_priced_request_resource(db,rid,user)
+    form=await request.form()
+    required=set(PRICED_REQUEST_FIELDS)
+    rent_fields=set(price_rules.policies.DECISION_FIELDS)
+    deposit_fields=set(price_rules.policies.DEPOSIT_DECISION_FIELDS)
+    optional=set(PRICED_REQUEST_OPTIONAL_FIELDS) | {f"extra_{x.id}" for x in res.extras if x.active} | price_rules.participant_fields(db,res)
+    chosen=set(form)-{"csrf"}
+    has_rent=bool(chosen & rent_fields)
+    has_deposit=bool(chosen & deposit_fields)
+    if (not (has_rent or has_deposit) or not required<=chosen<=required|optional|rent_fields|deposit_fields
+            or has_rent and not rent_fields<=chosen or has_deposit and not deposit_fields<=chosen
+            or any(len(form.getlist(key))!=1 or not isinstance(form[key],str) for key in chosen)):
+        raise HTTPException(422,"Ungültige Preis- oder Kautionsentscheidung.")
+    values={k:form.get(k,"") for k in (*PRICED_REQUEST_FIELDS,*PRICED_REQUEST_OPTIONAL_FIELDS)}
+    values.update({k:form[k] for k in chosen & optional if k.startswith(("extra_","participant_"))})
+    raw={k:form[k] for k in rent_fields} if has_rent else {}
+    deposit_raw={k:form[k] for k in deposit_fields} if has_deposit else {}
+    decision=None
+    try:
+        decision=price_rules.policies.decision_from_form(raw,user.id) if raw else None
+        deposit=price_rules.policies.deposit_decision_from_form(deposit_raw,user.id) if deposit_raw else None
+        quote=price_rules.quote_native_request(db,res,values,user.id,individual_decision=decision,deposit_decision=deposit)
+    except price_rules.policies.DepositDecisionRequired as exc:
+        return _priced_request_page(request,db,user,res,values,deposit_needed=exc.context,
+                                    decision_data=raw,deposit_data=deposit_raw)
+    except price_rules.IndividualDecisionRequired as exc:
+        return _priced_request_page(request,db,user,res,values,individual_needed=exc.context,
+                                    decision_data=raw,deposit_data=deposit_raw)
+    except ValueError as exc:
+        return _priced_decision_error(request,db,user,res,values,raw,deposit_raw,decision,str(exc),422)
+    return _priced_request_page(request,db,user,res,values,quote=quote,decision_data=raw,deposit_data=deposit_raw)
+
+
+def _priced_decision_error(request,db,user,res,values,raw,deposit_raw,decision,error,status):
+    individual=None
+    deposit_needed=None
+    try:
+        price_rules.quote_native_request(db,res,values,user.id,individual_decision=decision)
+    except price_rules.policies.DepositDecisionRequired as exc:
+        deposit_needed=exc.context
+    except price_rules.IndividualDecisionRequired as exc:
+        individual=exc.context
+    except ValueError:
+        individual=_individual_context(db,res,values,user.id)
+    return _priced_request_page(request,db,user,res,values,error=error,status=status,
+                                individual_needed=individual,decision_data=raw,
+                                deposit_needed=deposit_needed,deposit_data=deposit_raw)
+
+
+def _save_priced_request(request, db, rid, user, values, revision, name, decision_data=None, proof_files=(), deposit_data=None, accept_deferred="",accept_periodic="",proof_paper=None):
     actor_id = user.id
     _priced_request_resource(db, rid, user)
     connection = db.connection()
@@ -1663,18 +2705,43 @@ def _save_priced_request(request, db, rid, user, values, revision, name):
     cfg = get_settings(db)
     if any(cfg.get(key, "1") != "1" for key in ("module_resources", "module_laws")):
         raise HTTPException(404)
+    decision=None
     try:
-        quote = price_rules.quote_native_request(db, res, values, user.id)
+        decision=price_rules.policies.decision_from_form(decision_data,user.id) if decision_data else None
+        deposit=price_rules.policies.deposit_decision_from_form(deposit_data,user.id) if deposit_data else None
+        application_at = utcnow()
+        quote = price_rules.quote_native_request(db, res, values, user.id, individual_decision=decision,deposit_decision=deposit,request_at=application_at)
         if not secrets.compare_digest(quote["revision"], revision):
             raise ValueError("Der geprüfte Preisstand hat sich geändert. Bitte erneut prüfen.")
+        if quote.get("periodic_proof") and accept_periodic!="1":
+            return _priced_request_page(request,db,user,res,values,quote=quote,
+                error="Bitte die getrennte Vertragsgebühr ausdrücklich zur Kenntnis nehmen.",status=409,
+                decision_data=decision_data,deposit_data=deposit_data)
+        if quote.get("deferred_extras") and accept_deferred!="1":
+            return _priced_request_page(request,db,user,res,values,quote=quote,
+                error="Bitte die spätere Istkostenfestsetzung ausdrücklich zur Kenntnis nehmen.",status=409,
+                decision_data=decision_data,deposit_data=deposit_data)
         if quote.get("day_proof") and price_rules.existing_period_draft(db, rid, quote, user.id):
             raise ValueError("Dieser Preisstand ist bereits als offener Mehrtagesentwurf gespeichert.")
     except ValueError as exc:
         db.rollback()
-        return _priced_request_page(request, db, user, res, values, error=str(exc), status=409)
-    booking = rs.create(db, res, quote, {"name": name, "email": "", "title": quote["usage"],
-                                        "persons": quote["persons"]}, {}, internal=True, by=user.name, pending_internal=True,
+        return _priced_decision_error(request,db,user,res,values,decision_data,deposit_data,decision,str(exc),409)
+    club=price_rules.quotas.club_by_value(db,values.get("quota_club_id"))
+    contact=(res_clubs.contact(club) if club else {"name":name,"email":""})|{"title":quote["usage"],"persons":quote["persons"]}
+    booking = rs.create(db, res, quote, contact, {}, internal=True, by=user.name, pending_internal=True,club=club,
                         price_draft=bool(quote.get("day_proof")))
+    booking.created_at = application_at
+    booking.pricing_basis = "native_rules"
+    from . import resource_tariff_proof
+    try:
+        if proof_paper:resource_tariff_proof.save_paper(booking,user,proof_paper)
+        else:resource_tariff_proof.save_uploads(booking, proof_files)
+    except (ValueError, OSError) as exc:
+        db.rollback()
+        return _priced_request_page(request, db, user, res, values, quote=quote,
+                                    error=str(exc) if isinstance(exc, ValueError) else "Der Nachweis konnte nicht gespeichert werden.",
+                                    status=422, decision_data=decision_data,deposit_data=deposit_data)
+    price_rules.remember_booking_inputs(booking, quote)
     for checked in price_rules.native_request_checks(booking, quote):
         price_rules.remember_request_check(db, booking, checked, user.id)
     db.commit()
@@ -1687,25 +2754,97 @@ def _save_priced_request(request, db, rid, user, values, revision, name):
 @app.post(PRICED_REQUEST_PATH, dependencies=[Depends(check_csrf)])
 async def priced_request_save(request: Request, rid: int, user: User = Depends(current_user),
                               db: Session = Depends(get_db)):
-    _priced_request_resource(db, rid, user)
+    res=_priced_request_resource(db, rid, user)
     form = await request.form()
     keys = set(PRICED_REQUEST_FIELDS) | {"revision", "name"}
-    chosen = set(form) - {"csrf"}
-    if (not keys <= chosen <= keys | set(PRICED_REQUEST_OPTIONAL_FIELDS) or any(
+    chosen = set(form) - {"csrf", "proof", "accept_deferred","accept_periodic","proof_mode","proof_reference","proof_description","proof_paper_confirm"}
+    if any(len(form.getlist(k))>1 for k in ("accept_deferred","accept_periodic","proof_mode","proof_reference","proof_description","proof_paper_confirm")):
+        raise HTTPException(422,"Ungültige Kenntnisnahme.")
+    optional=set(PRICED_REQUEST_OPTIONAL_FIELDS) | {f"extra_{x.id}" for x in res.extras if x.active} | price_rules.participant_fields(db,res)
+    decision_fields=set(price_rules.policies.DECISION_FIELDS)
+    deposit_fields=set(price_rules.policies.DEPOSIT_DECISION_FIELDS)
+    has_decision=bool(chosen & decision_fields)
+    has_deposit=bool(chosen & deposit_fields)
+    if (has_decision and not decision_fields<=chosen or has_deposit and not deposit_fields<=chosen
+            or not keys <= chosen <= keys | optional | decision_fields | deposit_fields or any(
             len(form.getlist(key)) != 1 or not isinstance(form[key], str) for key in chosen)
             or not re.fullmatch(r"[a-f0-9]{64}", form["revision"])):
         raise HTTPException(422, "Ungültiger Preisstand. Bitte erneut prüfen.")
     name = " ".join(form["name"].split())
     if not 1 <= len(name) <= 255:
         raise HTTPException(422, "Bitte einen Namen mit höchstens 255 Zeichen angeben.")
+    from . import resource_tariff_proof
+    tariff = next((t for t in res.tariffs if str(t.id) == form["tariff_id"]), None)
+    files = [f for f in form.getlist("proof") if getattr(f, "filename", "")]
+    try:
+        paper=resource_tariff_proof.paper_from_form(form,mandatory=bool(tariff and tariff.needs_proof))
+        if paper and files:raise ValueError("Bitte entweder einen Aktennachweis oder Dateien einreichen, nicht beides.")
+        proof_files = await resource_tariff_proof.read_uploads(files, mandatory=bool(tariff and tariff.needs_proof and not paper))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
     return await run_in_threadpool(_save_priced_request, request, db, rid, user,
-                                   {key: form.get(key, "") for key in (*PRICED_REQUEST_FIELDS, *PRICED_REQUEST_OPTIONAL_FIELDS)},
-                                   form["revision"], name)
+                                   {key: form.get(key, "") for key in (*PRICED_REQUEST_FIELDS, *PRICED_REQUEST_OPTIONAL_FIELDS)}
+                                   | {key:form[key] for key in chosen & optional if key.startswith(("extra_","participant_"))},
+                                   form["revision"], name, {k:form[k] for k in decision_fields} if has_decision else None,
+                                   proof_files,{k:form[k] for k in deposit_fields} if has_deposit else None,
+                                   form.get("accept_deferred",""),form.get("accept_periodic",""),paper)
+
+
+SERIES_FIELDS={"series_count","series_step","series_name","proof_mode","proof_reference","proof_description",
+    "proof_paper_confirm","series_accept_periodic","series_accept_deferred"}
+
+
+def _priced_series_page(request,user,res,values,raw,*,result=None,error="",status=200):
+    page=render(request,"resource_rule_series.html",user,res=res,values=values,raw=raw,result=result,
+                error=error,money=pay.money,when=rs.when_text)
+    page.status_code=status;page.headers["Cache-Control"]="no-store";page.headers["Referrer-Policy"]="no-referrer"
+    return page
+
+
+@app.post(PRICED_REQUEST_PATH+"/serie",dependencies=[Depends(check_csrf)])
+async def priced_series(request:Request,rid:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    from . import resource_rule_series as series
+    res=_priced_request_resource(db,rid,user)
+    form=await request.form()
+    required=set(PRICED_REQUEST_FIELDS)
+    optional=set(PRICED_REQUEST_OPTIONAL_FIELDS)|{f"extra_{x.id}" for x in res.extras if x.active}|price_rules.participant_fields(db,res)
+    given=set(form)-{"csrf","action","revision","confirm_series"}-SERIES_FIELDS
+    if not required<=given<=required|optional or any(len(form.getlist(k))!=1 or not isinstance(form[k],str) for k in form):
+        raise HTTPException(422,"Ungültige Serienanfrage.")
+    values={k:form.get(k,"") for k in (*PRICED_REQUEST_FIELDS,*PRICED_REQUEST_OPTIONAL_FIELDS)}
+    values.update({k:form[k] for k in given&optional if k.startswith(("extra_","participant_"))})
+    raw={k:form.get(k,"") for k in SERIES_FIELDS}
+    if form.get("action")=="preview":
+        try:result=series.preview(db,res,user,values,raw)
+        except ValueError as exc:return _priced_series_page(request,user,res,values,raw,error=str(exc),status=422)
+        return _priced_series_page(request,user,res,values,raw,result=result)
+    if form.get("action")!="save" or form.get("confirm_series")!="1" or not re.fullmatch(r"[a-f0-9]{64}",form.get("revision","")):
+        raise HTTPException(422,"Bitte den geprüften Serienstand ausdrücklich bestätigen.")
+    actor_id=user.id;connection=db.connection()
+    if not connection.connection.driver_connection.in_transaction:connection.exec_driver_sql("BEGIN IMMEDIATE")
+    db.expire_all();actor=db.get(User,actor_id)
+    if not actor or not actor.active:raise HTTPException(403)
+    res=_priced_request_resource(db,rid,actor)
+    cfg=get_settings(db)
+    if any(cfg.get(k,"1")!="1" for k in ("module_resources","module_laws")):raise HTTPException(404)
+    try:
+        bookings=series.save(db,res,actor,values,raw,form["revision"])
+        db.commit()
+    except ValueError as exc:
+        db.rollback()
+        return _priced_series_page(request,actor,res,values,raw,error=str(exc),status=409)
+    except Exception:
+        db.rollback()
+        return _priced_series_page(request,actor,res,values,raw,error="Die Serie konnte nicht vollständig gespeichert werden. Keine Anfrage wurde übernommen.",status=409)
+    flash(request,f"{len(bookings)} einzeln geprüfte Anfragen als Serie gespeichert. Keine Bestätigung, Zahlungsanforderung oder Nachricht ausgelöst.")
+    return redirect(f"/resources/bookings/{bookings[0].id}")
 
 
 @app.get("/resources/{rid:int}/book")
 def internal_book(request: Request, rid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     res, _ = _res(db, rid, user, 3)
+    if res.price_rule_mode == "rules":
+        return redirect(f"/resources/{rid}/buchungsanfrage-mit-preis")
     from .routes_resources_public import booking_ctx
     context=booking_ctx(db,res)
     seminar_session=request.query_params.get('seminar_session','')
@@ -1725,6 +2864,8 @@ def internal_book(request: Request, rid: int, user: User = Depends(current_user)
 @app.post("/resources/{rid:int}/book", dependencies=[Depends(check_csrf)])
 async def internal_book_save(request: Request, rid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     res, _ = _res(db, rid, user, 3)
+    if res.price_rule_mode == "rules":
+        raise HTTPException(409, "Bitte eine Anfrage mit belegtem Preis erfassen.")
     data = await request.form()
     contact, errors = rs.contact_from(data)
     errors = [e for e in errors if "E-Mail" not in e or str(data.get("email", "")).strip()]

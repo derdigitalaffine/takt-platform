@@ -1495,7 +1495,7 @@ class Payment(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     ref: Mapped[str] = mapped_column(String(40), unique=True, index=True)   # Verwendungszweck, z. B. Z-2026-00012
     token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
-    kind: Mapped[str] = mapped_column(String(20), default="other", index=True)   # resource | application | form | step | other
+    kind: Mapped[str] = mapped_column(String(32), default="other", index=True)   # resource | application | form | step | other
     subject_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)   # Buchung, Antwort …
     purpose: Mapped[str] = mapped_column(String(255), default="")
     items_json: Mapped[str] = mapped_column(Text, default="[]")   # [{label, qty, unit_cents, cents}]
@@ -1763,6 +1763,7 @@ class Resource(Base):
     price_day: Mapped[int] = mapped_column(Integer, default=0)        # Cent; wkd_* = Wochenende/Feiertag (0 = wie werktags)
     price_block: Mapped[int] = mapped_column(Integer, default=0)
     price_hour: Mapped[int] = mapped_column(Integer, default=0)
+    price_hour_started: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
     wkd_day: Mapped[int] = mapped_column(Integer, default=0)
     wkd_block: Mapped[int] = mapped_column(Integer, default=0)
     wkd_hour: Mapped[int] = mapped_column(Integer, default=0)
@@ -1792,6 +1793,7 @@ class Resource(Base):
     # Übergabe durch Hausmeister:innen (Magic Link) und Protokolle
     online_price_review: Mapped[bool] = mapped_column(Boolean, default=False)
     online_price_review_revision: Mapped[int] = mapped_column(Integer, default=0)
+    price_rule_mode: Mapped[str] = mapped_column(String(12), default="legacy", server_default="legacy")
     deposit_release: Mapped[bool] = mapped_column(Boolean, default=False)   # Kaution erst nach Freigabe der Verwaltung
     protocol_to_booker: Mapped[bool] = mapped_column(Boolean, default=True)
     protocol_to_staff: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -1953,6 +1955,30 @@ class ResourceBooking(Base):
     decided_by: Mapped[str] = mapped_column(String(255), default="")
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     group_ref: Mapped[str] = mapped_column(String(40), default="", index=True)   # mehrere Ressourcen in einer Buchung
+    pricing_basis: Mapped[str] = mapped_column(String(12), default="legacy", server_default="legacy")
+    rule_inputs_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    deposit_evidence_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    extra_rule_evidence_json: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
+    event_price_evidence_json: Mapped[str] = mapped_column(Text,default="{}",server_default="{}")
+    person_evidence_json: Mapped[str] = mapped_column(Text,default="{}",server_default="{}")
+    periodic_agreement_id: Mapped[int | None] = mapped_column(ForeignKey("resource_periodic_agreements.id"), nullable=True, index=True)
+    periodic_proof_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    annual_quota_id: Mapped[int | None] = mapped_column(ForeignKey("resource_annual_quotas.id"), nullable=True, index=True)
+    annual_quota_proof_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    notice_proof_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    cancel_policy_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    cancellation_record_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    actual_settlement_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    payment_terms_record_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    deferred_extra_json: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
+    period_promotion_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    tariff_proof_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    individual_evidence_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    individual_intent_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    individual_offer_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    individual_acceptance_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    individual_verified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    individual_verify_link_digest: Mapped[str] = mapped_column(String(64), default="", server_default="", index=True)
     cart_price_review_revision: Mapped[int | None] = mapped_column(Integer, nullable=True)  # noch nicht abgeschickt
     club_id: Mapped[int | None] = mapped_column(ForeignKey("resource_clubs.id", ondelete="SET NULL"), nullable=True,
                                                 index=True)
@@ -2050,6 +2076,8 @@ class ResourceClub(Base):
     city: Mapped[str] = mapped_column(String(200), default="")
     tariff_name: Mapped[str] = mapped_column(String(120), default="")    # Tarif mit diesem Namen, wo vorhanden
     billing: Mapped[str] = mapped_column(String(10), default="instant")  # instant | invoice | monthly
+    monthly_due_days: Mapped[int | None] = mapped_column(nullable=True)
+    monthly_due_reference: Mapped[str] = mapped_column(Text,default="",server_default="")
     note: Mapped[str] = mapped_column(Text, default="")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     pending: Mapped[bool] = mapped_column(Boolean, default=False)         # selbst registriert, wartet auf Freigabe
@@ -3265,13 +3293,42 @@ _NEW_COLUMNS = {
     "resources": {"deposit_methods": "VARCHAR(60) NOT NULL DEFAULT 'cash'", "deposit_guest_choice": "BOOLEAN NOT NULL DEFAULT 0", "provider_id": "INTEGER REFERENCES organizations(id) ON DELETE SET NULL",
                   "online_price_review": "BOOLEAN NOT NULL DEFAULT 0",
                   "online_price_review_revision": "INTEGER NOT NULL DEFAULT 0",
+                  "price_rule_mode": "VARCHAR(12) NOT NULL DEFAULT 'legacy'",
+                  "price_hour_started": "BOOLEAN NOT NULL DEFAULT 0",
                   "deposit_release": "BOOLEAN NOT NULL DEFAULT 0", "protocol_to_booker": "BOOLEAN NOT NULL DEFAULT 1",
                   "protocol_to_staff": "BOOLEAN NOT NULL DEFAULT 1", "caretaker_public": "BOOLEAN NOT NULL DEFAULT 0",
                   "caretaker_remind": "BOOLEAN NOT NULL DEFAULT 0",
                   "legal_json": "TEXT NOT NULL DEFAULT '[]'",
                   "remind_days": "INTEGER NOT NULL DEFAULT 2", "remind_staff_days": "INTEGER NOT NULL DEFAULT 1",
                   "remind_text": "TEXT NOT NULL DEFAULT ''", "waitlist": "BOOLEAN NOT NULL DEFAULT 1"},
+    "resource_clubs": {"monthly_due_days": "INTEGER", "monthly_due_reference": "TEXT NOT NULL DEFAULT ''"},
+    "resource_price_rules": {"policy_json": "TEXT NOT NULL DEFAULT ''"},
+    "resource_bundle_price_rules": {"policy_json": "TEXT NOT NULL DEFAULT ''"},
     "resource_bookings": {"cart_price_review_revision": "INTEGER",
+                          "pricing_basis": "VARCHAR(12) NOT NULL DEFAULT 'legacy'",
+                          "rule_inputs_json": "TEXT NOT NULL DEFAULT '{}'",
+                          "deposit_evidence_json": "TEXT NOT NULL DEFAULT '{}'",
+                          "extra_rule_evidence_json": "TEXT NOT NULL DEFAULT '[]'",
+                          "event_price_evidence_json": "TEXT NOT NULL DEFAULT '{}'",
+                          "person_evidence_json": "TEXT NOT NULL DEFAULT '{}'",
+                          "periodic_agreement_id": "INTEGER REFERENCES resource_periodic_agreements(id)",
+                          "periodic_proof_json": "TEXT NOT NULL DEFAULT '{}'",
+                          "annual_quota_id": "INTEGER REFERENCES resource_annual_quotas(id)",
+                          "annual_quota_proof_json": "TEXT NOT NULL DEFAULT '{}'",
+                          "notice_proof_json": "TEXT NOT NULL DEFAULT '{}'",
+                          "cancel_policy_json": "TEXT NOT NULL DEFAULT '{}'",
+                          "cancellation_record_json": "TEXT NOT NULL DEFAULT '{}'",
+                          "actual_settlement_json": "TEXT NOT NULL DEFAULT '{}'",
+                          "payment_terms_record_json": "TEXT NOT NULL DEFAULT '{}'",
+                          "deferred_extra_json": "TEXT NOT NULL DEFAULT '[]'",
+                          "period_promotion_json": "TEXT NOT NULL DEFAULT '{}'",
+                          "tariff_proof_json": "TEXT NOT NULL DEFAULT '{}'",
+                          "individual_evidence_json": "TEXT NOT NULL DEFAULT '{}'",
+                          "individual_intent_json": "TEXT NOT NULL DEFAULT '{}'",
+                          "individual_offer_json": "TEXT NOT NULL DEFAULT '{}'",
+                          "individual_acceptance_json": "TEXT NOT NULL DEFAULT '{}'",
+                          "individual_verified_at": "DATETIME",
+                          "individual_verify_link_digest": "VARCHAR(64) NOT NULL DEFAULT ''",
                           "deposit_payment_id": "INTEGER REFERENCES payments(id) ON DELETE SET NULL", "group_ref": "VARCHAR(40) NOT NULL DEFAULT ''", "cancel_json": "TEXT NOT NULL DEFAULT '[]'",
                           "club_id": "INTEGER REFERENCES resource_clubs(id) ON DELETE SET NULL",
                           "billing": "VARCHAR(10) NOT NULL DEFAULT ''",
@@ -3322,7 +3379,10 @@ def _migrate() -> None:
                                     ("ix_form_responses_assignee_id", "form_responses", "assignee_id"),
                                     ("ix_form_responses_group_id", "form_responses", "group_id"),
                                     ("ix_resource_bookings_group_ref", "resource_bookings", "group_ref"),
-                                    ("ix_resource_bookings_club_id", "resource_bookings", "club_id")):
+                                    ("ix_resource_bookings_individual_verify_link_digest", "resource_bookings", "individual_verify_link_digest"),
+                                    ("ix_resource_bookings_club_id", "resource_bookings", "club_id"),
+                                     ("ix_resource_bookings_annual_quota_id", "resource_bookings", "annual_quota_id"),
+                                     ("ix_resource_bookings_periodic_agreement_id", "resource_bookings", "periodic_agreement_id")):
             conn.execute(text(f"CREATE INDEX IF NOT EXISTS {name} ON {table} ({column})"))
         conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_form_responses_track_token "
                           "ON form_responses (track_token)"))
@@ -3365,6 +3425,10 @@ def _migrate_form_fill_draft_owners() -> None:
 
 
 def init_db() -> None:
+    from . import resource_annual_quota  # noqa: F401
+    from . import resource_periodic_agreements  # noqa: F401
+    from . import resource_periodic_assessments  # noqa: F401
+    from . import resource_club_actual  # noqa: F401
     from . import resource_price_rules  # noqa: F401 – additive, beratende Preisregeln
     from . import org_models, leave_models, calendar_models, leave_extensions  # noqa: F401
     from . import funding_models, kita_be_models  # noqa: F401

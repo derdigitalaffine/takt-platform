@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Absagegebühr berichtigen{% endblock %}
+{% block content %}
+<div class="mx-auto" style="max-width:48rem">
+  <h1 class="h3">Absagegebühr berichtigen</h1><p>{{b.resource.name}} · {{b.ref}} · {{b.title}}</p>
+  {% if error %}<p class="alert alert-warning" role="alert">{{error}}</p>{% endif %}
+  {% set base="/resources/bookings/"~b.id~"/absage-berichtigen" %}
+  {% if options %}<section class="card mb-4"><div class="card-body">
+  <h2 class="h5">Belegte Berichtigung prüfen</h2>
+  <p>Die ursprüngliche Absage bleibt dokumentiert. {% if paid %}Die bereits vereinnahmte Zahlung bleibt bestehen. Nur ein gesonderter Erstattungsanspruch wird dokumentiert; keine Auszahlung.{% else %}Offene Gebühren werden berichtigt; keine Auszahlung.{% endif %}</p>
+  <form method="post" action="{{base}}" class="row g-3">
+    <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="action" value="preview">
+    <div class="col-12"><label class="form-label" for="corr-kind">Belegter Berichtigungsgrund</label><select class="form-select" id="corr-kind" name="kind" required><option value="">Bitte auswählen</option>{% for o in options %}<option value="{{o.kind}}" {{'selected' if raw.get('kind')==o.kind}}>{{titles[o.kind]}} · {{o.source_locator}}</option>{% endfor %}</select>
+    {% for o in options %}<p class="small mb-1 mt-1">{{titles[o.kind]}}: {{o.terms}} · {{o.authority}}</p>{% endfor %}</div>
+    <div class="col-12"><label class="form-label" for="corr-authority">Tatsächlich zuständige Stelle</label><input id="corr-authority" name="authority" class="form-control" maxlength="160" value="{{raw.get('authority','')}}" required></div>
+    <div class="col-12"><label class="form-label" for="corr-ref">Entscheidungsnachweis / Aktenzeichen</label><textarea id="corr-ref" name="reference" class="form-control" maxlength="500" required>{{raw.get('reference','')}}</textarea></div>
+    <div class="col-12"><label class="form-label" for="corr-reason">Begründung und geprüfte Voraussetzungen</label><textarea id="corr-reason" name="reason" class="form-control" maxlength="500" required>{{raw.get('reason','')}}</textarea></div>
+    <div class="col-sm-6"><label class="form-label" for="corr-replacement-id">Bestätigte TAKT-Ersatzbuchungs-ID (nur Nachvermietung)</label><input id="corr-replacement-id" name="replacement_id" class="form-control" inputmode="numeric" value="{{raw.get('replacement_id','')}}"></div>
+    <div class="col-sm-6"><label class="form-label" for="corr-replacement-ref">Oder externer Beleg vollständiger Nachvermietung</label><input id="corr-replacement-ref" name="replacement_reference" class="form-control" maxlength="500" value="{{raw.get('replacement_reference','')}}"></div>
+    <div class="col-sm-4"><label class="form-label" for="corr-amount">Neuer Betrag (€; nur Einzelfallherabsetzung)</label><input id="corr-amount" name="new_amount" class="form-control" inputmode="decimal" value="{{raw.get('new_amount','')}}"></div>
+    {% if not paid %}<div class="col-sm-4"><label class="form-label" for="corr-due">Fälligkeit (nur positiv)</label><input id="corr-due" name="due_date" type="date" class="form-control" value="{{raw.get('due_date','')}}"></div>
+    <div class="col-sm-4"><label class="form-label" for="corr-due-ref">Beleg der Fälligkeit</label><input id="corr-due-ref" name="due_reason" class="form-control" value="{{raw.get('due_reason','')}}"></div>{% endif %}
+    <div class="col-12 form-check ms-2"><input class="form-check-input" id="corr-cash" name="cash_confirm" type="checkbox" value="1" required {{'checked' if raw.get('cash_confirm')=='1'}}><label class="form-check-label" for="corr-cash">Kassenabgleich erfolgt: {% if paid %}Zahlung vollständig vereinnahmt{% else %}keine Zahlung{% endif %}, kein laufender Erstattungsauftrag. Die Berichtigung löst keine Auszahlung oder Anbieteraktion aus.</label></div>
+    <div class="col-12"><button class="btn btn-primary">Berichtigung prüfen</button></div>
+  </form></div></section>{% endif %}
+  {% if draft %}<section class="card"><div class="card-body"><h2 class="h5">Geprüfter Berichtigungsstand</h2>
+  <p><strong>{{money(draft.old_fee_cents)}} → {{money(draft.new_fee_cents)}}</strong> · {{titles[draft.rule.kind]}} · {{draft.rule.source_locator}}</p>
+  <p>{% if draft.paid_cents %}Vereinnahmte Zahlung {{draft.old_payment_ref}} bleibt dokumentiert. Erstattungsanspruch: {{money(draft.refund_cents)}}. {% else %}Alte offene Forderung {{draft.old_payment_ref}} wird aufgehoben. {% if draft.new_fee_cents %}Neue gesonderte Forderung, fällig {{draft.due_date}}.{% else %}Keine offene Absagegebühr.{% endif %}{% endif %} Keine Auszahlung.</p>
+  <form method="post" action="{{base}}"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="action" value="settle"><input type="hidden" name="revision" value="{{revision}}">{% for k,v in raw.items() %}<input type="hidden" name="{{k}}" value="{{v}}">{% endfor %}
+  <div class="form-check mb-3"><input class="form-check-input" type="checkbox" id="corr-confirm" name="confirm_correction" value="1" required><label class="form-check-label" for="corr-confirm">Ich habe die Berichtigung und den Kassenabgleich geprüft und bestätige diesen exakten Stand.</label></div>
+  <button class="btn btn-primary">Gebühr verbindlich berichtigen</button></form></div></section>{% endif %}
+  <p><a href="/resources/bookings/{{b.id}}" class="btn btn-outline-secondary mt-3">Zur Buchung</a></p>
+</div>
+{% endblock %}

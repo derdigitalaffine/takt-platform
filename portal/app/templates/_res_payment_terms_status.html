@@ -1,0 +1,8 @@
+{% if terms_error %}<p class="alert alert-warning">Die dokumentierte Fälligkeit oder Forderung ist nicht eindeutig. Bitte durch die Verwaltung prüfen lassen.</p>{% endif %}
+{% if terms_rows %}<section class="card mb-3" aria-labelledby="payment-term-status"><div class="card-body">
+<h2 class="h5" id="payment-term-status">Belegte Fälligkeit</h2>
+{% for row in terms_rows %}<div class="border-bottom pb-2 mb-2"><div class="d-flex flex-wrap justify-content-between gap-2"><strong>{{row.label}}</strong><strong>{{money(row.amount_cents)}}</strong></div>
+<div class="small">{{row.rule}}</div>{% if row.documented %}<p class="small mb-0">Fällig: {{row.due_at|local('%d.%m.%Y %H:%M')}} Uhr</p>{% else %}<p class="small mb-1">Noch keine entsprechende Zahlungsforderung angelegt.</p>
+{% if terms_edit %}<a class="btn btn-outline-primary btn-sm" href="/resources/bookings/{{b.id}}/faelligkeit/{{row.component}}">Fälligkeit {{row.label}} prüfen</a>{% endif %}{% endif %}</div>{% endfor %}
+{% if terms_condition %}<p class="small mb-0">Die Überlassung wird gemäß belegter Regel erst mit Entrichtung der Kaution wirksam. Nutzungszusage und Kautionszahlung sind getrennt dokumentiert.</p>{% endif %}
+</div></section>{% endif %}

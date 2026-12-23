@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% import "_res_macros.html" as rm with context %}
+{% block title %}Sammelzusatzrechnung {{payment.ref}}{% endblock %}
+{% block content %}
+{% call rm.head('file-invoice',[('Vereine','/resources/clubs'),('Sammelzusatzrechnung','')],'Sammelzusatzrechnung',state.payer_name ~ ' · ' ~ state.month) %}
+<a class="btn btn-outline-primary" href="/payments/{{payment.id}}">Zahlung {{payment.ref}}</a>{% endcall %}
+<p>Nur nachgewiesene Istkosten. Grundgebühren, Kautionen und Vertragsgebühren sind nicht enthalten.</p>
+<p>Kostenstelle: {{state.cost_center or "Keine"}} · Fällig {{state.due_date}} · {{state.due_reason}}.</p>
+<div class="card"><div class="table-responsive"><table class="table mb-0"><thead><tr><th>Buchung</th><th>Festgesetzte Kostenposition</th><th class="text-end">Betrag</th></tr></thead><tbody>
+{% for row in state.entries %}<tr><th scope="row"><a href="/resources/bookings/{{row.booking_id}}">{{row.booking_ref}}</a></th><td>{{row.name}}</td><td class="text-end text-nowrap">{{money(row.amount_cents)}}</td></tr>{% endfor %}
+</tbody><tfoot><tr class="fw-semibold"><td colspan="2">Gesonderte Sammelzusatzrechnung</td><td class="text-end">{{money(state.amount_cents)}}</td></tr></tfoot></table></div></div>
+{% endblock %}

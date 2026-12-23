@@ -1,30 +1,33 @@
 {% extends "base.html" %}
 {% import "_res_macros.html" as rm with context %}
-{% block title %}Warteliste {{ res.name }}{% endblock %}
+{% block title %}{{"Vorrangprüfung" if priority else "Warteliste"}} {{ res.name }}{% endblock %}
 {% block content %}
 {% set st = statuses[w.status] %}
-{{ rm.pub_head([(res.name, '/r/' ~ res.slug), ('Warteliste', '')], res.name, when) }}
+{{ rm.pub_head([(res.name, '/r/' ~ res.slug), ('Vorrangprüfung' if priority else 'Warteliste', '')], res.name, when) }}
 <div class="res-narrow">
   {% if fresh and w.status == 'unconfirmed' %}
   <div class="card mb-3 border-primary border-2"><div class="card-body d-flex gap-3">
     <span class="text-primary fs-2"><i class="fa-solid fa-envelope-circle-check"></i></span>
     <div><h2 class="h5 mb-1">Bitte bestätigen Sie Ihre E-Mail-Adresse.</h2>
-      <p class="mb-0">Wir haben Ihnen an <strong>{{ w.email }}</strong> einen Link geschickt. Erst danach stehen Sie auf der Warteliste.</p></div>
+      <p class="mb-0">Wir haben Ihnen an <strong>{{ w.email }}</strong> einen Link geschickt. {{"Erst danach wird der Vorrang geprüft." if priority else "Erst danach stehen Sie auf der Warteliste."}}</p></div>
   </div></div>
   {% endif %}
   <div class="card mb-3 border-top border-warning border-4"><div class="card-body">
     <div class="d-flex flex-wrap gap-4 align-items-center">
       <div><div class="small text-secondary">Gewünschter Zeitraum</div><div class="fw-semibold">{{ when }}</div></div>
-      <div><div class="small text-secondary">Stand</div><span class="badge fs-6 text-bg-{{ st[1] }}">{{ st[0] }}</span></div>
+      <div><div class="small text-secondary">Stand</div><span class="badge fs-6 text-bg-{{ st[1] }}">{{ "Anfrage übernommen" if rule_wait and w.status=="booked" else st[0] }}</span></div>
       {% if position %}<div><div class="small text-secondary">Platz</div><div class="fw-semibold">{{ position }}</div></div>{% endif %}
     </div>
   </div></div>
-  {% if w.status == 'waiting' %}<div class="alert alert-info"><i class="fa-solid fa-bell me-1"></i>Wird der Zeitraum frei, bekommen Sie der Reihe nach eine E-Mail und können ihn 24 Stunden lang exklusiv buchen.</div>{% endif %}
-  {% if w.status == 'booked' %}<div class="alert alert-success">Sie haben den Zeitraum gebucht.</div>{% endif %}
+  {% if w.status == 'priority' %}<p class="alert alert-info">Die Verwaltung prüft den belegten Vorrang. Dieser Eintrag hält keinen Termin und ist keine Buchung oder Preiszusage.</p>{% endif %}
+  {% if w.status == 'priority_closed' %}<p class="alert alert-secondary">Die Vorrangprüfung wurde beendet. Es besteht keine Reservierung.</p>{% endif %}
+  {% if w.status == 'waiting' %}<div class="alert alert-info"><i class="fa-solid fa-bell me-1"></i>Wird der Zeitraum frei, bekommen Sie der Reihe nach eine E-Mail und können ihn bis zu 24 Stunden exklusiv {{ "anfragen; der aktuelle Preis wird erneut geprüft" if rule_wait else "buchen" }}.</div>{% endif %}
+  {% if w.status == "offered" and rule_wait %}<div class="alert alert-warning">Dieses Angebot ist derzeit nicht direkt anfragbar. Bitte ggf. <a href="/r/login">mit dem zugehörigen Vereinskonto anmelden</a> oder die Verwaltung kontaktieren.</div>{% endif %}
+  {% if w.status == 'booked' %}<div class="alert alert-success">{{ "Ihre Buchungsanfrage wurde übernommen; sie wird geprüft." if rule_wait else "Sie haben den Zeitraum gebucht." }}</div>{% endif %}
   {% if w.status == 'expired' %}<div class="alert alert-secondary">Dieser Eintrag ist abgelaufen.</div>{% endif %}
-  {% if w.status in ('unconfirmed', 'waiting', 'offered') %}
+  {% if w.status in ('unconfirmed', 'waiting', 'offered', 'priority') %}
   <form method="post" action="/r/w/{{ w.token }}/cancel"><input type="hidden" name="csrf" value="{{ csrf }}">
-    <button class="btn btn-outline-danger btn-sm" type="submit" data-confirm-title="Von der Warteliste nehmen?" data-confirm="Sie werden nicht mehr benachrichtigt." data-confirm-button="Zurückziehen"><i class="fa-solid fa-xmark me-1"></i>Von der Warteliste nehmen</button></form>
+    <button class="btn btn-outline-danger btn-sm" type="submit" data-confirm-title="Eintrag zurückziehen?" data-confirm="Sie werden nicht mehr benachrichtigt." data-confirm-button="Zurückziehen"><i class="fa-solid fa-xmark me-1"></i>{{ "Vorrangprüfung zurückziehen" if priority else "Von der Warteliste nehmen" }}</button></form>
   {% endif %}
   <p class="mt-3"><a href="/r/{{ res.slug }}">Zur Seite von {{ res.name }}</a> · <a href="/r">Alle Räume & Plätze</a></p>
 </div>

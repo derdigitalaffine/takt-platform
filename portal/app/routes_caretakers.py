@@ -66,13 +66,22 @@ async def caretakers_save(request: Request, user: User = Depends(res_user), db: 
 
 
 @app.post("/resources/bookings/{bid:int}/deposit-release", dependencies=[Depends(check_csrf)])
-def booking_deposit_release(request: Request, bid: int, keep: str = Form(""), user: User = Depends(current_user),
+async def booking_deposit_release(request: Request, bid: int, keep: str = Form(""), user: User = Depends(current_user),
                             db: Session = Depends(get_db)):
     b, _ = _booking(db, bid, user, 3)
     if b.status in rs.PRICE_DRAFT_STATES:
         raise HTTPException(409, "Interne Preisentwürfe haben keine Kautionsfreigabe.")
     if not rs.deposit_pending(b):
         flash(request, "Hier wartet keine Kaution auf die Freigabe.", "error")
+        return redirect(f"/resources/bookings/{b.id}#uebergabe")
+    from . import resource_deposit_settlement
+    if resource_deposit_settlement.applies(b):
+        try:
+            info=resource_deposit_settlement.settle(db,b,user,await request.form())
+            db.commit()
+            flash(request,info,"success" if rs.handover(b).get("deposit_done") else "info")
+        except ValueError as exc:
+            db.rollback();flash(request,str(exc),"error")
         return redirect(f"/resources/bookings/{b.id}#uebergabe")
     info = rs.release_deposit(db, b, user, pay.parse_amount(keep) if keep.strip() else None)
     db.commit()
@@ -122,7 +131,10 @@ async def caretaker_booking_save(request: Request, token: str, bid: int, db: Ses
         raise HTTPException(404, "Buchung nicht gefunden.")
     data = await request.form()
     part = "back" if data.get("part") == "back" else "out"
-    info = rs.record_handover(db, b, ct.display_name, part, data, by_caretaker=True)
+    try:info = rs.record_handover(db, b, ct.display_name, part, data, by_caretaker=True)
+    except ValueError as exc:
+        db.rollback();flash(request,str(exc),"error")
+        return redirect(f"/r/hausmeister/{token}/{b.id}")
     db.commit()
     flash(request, ("Abnahme gespeichert. " if part == "back" else "Übergabe gespeichert. ") + info)
     return redirect(f"/r/hausmeister/{token}/{b.id}")

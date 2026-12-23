@@ -1,0 +1,8 @@
+{% if cancel_policy %}
+<details class="border rounded p-2 mb-2"><summary class="fw-semibold small">Belegte Absagebedingungen</summary>
+<ul class="small mt-2 mb-1">{% set bounds=namespace(lower=0) %}{% for row in cancel_policy.policy.rows %}<li>
+{% if row.until %}{{bounds.lower}} bis unter {{row.until}} Kalendertage vor Beginn{% else %}Ab {{bounds.lower}} Kalendertagen vor Beginn{% endif %}:
+{% if row.method=="fixed" %}{{money(row.value)}}{% elif row.method=="percent" %}{{row.value}} % {{'der Grundmiete' if row.basis=='rent' else 'der feststehenden Kosten ohne Kaution'}}{% elif row.method=="free" %}keine Grund-Absagegebühr{% else %}gesonderte Prüfung{% endif %} · {{row.source_locator}}</li>{% set bounds.lower=row.until %}{% endfor %}</ul>
+<p class="small mb-1">{{'Gesonderte Absage-Zusatzkosten gelten zusätzlich.' if cancel_policy.policy.additional_terms=='include' else 'Keine gesonderte Berechnung von Absage-Zusatzkosten.'}} {% if cancel_policy.policy.due_days is not none %}Fällig {{cancel_policy.policy.due_days}} Tage nach Absage · {{cancel_policy.policy.due_locator}}.{% else %}Fälligkeit ggf. gesondert zu prüfen.{% endif %}</p>
+<p class="small mb-0">{{'Eigenständige Absage grundsätzlich zulässig.' if cancel_policy.policy.self_cancel else 'Absage über die Verwaltung.'}}</p></details>
+{% else %}<p class="small mb-2">Absagekosten sind gesondert durch die Verwaltung zu prüfen; keine automatische Betragsfestsetzung.</p>{% endif %}

@@ -85,7 +85,7 @@
           <div class="list-group-item d-flex flex-wrap gap-2 align-items-center">
             <div class="flex-grow-1"><strong>{{ x.name }}</strong>{% if x.mandatory %} <span class="badge text-bg-secondary">immer dabei</span>{% endif %}
               <div class="small text-secondary">{{ extra_price(x) }}{% if x.description %} · {{ x.description }}{% endif %}{% if x.cancel_rule in ('keep', 'refund') %} · {{ extra_cancel(x) }}{% endif %}</div></div>
-            {% if x.per in ('piece', 'day', 'hour') and x.max_qty > 1 %}
+            {% if x.per in ('piece', 'day', 'hour', 'hour_up') and x.max_qty > 1 %}
             <div class="input-group input-group-sm" style="width: 9rem"><span class="input-group-text">Anzahl</span><input class="form-control" type="number" min="{{ 1 if x.mandatory else 0 }}" max="{{ x.max_qty }}" name="extra_{{ x.id }}" value="{{ d.get('extra_' ~ x.id, '1' if x.mandatory else '0') }}" aria-label="Anzahl {{ x.name }}"></div>
             {% else %}
             <div class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" role="switch" name="extra_{{ x.id }}" value="1" id="ex-{{ x.id }}" {% if x.mandatory %}checked disabled{% elif d.get('extra_' ~ x.id) and d.get('extra_' ~ x.id) != '0' %}checked{% endif %}><label class="form-check-label" for="ex-{{ x.id }}">dazubuchen</label>{% if x.mandatory %}<input type="hidden" name="extra_{{ x.id }}" value="1">{% endif %}</div>

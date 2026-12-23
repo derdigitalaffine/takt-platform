@@ -1,0 +1,9 @@
+{% if participant_groups and not individual_request %}
+<div class="border rounded p-3 mt-2">
+  <h3 class="h6">Teilnehmerkategorien (nur bei passender Preisregel)</h3>
+  <p class="form-text">Bei einer Regel mit Kategorien die Anzahl jeder angegebenen Kategorie einschließlich null eintragen. Nur die Angaben zur gewählten Raumoption, Nutzungsart, Tarifgruppe und Geltung ausfüllen. Die Gesamtpersonenzahl ergibt sich aus der Summe.</p>
+  {% for group in participant_groups %}<fieldset class="border-top pt-2 mb-2"><legend class="h6 small">{{group.label}} · ab {{group.valid_from}}{% if group.valid_until %} bis vor {{group.valid_until}}{% endif %}</legend><div class="row g-2">
+    {% for cat in group.categories %}<div class="col-sm-6"><label class="form-label" for="{{cat.field}}">{{cat.label}}{% if cat.mode=='exempt' %} (befreit){% elif cat.mode=='rate' %} (eigener Personenpreis){% endif %}</label><input type="number" min="0" max="100000" id="{{cat.field}}" name="{{cat.field}}" class="form-control" inputmode="numeric" value="{{participant_values.get(cat.field,'')}}"></div>{% endfor %}
+  </div></fieldset>{% endfor %}
+</div>
+{% endif %}

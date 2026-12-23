@@ -20,7 +20,7 @@ FORMAT = "jitsii-ressource-1"
 FIELDS = ("name", "category", "description", "location", "lat", "lon", "capacity", "equipment", "public", "mode",
           "units", "blocks_json", "hours_json", "slot_minutes", "min_minutes", "max_minutes", "max_days",
           "min_notice_hours", "max_advance_days", "buffer_before", "buffer_after", "price_day", "price_block",
-          "price_hour", "wkd_day", "wkd_block", "wkd_hour", "deposit_cents", "pay_methods", "pay_days", "cost_center",
+          "price_hour", "price_hour_started", "wkd_day", "wkd_block", "wkd_hour", "deposit_cents", "pay_methods", "pay_days", "cost_center",
           "self_cancel", "cancel_free_days", "cancel_fee_percent", "fields_json", "terms_text", "remind_days",
           "remind_staff_days", "remind_text", "waitlist", "deposit_release", "protocol_to_booker", "protocol_to_staff",
           "caretaker_public", "caretaker_remind", "online_price_review")
@@ -148,18 +148,30 @@ def bookings_csv(rows: list[ResourceBooking], with_contact: dict[int, bool]) -> 
     w = csvsafe.writer(buf, delimiter=";")
     w.writerow(["Buchungsnummer", "Ressource", "Räume", "Beginn", "Ende", "Status", "Anlass", "Veranstalter", "Personen",
                 "Name", "E-Mail", "Telefon", "Anschrift", "Tarif", "Betrag (EUR)", "Kaution (EUR)", "Zahlung", "Zahlungsnr.",
-                "Kostenstelle", "Verein", "Abrechnung", "Sammelbuchung", "Serie", "intern", "angelegt"])
+                "Kostenstelle", "Verein", "Abrechnung", "Sammelbuchung", "Serie", "intern", "angelegt", "Offene Istkosten", "Separat festgesetzte Istkosten (EUR)", "Istkosten-Zahlungsnr.","Absagegebühr (EUR)","Absage-Zahlungsnr.","Absageeinbehalt (EUR)","Separate Absageforderung (EUR)","Absageerstattung geplant (EUR)"])
+    from . import resource_actual_costs,resource_cancellation
     for b in rows:
+        actual_records=resource_actual_costs.records(b)
+        cancellation=resource_cancellation.decision_of(b)
         res, contact = b.resource, with_contact.get(b.resource_id, False)
         p = b.payment
         w.writerow([b.ref, res.name, rs.unit_label(res, rs.unit_ids(b)), to_local(b.starts_at).strftime("%d.%m.%Y %H:%M"),
                     to_local(b.ends_at).strftime("%d.%m.%Y %H:%M"), rs.STATUSES[b.status][0], b.title, b.organizer,
                     b.persons or "", b.name if contact else "", b.email if contact else "", b.phone if contact else "",
                     f"{b.street}, {b.zip} {b.city}".strip(", ") if contact else "", b.tariff_name,
-                    f"{b.total_cents / 100:.2f}".replace(".", ","), f"{b.deposit_cents / 100:.2f}".replace(".", ","),
+                    "" if b.status in rs.INDIVIDUAL_STATES else f"{b.total_cents / 100:.2f}".replace(".", ","),
+                    "" if b.status in rs.INDIVIDUAL_STATES else f"{b.deposit_cents / 100:.2f}".replace(".", ","),
                     pay.STATUSES.get(p.status, (p.status,))[0] if p else "", p.ref if p else "", res.cost_center,
                     b.club.name if b.club else "", {"invoice": "Rechnung", "monthly": "Sammelrechnung"}.get(b.billing, ""),
-                    b.group_ref, b.series_id, "ja" if b.internal else "", to_local(b.created_at).strftime("%d.%m.%Y %H:%M")])
+                    b.group_ref, b.series_id, "ja" if b.internal else "", to_local(b.created_at).strftime("%d.%m.%Y %H:%M"),
+                    "; ".join(row["name"] for row in rs.open_actual_extras(b)),
+                    f"{sum(row['amount_cents'] for row in actual_records)/100:.2f}".replace(".",",") if actual_records else "",
+                    "; ".join(row["payment_ref"] for row in actual_records if row["payment_ref"]),
+                    f"{cancellation['draft']['fee_cents']/100:.2f}".replace(".",",") if cancellation else "",
+                    cancellation["payment_ref"] if cancellation else "",
+                    f"{cancellation['draft'].get('retained_cents',0)/100:.2f}".replace(".",",") if cancellation else "",
+                    f"{cancellation['draft'].get('new_due_cents',cancellation['draft']['fee_cents'])/100:.2f}".replace(".",",") if cancellation else "",
+                    f"{sum(x['amount_cents'] for x in cancellation['draft'].get('refund_plan',[]))/100:.2f}".replace(".",",") if cancellation else ""])
     return "﻿" + buf.getvalue()
 
 

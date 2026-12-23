@@ -70,7 +70,7 @@ def facts(res: Resource) -> list[tuple[str, str]]:
 
 def price_rows(res: Resource) -> list[dict]:
     """Preisübersicht je Buchungsart: gesamte Ressource und Teilräume, mit Wochenend-/Feiertagspreis."""
-    unit = {"day": "Tag", "block": "Zeitblock", "hour": "Stunde"}
+    unit = {"day": "Tag", "block": "Zeitblock", "hour": "angefangene Stunde" if res.price_hour_started else "Stunde"}
     rows = []
     for m in rs.modes(res):
         for t in [res] + list(res.parts):
@@ -93,6 +93,8 @@ def price_from(res: Resource) -> int:
 
 
 def public_price_label(res: Resource, *, with_unit: bool = False) -> str:
+    if res.price_rule_mode == "rules":
+        return "Preis nach Auswahl"
     if res.online_price_review:
         return "Preis auf Anfrage"
     amount = price_from(res)
@@ -106,7 +108,7 @@ def price_from_unit(res: Resource) -> str:
     values = _prices(res)
     if not values:
         return ""
-    return {"hour": "Std.", "block": "Block", "day": "Tag"}[min(values)[1]]
+    return {"hour": "angefangene Std." if res.price_hour_started else "Std.", "block": "Block", "day": "Tag"}[min(values)[1]]
 
 
 def booking_window(res: Resource) -> tuple[date, date]:

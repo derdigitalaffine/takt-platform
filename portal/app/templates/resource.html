@@ -22,7 +22,7 @@
       <ul class="list-group list-group-flush small">{% for w in waits %}{% set ws = wait_statuses[w.status] %}
         <li class="list-group-item d-flex gap-2 align-items-start"><span class="flex-grow-1">{{ wait_when(w) }}<span class="d-block text-secondary">{{ w.name }} · {{ w.email }}{% if w.status == 'offered' %} · Angebot bis {{ w.offer_until | local }}{% endif %}</span></span>
           <span class="badge text-bg-{{ ws[1] }}">{{ ws[0] }}</span>
-          {% if level >= 3 %}<form method="post" action="/resources/{{ res.id }}/waits/{{ w.id }}/delete"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn btn-sm btn-link text-danger p-0" type="submit" aria-label="Von der Warteliste nehmen" data-confirm="Eintrag von der Warteliste nehmen?"><i class="fa-solid fa-xmark"></i></button></form>{% endif %}</li>
+          {% if level >= 3 and w.status=="priority" and wait_priority(w) %}<a class="btn btn-sm btn-outline-primary" href="/resources/{{res.id}}/waits/{{w.id}}/vorrang">Vorrang prüfen</a>{% elif level >= 3 %}<form method="post" action="/resources/{{ res.id }}/waits/{{ w.id }}/delete"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn btn-sm btn-link text-danger p-0" type="submit" aria-label="Von der Warteliste nehmen" data-confirm="Eintrag von der Warteliste nehmen?"><i class="fa-solid fa-xmark"></i></button></form>{% endif %}</li>
       {% endfor %}</ul></div>
     {% endif %}
     {% if level == 4 %}

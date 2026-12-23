@@ -37,7 +37,7 @@
       <td>{{ r.name }}{% if r.parts %}<div class="text-secondary">{{ unit_label(r, unit_ids(b)) }}</div>{% endif %}</td>
       <td>{{ b.title }}{% if b.organizer %}<div class="text-secondary">{{ b.organizer }}</div>{% endif %}</td>
       <td>{% if lvl >= 2 %}{{ b.name }}<div class="text-secondary">{{ b.email }}</div>{% else %}<span class="text-secondary">–</span>{% endif %}</td>
-      <td class="text-end text-nowrap">{{ money(b.total_cents) }}</td>
+      <td class="text-end text-nowrap">{% if b.status in individual_states %}Preisangebot{% else %}{{ money(b.total_cents) }}{% if actual_open(b) %}<span class="d-block small text-secondary">zzgl. Istkosten</span>{% endif %}{% endif %}</td>
       <td>{% if b.payment %}{% set ps = pay_statuses[b.payment.status] %}<span class="badge text-bg-{{ ps[1] }}">{{ ps[0] }}</span>{% elif b.billing == 'monthly' %}<span class="text-secondary">Sammelrechnung</span>{% elif b.internal %}<span class="text-secondary">intern</span>{% endif %}</td>
       <td><span class="badge text-bg-{{ st[1] }}"><i class="fa-solid {{ st[2] }} me-1"></i>{{ st[0] }}</span>{% if b.series_id %} <span class="badge text-bg-light border" title="Serie">Serie</span>{% endif %}{% if b.group_ref %} <span class="badge text-bg-light border" title="Sammelbuchung {{ b.group_ref }}">Sammel</span>{% endif %}{% if b.club %} <span class="badge text-bg-light border" title="Verein">{{ b.club.name }}</span>{% endif %}</td></tr>
   {% else %}<tr><td colspan="8" class="text-secondary text-center py-4">Keine Buchungen.</td></tr>{% endfor %}</tbody>

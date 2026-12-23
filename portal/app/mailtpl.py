@@ -34,7 +34,7 @@ _MEETING_VARS = {
     "antwort_link": "Link zum Zu- oder Absagen im Browser (funktioniert in jedem Mailprogramm)",
 }
 
-_RES_VARS = {"name": "Name der buchenden Person", "ressource": "Ressource", "teilraeume": "Teilräume", "zeitraum": "Zeitraum", "anlass": "Anlass", "buchungsnummer": "Buchungsnummer", "link": "Link zur Buchung (ansehen, bezahlen, stornieren)", "betrag": "Gesamtbetrag", "positionen": "Einzelposten", "ort": "Ort", "nachricht": "Mitteilung der Verwaltung", "storno": "Stornoregeln", "zahl_link": "Zahlungslink", "zahlbar_bis": "Zahlfrist", "hausmeister": "Ansprechperson vor Ort (wenn an der Ressource eingeschaltet)"}
+_RES_VARS = {"name": "Name der buchenden Person", "ressource": "Ressource", "teilraeume": "Teilräume", "zeitraum": "Zeitraum", "anlass": "Anlass", "buchungsnummer": "Buchungsnummer", "link": "Link zur Buchung (ansehen, bezahlen, stornieren)", "betrag": "Gesamtbetrag", "positionen": "Einzelposten", "ort": "Ort", "nachricht": "Mitteilung der Verwaltung", "storno": "Stornoregeln", "zahl_link": "Zahlungslink", "zahlbar_bis": "Zahlfrist", "zahl_hinweis": "Zahlungshinweis entsprechend dokumentierter Fälligkeit", "hausmeister": "Ansprechperson vor Ort (wenn an der Ressource eingeschaltet)"}
 
 _RECORDING_VARS = {
     "aufnahme": "Bezeichnung der Aufnahme (Meeting, Datum, Uhrzeit)",
@@ -602,7 +602,7 @@ TEMPLATES: dict[str, dict] = {
         "vars": _RES_VARS,
         "subject": "Bestätigt: {ressource} am {zeitraum} ({buchungsnummer})",
         "body": ("Guten Tag {name},\n\nIhre Buchung ist bestätigt.\n\n{ressource} {teilraeume}\n{zeitraum}\nAnlass: {anlass}\n\n"
-                 "{positionen}\nSumme: {betrag}\n\n{nachricht}\n\nBezahlen (bis {zahlbar_bis}): {zahl_link}\n\n"
+                 "{positionen}\nSumme: {betrag}\n\n{nachricht}\n\n{zahl_hinweis}\n\n"
                  "Stornierung: {storno}\nIhre Buchung: {link}\n\nDie Bestätigung finden Sie auch im Anhang.\n\n{fusszeile}"),
     },
     "res_rejected": {
@@ -637,6 +637,24 @@ TEMPLATES: dict[str, dict] = {
         "subject": "Erinnerung: {ressource} am {zeitraum}",
         "body": ("Guten Tag {name},\n\nwir erinnern an Ihre Buchung:\n\n{ressource} {teilraeume}\n{zeitraum}\nAnlass: {anlass}\nOrt: {ort}"
                  "\n\n{hinweis}\n{hausmeister}\n\nIhre Buchung (ansehen, Bestätigung als PDF): {link}\n\n{fusszeile}"),
+    },
+    "res_priority_confirm": {
+        "group": "Ressourcen", "label": "Vorrangprüfung: E-Mail-Adresse bestätigen",
+        "vars": {"name":"Name","ressource":"Ressource","zeitraum":"Gewünschter Zeitraum","bestaetigen_link":"Link zum Bestätigen","link":"Eintrag ansehen oder zurückziehen"},
+        "subject": "Bitte bestätigen: Vorrangprüfung {ressource} ({zeitraum})",
+        "body": ("Guten Tag {name},\n\nbitte bestätigen Sie Ihre Anfrage zur Vorrangprüfung für {ressource} am {zeitraum}:\n{bestaetigen_link}\n\nDie Verwaltung prüft die Grundlage und Belegung. Es ist keine Buchung, Reservierung oder Preiszusage.\n\nEintrag ansehen oder zurückziehen: {link}\n\n{fusszeile}"),
+    },
+    "res_priority_closed": {
+        "group":"Ressourcen","label":"Vorrangprüfung: Entscheidung beendet",
+        "vars":{"name":"Name","ressource":"Ressource","zeitraum":"Zeitraum","link":"Eintrag ansehen"},
+        "subject":"Vorrangprüfung abgeschlossen: {ressource} am {zeitraum}",
+        "body":("Guten Tag {name},\n\ndie Verwaltung hat die Vorrangprüfung für {ressource} am {zeitraum} beendet. Es besteht keine Reservierung oder Buchung. Den Stand finden Sie hier:\n{link}\n\nBei Rückfragen wenden Sie sich an die zuständige Verwaltung.\n\n{fusszeile}"),
+    },
+    "res_priority_offer": {
+        "group":"Ressourcen","label":"Vorrangprüfung: Angebot nach Prüfung",
+        "vars":{"name":"Name","ressource":"Ressource","zeitraum":"Zeitraum","link":"Link zur Anfrage","frist":"Reserviert bis"},
+        "subject":"Anfrage möglich: {ressource} am {zeitraum}",
+        "body":("Guten Tag {name},\n\ndie Verwaltung hat Ihre Vorrangprüfung bearbeitet. Der Zeitraum ist bis {frist} für eine neue Anfrage vorgemerkt. Bitte den aktuellen Preis und die Bedingungen prüfen:\n{link}\n\nDies ist noch keine bestätigte Buchung oder Zahlungsforderung.\n\n{fusszeile}"),
     },
     "res_wait_confirm": {
         "group": "Ressourcen", "label": "Warteliste: E-Mail-Adresse bestätigen",
@@ -809,7 +827,7 @@ SAMPLE = {
     "angefordert": "– Lageplan (Datei)\n– Telefonnummer", "nachreichen_bis": "bis zum 19.10.2026",
     "zweck": "Buchung Grillplatz Am Weiher, 13.06.2026", "betrag": "85,00 €",
     "positionen": "– Grillplatz (Einheimische), 1 Tag: 45,00 €\n– Endreinigung: 25,00 €\n– Kaution: 15,00 €",
-    "verwendungszweck": "Z-2026-00012", "zahl_link": "https://portal.example.org/pay/beispiel", "zahlbar_bis": "20.10.2026",
+    "verwendungszweck": "Z-2026-00012", "zahl_link": "https://portal.example.org/pay/beispiel", "zahlbar_bis": "20.10.2026", "zahl_hinweis": "Bezahlen bis 20.10.2026: https://portal.example.org/pay/beispiel",
     "ueberweisung": "Per Überweisung: Verbandsgemeindekasse, IBAN DE12 3456 7890 1234 5678 90, Verwendungszweck Z-2026-00012",
     "zahlart": "PayPal", "erstattet": "15,00 €",
     "geheim": "Geheim: Wer abgestimmt hat, ist sichtbar – wie, nicht.",

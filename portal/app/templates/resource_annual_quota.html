@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% import "_res_macros.html" as rm with context %}
+{% block title %}Jahresfreikontingente · {{res.name}}{% endblock %}
+{% block content %}
+{% set base='/resources/'~res.id~'/jahreskontingente' %}
+{% call rm.head('calendar-check',[(res.name,'/resources/'~res.id),('Jahreskontingente','')],'Jahresfreikontingente',res.name) %}
+<a class="btn btn-outline-secondary" href="/resources/{{res.id}}/preisregeln">Preisregeln</a>
+{% endcall %}
+<p>Hier wird der nachgewiesene Jahresbestand bestehender Vereinskonten dokumentiert. Eine offene Anfrage reserviert eine Freinutzung; abgelehnte oder rechtzeitig abgesagte Anfragen geben sie wieder frei. Zusatzkosten und Kaution werden unabhängig berechnet.</p>
+<form method="get" action="{{base}}" class="row g-2 align-items-end mb-4"><div class="col-auto"><label class="form-label" for="quota-year">Kalenderjahr der Nutzung</label><input id="quota-year" name="year" type="number" min="1900" max="9998" required class="form-control" value="{{year}}"></div><div class="col-auto"><button class="btn btn-outline-primary">Anzeigen</button></div></form>
+<section class="card mb-4"><div class="card-body">
+<h2 class="h5">Geprüfte Berechtigung und bisherigen Verbrauch erfassen</h2>
+{% if not policies %}<p>Für das gewählte Jahr ist noch kein einheitlich belegtes Freikontingent in den Preisregeln hinterlegt.</p>
+{% elif not clubs %}<p>Es gibt noch kein freigegebenes Vereinskonto.</p>
+{% else %}
+<form method="post" action="{{base}}" class="row g-3">
+<input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="year" value="{{year}}">
+<div class="col-md-6"><label class="form-label" for="quota-key">Belegte Kontingentregel</label><select class="form-select" id="quota-key" name="quota_key" required><option value="">Bitte wählen</option>{% for key,p in policies.items() %}<option value="{{key}}">{{key}} · {{p.allowance}} Freinutzung(en) / Jahr · {{p.source_locator}}</option>{% endfor %}</select></div>
+<div class="col-md-6"><label class="form-label" for="quota-club">Bestätigtes Vereinskonto</label><select id="quota-club" name="club_id" class="form-select" required><option value="">Bitte wählen</option>{% for club in clubs %}<option value="{{club.id}}">{{club.name}}</option>{% endfor %}</select></div>
+<div class="col-md-6"><label class="form-label" for="quota-identity">Eindeutige Vereinsidentität</label><input class="form-control" id="quota-identity" name="identity" maxlength="160" required><div class="form-text">Zum Beispiel die verifizierte Vereinsregister- oder interne Vereinsnummer. Keine zweite Berechtigung für denselben Verein.</div></div>
+<div class="col-md-6"><label class="form-label" for="quota-used">Nachgewiesene bisherige Freinutzungen ohne Kontingentbuchung</label><input id="quota-used" name="external_used" type="number" min="0" max="366" class="form-control" required><div class="form-text">Auch Altfälle in TAKT und außerhalb des Portals zählen. 0 nur, wenn der bisherige Verbrauch tatsächlich geprüft wurde.</div></div>
+<div class="col-12"><label class="form-label" for="quota-reference">Beleg für Berechtigung und bisherigen Verbrauch</label><textarea class="form-control" id="quota-reference" name="reference" maxlength="500" required rows="3"></textarea></div>
+<div class="col-12 form-check ms-2"><input class="form-check-input" id="quota-confirmed" name="confirmed" value="1" type="checkbox" required><label class="form-check-label" for="quota-confirmed">Ich habe Berechtigung, Identität und bisherigen Jahresverbrauch geprüft.</label></div>
+<div class="col-12"><button class="btn btn-primary">Geprüften Jahresbestand speichern</button></div>
+</form>
+{% endif %}
+</div></section>
+<section class="card"><div class="card-body">
+<h2 class="h5">Dokumentierte Jahresbestände</h2>
+{% if not grants %}<p class="mb-0">Noch keine Jahresbestände.</p>{% else %}
+<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Verein</th><th>Kontingent</th><th>Vorverbrauch</th><th>Verbraucht / reserviert</th><th>Verfügbar</th><th>Nachweis</th></tr></thead><tbody>
+{% for g in grants %}<tr><th scope="row">{{g.club.name if g.club else "Verein nicht verfügbar"}}</th><td>{{g.row.quota_key}} · {{g.row.allowance}}</td><td>{{g.row.external_used}}</td><td>{{g.used}}</td><td>{{[0,g.row.allowance-g.used]|max}}</td><td class="text-break">{{g.row.reference}}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
+</div></section>
+{% endblock %}

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Mehrtagesentwurf übernehmen{% endblock %}
+{% block content %}
+<div class="mx-auto" style="max-width:48rem">
+  <h1 class="h3">Mehrtagesentwurf übernehmen</h1>
+  <p>{{b.resource.name}} · {{b.ref}} · {{b.title}}</p>
+  {% if error %}<p class="alert alert-warning" role="alert">{{error}}</p>{% endif %}
+  {% if q %}
+  <section class="card"><div class="card-body"><h2 class="h5">Geprüfter Buchungszeitraum</h2>
+  <p>{{q.when}} · {{q.tariff.name}}</p><ul>{% for day in q.day_proof %}<li>{{day.day}} · {{day.usage}} · {% if day.deferred_rent %}Nach tatsächlichem Eintritt, noch offen{% else %}{{money(day.rent_cents)}}{% endif %} · {{day.source_locator}}</li>{% endfor %}</ul>
+  <dl>{% for line in q.lines if not line.deferred_rent %}<div class="d-flex justify-content-between gap-2"><dt>{{line.label}}</dt><dd class="text-nowrap">{{money(line.cents)}}</dd></div>{% endfor %}</dl>
+  {% with deferred_extras=q.deferred_extras %}{% include "_res_deferred_costs.html" %}{% endwith %}
+  <p><strong>{{"Feststehender Betrag" if q.deferred_extras else "Gesamt"}} inklusive ggf. Kaution: {{money(q.total)}}</strong></p>
+  {% if q.quota_summary %}<p class="small"><strong>Jahresfreikontingent {{q.quota_summary.year}}:</strong> {{q.quota_summary.available}} von {{q.quota_summary.allowance}} verfügbar. Bei Übernahme wird eine Nutzung reserviert.</p>{% endif %}
+{% with periodic=q.periodic_summary %}{% include "_res_periodic_summary.html" %}{% endwith %}
+{% with notice_proof=q.notice_proof %}{% include "_res_notice_proof.html" %}{% endwith %}
+{% with cancel_policy=q.cancellation %}{% include "_res_cancel_policy.html" %}{% endwith %}
+  <p>Die Übernahme reserviert den Zeitraum als offene Nutzungsanfrage. Sie ist noch keine Freigabe und löst keine Zahlung oder Nachricht aus.</p>
+  <form method="post" action="/resources/bookings/{{b.id}}/uebernehmen">
+    <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="revision" value="{{revision}}">
+    <div class="form-check mb-3"><input class="form-check-input" id="confirm-promotion" name="confirm_promotion" type="checkbox" value="1" required><label class="form-check-label" for="confirm-promotion">Ich übernehme den unveränderten geprüften Mehrtagesentwurf als Nutzungsanfrage.</label></div>
+    <button class="btn btn-primary btn-lg" type="submit">Als Nutzungsanfrage übernehmen</button>
+  </form>
+  </div></section>
+  {% endif %}
+  <a class="btn btn-outline-secondary mt-3" href="/resources/bookings/{{b.id}}">Zurück zum Entwurf</a>
+</div>
+{% endblock %}

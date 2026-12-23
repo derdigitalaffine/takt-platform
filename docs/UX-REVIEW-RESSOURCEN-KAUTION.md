@@ -1,0 +1,10 @@
+# UX-Review: nachgewiesene Kautionsabrechnung für Regelbuchungen
+
+**Aufgabe:** Abnahme, tatsächliche Rückzahlung, begründeter Einbehalt und Zahlungsanbieterstatus nicht vermischen. Alle alten Legacy-Workflows bleiben unverändert.
+
+- Hausmeisterin/Hausmeister und Verwaltung dokumentieren bei einer belegten Regelbuchung die Abnahme und den vorgeschlagenen Einbehalt. Diese Eingabe erzeugt weder eine Auszahlung noch einen Auszahlungsbeleg. Die Verwaltung entscheidet anschließend separat.
+- Bei offener Kaution zeigt die Buchungsansicht den exakten gezahlten Sicherheitsbetrag, vorgeschlagenen Einbehalt, Rückzahlungsbetrag und Zahlungsweg, mit einem eindeutigen Handlungsbedarf. Bei noch nicht gezahlter/unklarer Kaution keine Auszahlung. Für einen geänderten Einbehalt die Abnahme erneut dokumentieren, bevor die Abrechnung bestätigt wird.
+- Die einzige abschließende Aktion verlangt Aktenzeichen und Begründung, beim bar oder per Überweisung tatsächlich zurückgezahlten Betrag den tatsächlichen Auszahlungszeitpunkt; bei PayPal bedeutet dieselbe Aktion einen neuen Erstattungsauftrag, nicht bereits erfolgte Auszahlung. Kein frei erfundener Zeitpunkt, keine doppelte Rückzahlung.
+- Abrechnung und Zahlungsreferenz im bestehenden Übergabe-/Abnahmeprotokoll versiegeln; bestehende Payment-/PaymentRefund-Objekte bleiben führend. Offener oder unklarer Anbieterauftrag bleibt getrennt, Statusabgleich wiederholt nie eine schon erfüllte Auszahlung. Vollständig gesondert belegter Einbehalt benötigt keinen fiktiven Zahlungsnachweis.
+- DMS, Protokoll, öffentliche Buchungsansicht und Zahlungsdetails sollen die tatsächliche Abrechnung kenntlich machen, ohne interne Begründung oder Aktenzeichen öffentlich preiszugeben. Kassenabgleich bei widersprüchlichen alten Daten.
+- Keine zusätzliche DB-Struktur oder zweite Ressource. Navigation, Buttons, Bedienelemente und Rollen wiederverwenden. 320/390/720/1440 CSS-Pixel, 200 % Zoom, mit Touch/Tastatur und ohne JavaScript; keine unzulässige Auszahlung in Tests.

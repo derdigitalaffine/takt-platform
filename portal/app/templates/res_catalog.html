@@ -30,7 +30,7 @@
     <a class="btn {{ 'btn-secondary' if view == 'tabelle' else 'btn-outline-secondary' }}" href="{{ view_links.tabelle }}" {% if view == 'tabelle' %}aria-current="true"{% endif %}><i class="fa-solid fa-table-list me-1"></i>Tabelle</a>
   </div>
 </div>
-{% macro free_badge(st) %}{% if st %}<span class="badge text-bg-{{ 'success' if st == 'frei' else ('warning' if 'teilweise' in st else 'danger') }}">{{ st }}</span>{% endif %}{% endmacro %}
+{% macro free_badge(st) %}{% if st %}<span class="badge text-bg-{{ 'success' if st == 'frei' else ('secondary' if st == 'Zeitfenster prüfen' else 'warning' if 'teilweise' in st else 'danger') }}">{{ st }}</span>{% endif %}{% endmacro %}
 {% if not rows %}
 <div class="text-center text-secondary py-5"><i class="fa-solid fa-building fa-3x mb-3"></i><p>Nichts gefunden.</p></div>
 {% elif view == 'tabelle' %}
@@ -51,7 +51,7 @@
       <td class="d-none d-sm-table-cell text-end">{{ ('bis ' ~ r.capacity) if r.capacity else '–' }}</td>
       <td class="d-none d-sm-table-cell text-end text-nowrap">{{ price_label(r) }}</td>
       {% if f.date %}<td class="d-none d-sm-table-cell">{{ free_badge(free.get(r.id)) }}</td>{% endif %}
-      <td class="d-none d-lg-table-cell text-end"><a class="btn btn-sm btn-primary" href="/r/{{ r.slug }}" {% if embed %}target="_blank"{% endif %}>{{ 'Details ansehen' if r.online_price_review else 'Ansehen & buchen' }}</a></td>
+      <td class="d-none d-lg-table-cell text-end"><a class="btn btn-sm btn-primary" href="/r/{{ r.slug }}" {% if embed %}target="_blank"{% endif %}>{{ 'Preis prüfen' if r.price_rule_mode == 'rules' else ('Details ansehen' if r.online_price_review else 'Ansehen & buchen') }}</a></td>
     </tr>
   {% endfor %}
   </tbody>

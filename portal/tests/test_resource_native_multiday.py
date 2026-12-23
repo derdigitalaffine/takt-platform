@@ -286,3 +286,37 @@ def test_period_draft_never_occupies_slots_feeds_or_handover(matrix, monkeypatch
                         min(2, orig_level(db, user, res)) if res and res.id == rid else orig_level(db, user, res))
     assert staff.get(detail).status_code == 404
     assert "Nebenwirkungsprobe" not in staff.get("/resources/bookings?status=price_draft&when=all").text
+
+
+def test_public_rule_price_candidate_uses_the_same_exact_period_plan(matrix):
+    from app import resource_price_rules as rules
+
+    _, _, selection = period(matrix)
+    with SessionLocal.begin() as db:
+        res = db.get(Resource, matrix[0])
+        res.mode = "request"
+        res.online_price_review = True
+        res.max_advance_days = 5000
+        internal = rules.quote_native_request(db, res, selection, 1)
+        public = rules.quote_rule_booking(db, res, selection)
+        assert public["lines"] == internal["lines"]
+        assert public["day_proof"] == internal["day_proof"]
+        assert public["total"] == 37695 and public["deposit"] == 1500
+        assert public["room_key"] == selection["room_key"]
+        for invalid in ({"units": list(map(str, matrix[3]))}, {"mode": "hour"},
+                        {"action": "add"}, {"folge_nutzung": ""}, {"room_key": "missing"},
+                        {"tariff_id": str(matrix[-1])}, {"persons": "100001"}):
+            with pytest.raises(ValueError):
+                rules.quote_rule_booking(db, res, selection | invalid)
+        res.max_advance_days = 1
+        with pytest.raises(ValueError, match="im Voraus"):
+            rules.quote_rule_booking(db, res, selection)
+        res.max_advance_days = 5000
+        row = db.scalars(select(ResourceBundlePriceRule).where(
+            ResourceBundlePriceRule.resource_id == res.id,
+            ResourceBundlePriceRule.valid_from == "2036-01-01")).one()
+        row.amount_cents += 1
+        db.flush()
+        renewed = rules.quote_rule_booking(db, res, selection)
+        assert renewed["total"] == public["total"] + 1 and renewed["revision"] != public["revision"]
+        assert db.scalar(select(ResourceBooking).where(ResourceBooking.resource_id == res.id)) is None
