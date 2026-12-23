@@ -106,3 +106,7 @@ def test_split_payment_and_receipt_access():
     admin = login(*ADMIN)
     page = admin.get(f'/resources/bookings/{bid}')
     assert page.status_code == 200 and 'Kaution' in page.text
+
+
+def test_all_payment_kinds_fit_portable_schema():
+    assert max(map(len,pay.KINDS))<=Payment.__table__.c.kind.type.length

@@ -8,27 +8,30 @@
       <div><div class="text-secondary">Zahlungsnummer</div><a class="font-monospace" href="/payments/{{ pay_p.id }}">{{ pay_p.ref }}</a></div>
       {% if pay_p.method %}<div><div class="text-secondary">Zahlart</div>{{ pay_methods.get(pay_p.method, (pay_p.method,))[0] }}</div>{% endif %}
       {% if pay_p.paid_at %}<div><div class="text-secondary">Bezahlt</div>{{ pay_p.paid_at | local('%d.%m.%Y') }}</div>
-      {% elif pay_p.due_at and pay_p.status in ('open', 'pending') %}<div><div class="text-secondary">Fällig</div><span class="{{ 'text-danger fw-semibold' if pay_p.overdue_at }}">{{ pay_p.due_at | local('%d.%m.%Y') }}</span></div>{% endif %}
+      {% elif pay_p.due_at and pay_p.status in ('open', 'pending') %}<div><div class="text-secondary">Fällig</div><span class="{{ 'text-danger fw-semibold' if pay_p.overdue_at }}">{{ pay_due_label or (pay_p.due_at | local('%d.%m.%Y')) }}</span></div>{% endif %}
       {% if pay_p.deposit_cents %}<div><div class="text-secondary">Kaution</div>{{ pay_money(pay_p.deposit_cents) }}</div>{% endif %}
       {% if pay_p.refunded_cents %}<div><div class="text-secondary">Erstattet</div>{{ pay_money(pay_p.refunded_cents) }}</div>{% endif %}
     </div>
-    {% if pay_manage %}
+    {% if pay_manage and pay_claim_invalid %}<p class="alert alert-warning mb-0">Die belegte Forderung ist nicht eindeutig. Bitte den Buchungsvorgang und den Zahlungsstand gesondert abgleichen.</p>{% endif %}
+    {% if pay_manage and not pay_claim_invalid %}
     <div class="d-flex flex-wrap gap-2">
-      {% if pay_p.status in ('open', 'pending') %}
+      {% if pay_p.status in ('open', 'pending') and not (pay_terms_protected and pay_p.paypal_order_id) %}
       <form method="post" action="/payments/{{ pay_p.id }}/paid" class="d-flex flex-wrap gap-1"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="next" value="{{ pay_next }}">
         <select class="form-select form-select-sm w-auto" name="method" aria-label="Zahlart"><option value="transfer">Überweisung eingegangen</option><option value="cash">bar erhalten</option></select>
         <input class="form-control form-control-sm" type="datetime-local" name="occurred_at" aria-label="Tatsächlicher Zahlungseingang (optional)"><input class="form-control form-control-sm" name="note" placeholder="Erhalten durch / Bemerkung (optional)" aria-label="Bemerkung zum Zahlungseingang">
         <button class="btn btn-sm btn-outline-success" type="submit"><i class="fa-solid fa-check me-1"></i>Als bezahlt</button></form>
-      <form method="post" action="/payments/{{ pay_p.id }}/remind"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="next" value="{{ pay_next }}"><button class="btn btn-sm btn-outline-secondary" type="submit"><i class="fa-regular fa-envelope me-1"></i>Zahlungsaufforderung senden</button></form>
+      {% if not pay_contact_mismatch %}<form method="post" action="/payments/{{ pay_p.id }}/remind"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="next" value="{{ pay_next }}"><button class="btn btn-sm btn-outline-secondary" type="submit"><i class="fa-regular fa-envelope me-1"></i>Zahlungsaufforderung senden</button></form>{% else %}<p class="alert alert-info mb-1">Kontaktdaten der Buchung wurden geändert. Die ausgestellte Forderung bleibt erhalten; vor erneutem Versand bitte Empfänger mit der Kasse klären.</p>{% endif %}
       {% endif %}
+      {% if pay_terms_protected and pay_p.paypal_order_id and pay_p.status in ('open','pending') %}<p class="alert alert-info mb-1">PayPal-Bestellung vorhanden. Bitte erst den Zahlungsstand abgleichen, keine weitere Forderung oder Zahlung veranlassen.</p>{% endif %}
       {% if pay_p.active_refund %}<form method="post" action="/payments/{{ pay_p.id }}/refund/check"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="next" value="{{ pay_next }}"><p class="mb-1">Erstattungsauftrag offen – bitte vor einer weiteren Auszahlung abgleichen.</p><button class="btn btn-sm btn-outline-primary" type="submit">Erstattungsstatus abgleichen</button></form>{% endif %}
       {% if not pay_p.active_refund and pay_p.status in ('paid', 'partially_refunded') and pay_p.amount_cents > pay_p.refunded_cents %}
+      {% if pay_p.kind=='resource_cancellation' or pay_rule_protected or pay_terms_protected %}<a class="btn btn-sm btn-outline-secondary" href="/resources/bookings/{{pay_p.subject_id}}">{{ "Berichtigung und Erstattung am Buchungsvorgang prüfen" if pay_p.kind=="resource_cancellation" else "Erstattung am Buchungsvorgang prüfen" }}</a>{% else %}
       <form method="post" action="/payments/{{ pay_p.id }}/refund" class="d-flex flex-wrap gap-1"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="next" value="{{ pay_next }}">
         <input class="form-control form-control-sm" style="width: 7rem" name="amount" value="{{ '%.2f' | format(((pay_p.deposit_cents if pay_p.deposit_cents and not pay_p.refunded_cents else pay_p.amount_cents - pay_p.refunded_cents)) / 100) | replace('.', ',') }}" aria-label="Betrag in Euro" inputmode="decimal">
         <input class="form-control form-control-sm" style="width: 12rem" name="note" placeholder="Grund (optional)" aria-label="Grund der Erstattung">
         <select name="refund_method" class="form-select form-select-sm" aria-label="Erstattungsweg"><option value="">Ursprünglicher Zahlweg</option><option value="cash">Bereits bar ausgezahlt</option><option value="transfer">Bereits überwiesen</option></select>
         <input type="datetime-local" name="occurred_at" class="form-control form-control-sm" aria-label="Tatsächlicher Rückzahlungszeitpunkt (optional)">
-        <button class="btn btn-sm btn-outline-secondary" type="submit"><i class="fa-solid fa-rotate-left me-1"></i>Erstatten</button></form>
+        <button class="btn btn-sm btn-outline-secondary" type="submit"><i class="fa-solid fa-rotate-left me-1"></i>Erstatten</button></form>{% endif %}
       {% endif %}
       <a class="btn btn-sm btn-link" href="/payments/{{ pay_p.id }}">Details</a>
     </div>

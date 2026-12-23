@@ -410,6 +410,7 @@ a.dash-num:hover > span { text-decoration: underline; }
 .res-fact { display: flex; align-items: center; gap: .75rem; padding: .75rem; border: 1px solid var(--bs-border-color); border-radius: .75rem; background: var(--bs-body-bg); }
 .res-fact > i { width: 2.25rem; height: 2.25rem; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%;
   background: rgba(var(--bs-primary-rgb), .1); color: var(--bs-primary); }
+.res-fact > div { min-width: 0; overflow-wrap: anywhere; }
 .res-fact strong { display: block; line-height: 1.2; }
 .res-fact span { font-size: .8rem; color: var(--bs-secondary-color); }
 .res-section { padding: 1.25rem; border: 1px solid var(--bs-border-color); border-radius: .75rem; margin-bottom: 1rem; background: var(--bs-body-bg); }

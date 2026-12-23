@@ -402,6 +402,48 @@ def _booking_delivery_allowed(db, notification: Notification) -> bool:
     Legacy messages use no guard. Only escalation mails require this guard;
     they carry no citizen details even while queued.
     """
+    if notification.kind in ("res_wait_offer","res_wait_confirm","res_priority_offer","res_priority_confirm","res_priority_closed") and notification.guard_json:
+        from . import res_wait
+        from .db import ResourceWait
+        try:
+            meta=json.loads(notification.guard_json)
+            w=db.get(ResourceWait,int(meta["wait_id"]),populate_existing=True)
+            if notification.kind=="res_priority_closed":
+                from . import resource_priority
+                return bool(meta["type"]=="resource_priority_closed" and w and w.email.casefold()==notification.to_addr.casefold() and resource_priority.closure_current(w,meta["digest"]))
+            if notification.kind in ("res_wait_confirm","res_priority_confirm"):
+                return bool(meta["type"]=="resource_rule_wait_confirm" and w and res_wait.is_rule(w)
+                            and w.status=="unconfirmed" and w.starts_at>utcnow() and w.confirm_code==meta["code"]
+                            and w.email.casefold()==notification.to_addr.casefold() and res_wait.rule_available(db,w.resource,priority=res_wait.is_priority(w)) and (notification.kind=="res_priority_confirm")==res_wait.is_priority(w))
+            return bool(meta["type"]=="resource_rule_wait_offer" and w and res_wait.is_rule(w)
+                        and w.status=="offered" and w.offer_until and w.offer_until>utcnow()
+                        and w.offer_until.isoformat()==meta["until"] and w.email.casefold()==notification.to_addr.casefold()
+                        and (notification.kind=="res_priority_offer")==res_wait.is_priority(w) and res_wait.rule_offer_quote(db,w,held=True) is not None)
+        except (ValueError,TypeError,KeyError,AttributeError):return False
+    if notification.kind in ("pay_request","pay_reminder","pay_remind","pay_receipt","pay_refund","res_cancellation_correction"):
+        try:
+            meta=json.loads(notification.guard_json or "{}")
+            kind=meta.get("type")
+            from . import resource_cancellation as cancellation
+            from .db import Payment,ResourceBooking
+            if kind=="resource_terms_payment":
+                from . import resource_payment_terms
+                p=db.get(Payment,int(meta["payment_id"]),populate_existing=True)
+                state_ok=bool(p and (p.status in ("paid","partially_refunded","refunded") if notification.kind in ("pay_receipt","pay_refund") else p.status=="open" and not p.paypal_order_id))
+                return bool(state_ok and p.ref==meta["ref"] and p.amount_cents==meta["amount_cents"]
+                            and (p.due_at.isoformat() if p.due_at else None)==meta["due_at"] and resource_payment_terms.digest(p.token)==meta["token_digest"]
+                            and p.payer_email.casefold()==notification.to_addr.casefold() and resource_payment_terms.protected_claim(db,p)
+                            and resource_payment_terms.notification_contact_current(db,p))
+            if kind=="resource_cancellation_payment":
+                p=db.get(Payment,int(meta["payment_id"]),populate_existing=True)
+                b=db.get(ResourceBooking,p.subject_id,populate_existing=True) if p else None
+                return bool(p and b and p.status=="open" and p.ref==meta["ref"] and p.payer_email.casefold()==notification.to_addr.casefold() and cancellation.payment_for(db,b) is p)
+            if kind=="resource_cancellation_correction":
+                b=db.get(ResourceBooking,int(meta["booking_id"]),populate_existing=True)
+                current=cancellation.decision_of(b) if b else None
+                return bool(current and current["digest"]==meta["decision_digest"] and b.email.casefold()==notification.to_addr.casefold())
+            return notification.kind!="res_cancellation_correction"
+        except (ValueError,TypeError,KeyError,AttributeError):return False
     if notification.kind != "booking_escalation":
         return True
     try:
@@ -434,7 +476,7 @@ def process_queue() -> int:
         for n in due:
             if not _booking_delivery_allowed(db, n):
                 n.status = "failed"
-                n.error = "Eskalation überholt oder Zugriffsberechtigung vor Versand geändert."
+                n.error = "Eskalation überholt oder Zugriffsberechtigung vor Versand geändert." if n.kind=="booking_escalation" else "Zahlungsaufforderung oder Berichtigungsmitteilung überholt."
                 db.commit()
                 continue
             n.attempts += 1

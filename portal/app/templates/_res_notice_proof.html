@@ -1,0 +1,7 @@
+{% if notice_proof %}
+<div class="small border rounded p-2 mb-2">
+  <strong>Belegte Antragsfrist</strong>
+  <ul class="mb-1 mt-1">{% for row in notice_proof.rows if row.policy %}<li>{{row.day}}: {% if row.policy.calendar_days==0 %}ausdrückliche Ausnahme ohne Kalendertage-Vorlauf{% else %}mindestens {{row.policy.calendar_days}} Kalendertage{% endif %} · {{row.policy.source_locator}}</li>{% endfor %}</ul>
+  {% if notice_proof.fallback_hours is not none %}<p class="mb-0">Für die übrigen Abschnitte gilt der allgemeine Vorlauf von {{notice_proof.fallback_hours}} Stunden.</p>{% endif %}
+</div>
+{% endif %}

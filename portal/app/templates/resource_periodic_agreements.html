@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% import "_res_macros.html" as rm with context %}
+{% block title %}Nutzungsverträge · {{res.name}}{% endblock %}
+{% block content %}
+{% set base='/resources/'~res.id~'/nutzungsvertraege' %}
+{% call rm.head('file-contract',[(res.name,'/resources/'~res.id),('Nutzungsverträge','')],'Geprüfte Nutzungsverträge',res.name) %}
+<a class="btn btn-outline-secondary" href="/resources/{{res.id}}/preisregeln">Preisregeln</a>
+{% endcall %}
+<p>Dokumentiere einen tatsächlich geschlossenen Nutzungsvertrag für eine belegte Monats- oder Jahresgebühr. Das ist keine Sammelrechnung für Einzelbuchungen. Die Erfassung allein reserviert keine Termine, erzeugt keine Forderung und versendet keine E-Mail.</p>
+<section class="card mb-4"><div class="card-body">
+<h2 class="h5">Geprüften Vertrag erfassen</h2>
+{% if not options %}<p class="mb-0">Noch keine gültige belegte Monats-/Jahresgebühr hinterlegt.</p>{% elif not clubs %}<p class="mb-0">Noch kein freigegebenes Vereinskonto vorhanden.</p>{% else %}
+<form method="post" action="{{base}}" class="row g-3">
+<input type="hidden" name="csrf" value="{{csrf}}">
+<div class="col-md-6"><label class="form-label" for="period-rule">Belegte Periodengebühr</label><select class="form-select" id="period-rule" name="rule_key" required><option value="">Bitte auswählen</option>{% for key,o in options.items() %}<option value="{{key}}">{{o.label}} · {{money(o.policy.amount_cents)}} / {{'Monat' if o.policy.unit=='month' else 'Jahr'}} · {{o.source_locator}}</option>{% endfor %}</select></div>
+<div class="col-md-6"><label class="form-label" for="period-club">Bestätigtes Vereinskonto</label><select class="form-select" id="period-club" name="club_id" required><option value="">Bitte wählen</option>{% for club in clubs %}<option value="{{club.id}}">{{club.name}}</option>{% endfor %}</select></div>
+<div class="col-md-6"><label class="form-label" for="period-start">Vertragsbeginn</label><input id="period-start" name="starts_on" type="date" class="form-control" required><div class="form-text">Erster Tag eines vollständigen Kalendermonats bzw. Kalenderjahres.</div></div>
+<div class="col-md-6"><label class="form-label" for="period-until">Nicht mehr gültig ab</label><input id="period-until" name="ends_before" type="date" class="form-control" required><div class="form-text">Erster Tag nach dem letzten vollständigen Vertragsintervall.</div></div>
+<div class="col-12"><label class="form-label" for="period-ref">Vertragsnachweis / Aktenzeichen</label><textarea class="form-control" id="period-ref" name="reference" maxlength="500" required rows="3"></textarea></div>
+<div class="col-12"><div class="form-check"><input class="form-check-input" id="period-confirmed" name="confirmed" value="1" type="checkbox" required><label class="form-check-label" for="period-confirmed">Ich habe den geschlossenen Vertrag, den Verein, die konkrete Raumoption und die Rechtsgrundlage geprüft.</label></div></div>
+<div class="col-12"><button class="btn btn-primary">Geprüften Vertrag dokumentieren</button></div>
+</form>
+{% endif %}
+</div></section>
+<section class="card"><div class="card-body"><h2 class="h5">Dokumentierte Nutzungsverträge</h2>
+{% for item in rows %}
+{% set p=item.snapshot.get('policy') %}<article class="border rounded p-3 mb-2">
+  <h3 class="h6">{{item.club.name if item.club else "Verein nicht verfügbar"}} · {{item.row.starts_on}} bis ausschließlich {{item.row.ends_before}}</h3>
+  {% if item.error %}<p class="alert alert-warning">{{item.error}}</p>{% endif %}
+  {% if p %}<p><strong>{{item.snapshot.usage}}</strong> · {{money(p.amount_cents)}} / {{'Monat' if p.unit=='month' else 'Jahr'}} · {{p.source_locator}}<br>
+  {% if p.credit_cents is not none %}Belegter Tagesabzug: {{money(p.credit_cents)}} · {{p.credit_locator}}<br>{% endif %}
+  {% if p.due_basis %}Fälligkeit: {{p.due_days}} Kalendertage ab {{'Periodenbeginn' if p.due_basis=='start' else 'erstem Tag nach Periode'}} · {{p.due_locator}}{% else %}Fälligkeit muss gesondert belegt werden.{% endif %}</p>{% endif %}
+  <p class="small mb-2 text-break">Vertragsnachweis: {{item.row.reference}}</p><a class="btn btn-outline-primary" href="/resources/nutzungsvertraege/{{item.row.id}}/abrechnung">Periodenabrechnungen</a>
+</article>
+{% else %}<p class="mb-0">Noch keine Verträge erfasst.</p>{% endfor %}
+</div></section>
+{% endblock %}

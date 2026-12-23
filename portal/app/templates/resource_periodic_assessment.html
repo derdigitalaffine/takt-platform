@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% import "_res_macros.html" as rm with context %}
+{% block title %}Periodenabrechnung · {{res.name}}{% endblock %}
+{% block content %}
+{% set base='/resources/nutzungsvertraege/'~agreement.id~'/abrechnung' %}
+{% call rm.head('file-invoice',[(res.name,'/resources/'~res.id),('Nutzungsverträge','/resources/'~res.id~'/nutzungsvertraege'),('Abrechnung','')],'Periodenabrechnung',res.name) %}{% endcall %}
+{% if error %}<p role="alert" class="alert alert-warning">{{error}}</p>{% endif %}
+{% if state %}
+{% set p=state.policy %}
+<p>{{state.usage}} · {{money(p.amount_cents)}} pro {{'Monat' if p.unit=='month' else 'Jahr'}} · {{p.source_locator}}. Vertrag {{agreement.starts_on}} bis ausschließlich {{agreement.ends_before}}.</p>
+<section class="card mb-4"><div class="card-body"><h2 class="h5">Abrechnungsgrundlage prüfen</h2>
+<form method="post" action="{{base}}" class="row g-3">
+<input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="action" value="preview">
+<div class="col-md-6"><label class="form-label" for="period-start">Erster Tag der vollständigen Periode</label><input id="period-start" name="period_start" type="date" class="form-control" value="{{raw.get('period_start','')}}" required></div>
+{% if p.credit_cents is not none %}<div class="col-12"><label class="form-label" for="credit-days">Nachgewiesene Abzugstage (ein Datum je Zeile, JJJJ-MM-TT)</label><textarea id="credit-days" name="credit_days" rows="4" class="form-control">{{raw.get('credit_days','')}}</textarea><p class="form-text">{{money(p.credit_cents)}} je belegtem Tag · {{p.credit_locator}}. Leer nur, wenn keine Abzugstage nachgewiesen wurden.</p></div>{% endif %}
+<div class="col-12"><label class="form-label" for="reference">Abrechnungsnachweis / Aktenzeichen</label><input id="reference" name="reference" maxlength="500" class="form-control" value="{{raw.get('reference','')}}" required></div>
+<div class="col-12"><label class="form-label" for="reason">Begründung und vollständige Nachweise</label><textarea id="reason" name="reason" maxlength="500" rows="3" class="form-control" required>{{raw.get('reason','')}}</textarea></div>
+{% if not p.due_basis %}<div class="col-md-6"><label class="form-label" for="due-date">Belegte Fälligkeit</label><input id="due-date" name="due_date" type="date" class="form-control" value="{{raw.get('due_date','')}}"></div><div class="col-md-6"><label class="form-label" for="due-reason">Fundstelle Fälligkeit</label><input id="due-reason" name="due_reason" class="form-control" value="{{raw.get('due_reason','')}}"></div>{% else %}<p class="small">Fälligkeit wird aus der Rechtsquelle berechnet: {{p.due_locator}}.</p>{% endif %}
+{% if p.report_days is defined %}<div class="col-12 border rounded p-2"><h3 class="h6">Gesonderte Meldefrist (keine Zahlungsfälligkeit)</h3><p class="small">{{p.report_days}} Kalendertage nach Periodenende · {{p.report_locator}}</p>
+<label for="report-received" class="form-label">Tatsächlicher Eingang der vollständigen Meldung</label><input id="report-received" name="report_received" class="form-control mb-2" type="date" required value="{{raw.get('report_received','')}}">
+<label class="form-label" for="report-reference">Meldungsnachweis / Aktenzeichen</label><input id="report-reference" name="report_reference" class="form-control mb-2" required maxlength="500" value="{{raw.get('report_reference','')}}">
+<label for="report-late-reason" class="form-label">Bei Verspätung: belegte Prüfung der Folgen (sonst leer)</label><textarea id="report-late-reason" name="report_late_reason" class="form-control mb-2" maxlength="500">{{raw.get('report_late_reason','')}}</textarea><div class="form-check"><input id="report-confirm" name="report_confirm" class="form-check-input" type="checkbox" value="1" required {{'checked' if raw.get('report_confirm')=='1'}}><label class="form-check-label" for="report-confirm">Vollständige Meldung liegt tatsächlich vor.</label></div></div>{% endif %}
+<div class="col-12"><div class="form-check"><input class="form-check-input" id="complete" name="complete" value="1" type="checkbox" required {{'checked' if raw.get('complete')=='1'}}><label class="form-check-label" for="complete">Vollständige Periode, Nachweise und etwaige Abzugstage geprüft.</label></div>
+<div class="form-check"><input class="form-check-input" id="zero" name="zero_confirm" value="1" type="checkbox" {{'checked' if raw.get('zero_confirm')=='1'}}><label class="form-check-label" for="zero">Ausdrücklich belegter Nullbetrag, falls alle Gebühren entfallen.</label></div>
+{% if can_archive %}<div class="form-check"><input class="form-check-input" id="archive" name="archive" value="1" type="checkbox" {{'checked' if raw.get('archive')=='1'}}><label class="form-check-label" for="archive">Festsetzungsdokument im zugeordneten DMS-Bereich ablegen.</label></div>{% endif %}</div>
+<div class="col-12"><button class="btn btn-primary">Abrechnung prüfen</button></div></form></div></section>
+{% endif %}
+{% if draft %}<section class="card mb-4"><div class="card-body"><h2 class="h5">Geprüfter Abrechnungsstand</h2><p>{{draft.starts_on}} bis ausschließlich {{draft.ends_before}} · {{money(draft.gross_cents)}} abzüglich {{money(draft.credit_cents)}} = <strong>{{money(draft.amount_cents)}}</strong>.</p>
+{% if draft.report %}<p class="{{'text-warning-emphasis' if draft.report.late else ''}}">Meldung: Frist {{draft.report.deadline}}, Eingang {{draft.report.received}} · {{ "verspätet; Folgen gesondert prüfen" if draft.report.late else "fristgerecht" }} · {{draft.report.source_locator}}{% if draft.report.late_reason %}<br>{{draft.report.late_reason}}{% endif %}</p>{% endif %}
+{% if draft.due_date %}<p>Fälligkeit {{draft.due_date}} · {{draft.due_reason}}</p>{% else %}<p>Keine Forderung (belegter Nullbetrag).</p>{% endif %}
+<form method="post" action="{{base}}"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="action" value="settle"><input type="hidden" name="revision" value="{{revision}}">{% for k,v in raw.items() %}<input type="hidden" name="{{k}}" value="{{v}}">{% endfor %}
+<div class="form-check mb-3"><input id="confirm-assessment" name="confirm_assessment" value="1" type="checkbox" class="form-check-input" required><label class="form-check-label" for="confirm-assessment">Diesen belegten Betrag verbindlich festsetzen. Es wird keine E-Mail versandt.</label></div><button class="btn btn-primary">Periodenbetrag festsetzen</button></form></div></section>{% endif %}
+<h2 class="h5">Vorhandene Festsetzungen</h2>{% for row in rows %}<p><a href="/resources/periodenabrechnungen/{{row.id}}">{{row.period_start}} · {{row.payment_ref or "Nullbetrag"}}</a></p>{% else %}<p>Noch keine Festsetzungen vorhanden.</p>{% endfor %}
+{% endblock %}

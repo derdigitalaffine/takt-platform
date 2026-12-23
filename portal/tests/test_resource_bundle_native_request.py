@@ -145,3 +145,27 @@ def test_bundle_rechenprobe_uses_each_days_source_and_changes_no_booking(matrix)
     with SessionLocal() as db:
         assert db.scalar(select(ResourceBooking.id).where(ResourceBooking.resource_id == rid)) is None
         assert db.scalars(select(Payment.id)).all() == initial_payments
+
+
+@pytest.mark.parametrize("change", ["none","law","amount"])
+def test_new_native_single_request_revalidates_before_settlement(matrix, monkeypatch, change):
+    from app.resource_price_rules import ResourceBundlePriceRule
+    staff,url,selection=configure(matrix)
+    _,form=_native_confirm_form(staff,url,selection)
+    result=staff.post(url,data=form)
+    assert result.status_code==303
+    link=result.headers["location"]
+    bid=int(link.rsplit("/",1)[1])
+    with SessionLocal.begin() as db:
+        b=db.get(ResourceBooking,bid)
+        assert b.pricing_basis=="native_rules"
+        if change=="law":
+            db.get(LawText,matrix[2]).body_md+="\nGeänderte Grundlage"
+        elif change=="amount":
+            db.scalars(select(ResourceBundlePriceRule).where(ResourceBundlePriceRule.resource_id==matrix[0])).one().amount_cents+=1
+    calls=[]
+    monkeypatch.setattr(resources,"_finalize",lambda db,b:calls.append(b.id))
+    assert staff.post(link+"/decide",data={"csrf":csrf_of(staff.get(link).text),"accept":"1"}).status_code==303
+    with SessionLocal() as db:
+        assert db.get(ResourceBooking,bid).status==("confirmed" if change=="none" else "requested")
+    assert calls==([bid] if change=="none" else [])

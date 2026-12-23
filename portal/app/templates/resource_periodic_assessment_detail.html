@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% import "_res_macros.html" as rm with context %}
+{% block title %}Periodenabrechnung · {{res.name}}{% endblock %}
+{% block content %}
+{% call rm.head('file-invoice',[(res.name,'/resources/'~res.id),('Nutzungsvertrag','/resources/nutzungsvertraege/'~agreement.id~'/abrechnung'),('Festsetzung','')],'Festgesetzte Periodenabrechnung',res.name) %}
+<a class="btn btn-outline-secondary" href="/resources/periodenabrechnungen/{{row.id}}/pdf">PDF herunterladen</a>{% endcall %}
+<p>{{state.starts_on}} bis ausschließlich {{state.ends_before}} · {{state.payer_name}}</p>
+<p>Periodengebühr {{money(state.gross_cents)}} minus überprüfte Abzüge {{money(state.credit_cents)}} = <strong>{{money(state.amount_cents)}}</strong>.</p>
+<p>Nachweis: {{state.reference}} · {{state.reason}}</p>
+{% if state.report %}<p>Meldung: Frist {{state.report.deadline}} · Eingang {{state.report.received}} · {{ "verspätet; Folgen gesondert prüfen" if state.report.late else "fristgerecht" }} · {{state.report.reference}} · {{state.report.source_locator}}{% if state.report.late_reason %}<br>Geprüfte Folgen: {{state.report.late_reason}}{% endif %}</p>{% endif %}
+{% if payment %}<p>Fälligkeit {{state.due_date}} · {{state.due_reason}} · Zahlungsreferenz <a href="/payments/{{payment.id}}">{{payment.ref}}</a></p>{% else %}<p>Belegter Nullbetrag, keine Zahlung.</p>{% endif %}
+{% if row.dms_record_id %}<p>Festsetzungsdokument in der zugeordneten Dokumentenablage abgelegt.</p>{% endif %}
+{% endblock %}

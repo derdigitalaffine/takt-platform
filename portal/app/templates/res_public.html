@@ -27,7 +27,9 @@
 <div class="res-facts mb-4">
   {% if res.capacity %}<div class="res-fact"><i class="fa-solid fa-users"></i><div><strong>bis {{ res.capacity }}</strong><span>Personen</span></div></div>{% endif %}
   {% if res.parts %}<div class="res-fact"><i class="fa-solid fa-door-open"></i><div><strong>{{ res.parts | length }} Räume</strong><span>einzeln oder zusammen</span></div></div>{% endif %}
-  {% if res.online_price_review %}
+  {% if rule_public %}
+  <div class="res-fact"><i class="fa-solid fa-euro-sign" aria-hidden="true"></i><div><strong>Preis nach Auswahl</strong><span>Mit Freigabe</span></div></div>
+  {% elif res.online_price_review or res.price_rule_mode == 'rules' %}
   <div class="res-fact"><i class="fa-solid fa-euro-sign" aria-hidden="true"></i><div><strong>Preis auf Anfrage</strong><span>Keine Online-Anfrage</span></div></div>
   {% else %}
   <div class="res-fact"><i class="fa-solid fa-euro-sign"></i><div><strong>{% if price_from %}ab {{ money(price_from) }}{% else %}kostenlos{% endif %}</strong><span>{% if price_from and price_unit %}je {{ price_unit }}{% else %}Nutzung{% endif %}</span></div></div>
@@ -55,7 +57,8 @@
     {% endif %}
 
     <section class="res-section" aria-labelledby="rs-price"><h2 class="h5" id="rs-price"><i class="fa-solid fa-euro-sign"></i>Preise</h2>
-      {% if res.online_price_review %}<p class="mb-0">Die Kosten können derzeit nicht online berechnet werden.</p>
+      {% if rule_public %}<p class="mb-0">Der belegte Preis wird anhand der gewählten Raumoption, Nutzungsart, Tarifgruppe und Tage berechnet.</p>
+      {% elif res.online_price_review or res.price_rule_mode == 'rules' %}<p class="mb-0">Die Kosten können derzeit nicht online berechnet werden.</p>
       {% else %}
       <div class="table-responsive"><table class="table table-sm align-middle res-price-table">
         <thead><tr><th scope="col">Was</th><th scope="col" class="text-end">Preis</th><th scope="col" class="text-end">Wochenende/Feiertag</th></tr></thead>
@@ -100,7 +103,7 @@
     </section>
     {% endif %}
   </div>
-  <div class="col-12 col-xl-5 order-1 order-xl-2" id="buchen">{% if res.online_price_review %}
+  <div class="col-12 col-xl-5 order-1 order-xl-2" id="buchen">{% if rule_public %}{% include "_res_rule_request.html" %}{% elif res.online_price_review or res.price_rule_mode == 'rules' %}
     <section class="res-section" aria-labelledby="rs-price-review">
       <h2 class="h5" id="rs-price-review">Online-Anfragen pausiert</h2>
       <p class="{{ 'mb-2' if has_public_contact else 'mb-0' }}">Für diese Ressource sind derzeit keine neuen Online-Anfragen möglich.</p>
@@ -121,10 +124,12 @@
 {% endif %}
 {% endblock %}
 {% block scripts %}
+{% if rule_public %}<script defer src="/static/resource-daily-profile.js"></script>{% endif %}
+
 <script src="/static/vendor/fullcalendar/index.global.min.js"></script>
 <script src="/static/vendor/fullcalendar/de.global.min.js"></script>
 <script src="/static/resource-cal.js"></script>
-{% if not res.online_price_review %}<script src="/static/form-fill.js"></script>
+{% if rule_public %}<script src="/static/form-fill.js"></script>{% elif not res.online_price_review and res.price_rule_mode != 'rules' %}<script src="/static/form-fill.js"></script>
 <script src="/static/resource-book.js"></script><script src="/static/resource-pick.js"></script>{% endif %}
 <script src="/static/resource-gallery.js"></script>
 {% if geo_bundle %}<script type="application/json" id="geo-bundle">{{ geo_bundle | tojson }}</script>

@@ -20,13 +20,17 @@ def _payment(db, token: str) -> Payment:
     p = db.scalar(select(Payment).where(Payment.token == token)) if token else None
     if p is None:
         raise HTTPException(404, "Diese Zahlung gibt es nicht (mehr).")
+    from . import resource_payment_terms
+    if not resource_payment_terms.claim_valid(db,p):
+        raise HTTPException(409,"Die dokumentierte Forderung ist nicht eindeutig. Bitte wenden Sie sich an die zuständige Verwaltung.")
     return p
 
 
 def _ctx(db, p: Payment) -> dict:
     cfg = get_settings(db)
-    return {"p": p, "items": pay.items(p), "money": pay.money, "statuses": pay.STATUSES, "methods": pay.METHODS,
-            "available": pay.available(cfg, p), "cfg": cfg, "receipts": pay.receipts(db, p)}
+    from . import resource_payment_terms,resource_cancellation
+    return {"p": p,"protected_terms_claim":resource_payment_terms.protected_claim(db,p), "pay_rule_protected":resource_cancellation.protected_booking_claim(db,p), "pay_contact_mismatch":resource_payment_terms.claim_valid(db,p) and not resource_payment_terms.notification_contact_current(db,p), "pay_claim_invalid":not resource_payment_terms.claim_valid(db,p), "items": pay.items(p), "money": pay.money, "statuses": pay.STATUSES, "methods": pay.METHODS,
+            "available": pay.available(cfg, p), "cfg": cfg, "receipts": pay.receipts(db, p),"due_label":pay.due_label(db,p)}
 
 
 # --- Öffentliche Zahlseite --------------------------------------------------------------------
@@ -54,7 +58,11 @@ def pay_paypal(request: Request, token: str, db: Session = Depends(get_db)):
         url = pay.start_paypal(db, p)
     except pay.PayPalError as exc:
         db.rollback()
-        request.session["pay_notice"] = f"PayPal ist gerade nicht erreichbar ({exc}). Bitte später erneut versuchen."
+        from . import resource_payment_terms
+        if resource_payment_terms.protected_claim(db,p) and p.paypal_order_id:
+            request.session["pay_notice"] = "Der bereits begonnene Zahlungsstand konnte nicht eindeutig geklärt werden. Bitte nicht erneut bezahlen; die Verwaltung kann den Vorgang prüfen."
+        else:
+            request.session["pay_notice"] = f"PayPal ist gerade nicht erreichbar ({exc}). Bitte später erneut versuchen."
         return redirect(f"/pay/{token}")
     db.commit()
     return RedirectResponse(url, status_code=303)
@@ -74,6 +82,10 @@ def pay_return(request: Request, token: str, db: Session = Depends(get_db)):
 @app.get("/pay/{token}/cancel")
 def pay_cancel(request: Request, token: str, db: Session = Depends(get_db)):
     p = _payment(db, token)
+    from . import resource_payment_terms
+    if resource_payment_terms.protected_claim(db,p) and p.paypal_order_id and p.status in ("open","pending"):
+        request.session["pay_notice"]="Eine PayPal-Bestellung besteht bereits. Sie können dieselbe Bestellung fortsetzen; bitte nicht zusätzlich überweisen."
+        return redirect(f"/pay/{token}")
     if p.status == "pending":
         p.status = "open"
         pay._log(p, "Zahlung bei PayPal abgebrochen.")
@@ -176,8 +188,9 @@ def _user(request: Request, db) -> User:
 def payment_detail(request: Request, pid: int, db: Session = Depends(get_db)):
     user = _user(request, db)
     p = _managed(db, user, pid)
+    from . import resource_cancellation
     return render(request, "payment.html", user, **_ctx(db, p), log=pay.log_entries(p), subject=pay.subject_link(p),
-                  kinds=pay.KINDS, link=pay.link(p))
+                  kinds=pay.KINDS, link=pay.link(p), superseded=resource_cancellation.is_superseded(db,p))
 
 
 def _back(data, pid: int) -> RedirectResponse:
@@ -233,6 +246,10 @@ async def payment_mark_paid(request: Request, pid: int, db: Session = Depends(ge
     user = _user(request, db)
     p = _managed(db, user, pid)
     data = await request.form()
+    from . import resource_payment_terms
+    if not resource_payment_terms.claim_valid(db,p):
+        flash(request,"Die belegte Forderung ist nicht eindeutig. Einen tatsächlichen Zahlungseingang gesondert mit der Kasse klären.","error")
+        return _back(data,pid)
     method = str(data.get("method", "cash"))
     if method not in ("cash", "transfer"):
         method = "cash"
@@ -242,6 +259,9 @@ async def payment_mark_paid(request: Request, pid: int, db: Session = Depends(ge
         return _back(data, pid)
     if pay.mark_paid(db, p, method, user.name or user.email, str(data.get("note", ""))[:300], occurred_at=occurred):
         flash(request, f"{p.ref} als bezahlt ({pay.METHODS[method][0]}) vermerkt.")
+    elif p.kind=="resource_cancellation":
+        from . import resource_cancellation
+        if resource_cancellation.is_superseded(db,p):flash(request,"Diese aufgehobene Forderung nicht als bezahlt verbuchen. Einen tatsächlichen Zahlungseingang gesondert klären.","error")
     db.commit()
     return _back(data, pid)
 
@@ -251,6 +271,14 @@ async def payment_refund(request: Request, pid: int, db: Session = Depends(get_d
     user = _user(request, db)
     p = _managed(db, user, pid)
     data = await request.form()
+    from . import resource_payment_terms
+    if not resource_payment_terms.claim_valid(db,p):
+        flash(request,"Die belegte Forderung ist nicht eindeutig. Erstattung bitte gesondert mit der Kasse klären.","error")
+        return _back(data,pid)
+    from . import resource_cancellation
+    if resource_cancellation.protected_booking_claim(db,p) or resource_payment_terms.protected_claim(db,p):
+        flash(request,"Belegte Forderungen nur am Buchungsvorgang erstatten, nach geprüfter Absage oder Kautionsabrechnung.","error")
+        return _back(data,pid)
     cents = pay.parse_amount(data.get("amount", ""))
     occurred = _occurred(data.get("occurred_at"))
     method = str(data.get("refund_method", ""))
@@ -275,6 +303,13 @@ async def payment_cancel(request: Request, pid: int, db: Session = Depends(get_d
     data = await request.form()
     if pay.cancel(db, p, user.name or user.email, str(data.get("note", ""))[:300]):
         flash(request, f"{p.ref} storniert.")
+    elif p.kind=="resource_cancellation":
+        flash(request,"Absagegebühr nur über eine belegte Berichtigung am Buchungsvorgang aufheben.","error")
+    else:
+        from . import resource_payment_terms
+        from . import resource_cancellation
+        if resource_payment_terms.protected_claim(db,p) or resource_cancellation.protected_booking_claim(db,p):
+            flash(request,"Belegte Forderung am Buchungsvorgang prüfen; keine direkte Stornierung.","error")
     db.commit()
     return _back(data, pid)
 
@@ -284,6 +319,10 @@ async def payment_remind(request: Request, pid: int, db: Session = Depends(get_d
     user = _user(request, db)
     p = _managed(db, user, pid)
     data = await request.form()
+    from . import resource_payment_terms
+    if not resource_payment_terms.claim_valid(db,p) or not resource_payment_terms.notification_contact_current(db,p):
+        flash(request,"Belegte Forderung oder Empfänger nicht eindeutig; keine Zahlungsaufforderung gesendet.","error")
+        return _back(data,pid)
     if p.status in ("open", "pending") and pay.send_mail(db, p, "pay_request"):
         pay._log(p, "Zahlungsaufforderung erneut gesendet.", user.name or user.email)
         flash(request, "Zahlungsaufforderung gesendet.")

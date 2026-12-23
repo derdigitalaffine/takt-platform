@@ -1,0 +1,11 @@
+      {% for key,label,typ,required in [('title','Anlass','text',true),('name','Name','text',true),('email','E-Mail-Adresse','email',true),('organizer','Veranstalter (optional)','text',false),('phone','Telefon (optional)','tel',false),('street','Straße und Hausnummer','text',false),('zip','PLZ','text',false),('city','Ort','text',false)] %}
+      {% if not club or key == "title" %}<div class="mb-2"><label class="form-label" for="rule-{{key}}">{{label}}</label><input type="{{typ}}" id="rule-{{key}}" class="form-control" name="{{key}}" value="{{d.get(key,'')}}" {{'required' if required}}></div>{% endif %}
+      {% endfor %}
+      {% if items %}<div class="row g-3">{% for item in items %}{% include "_form_field.html" %}{% endfor %}</div>{% endif %}
+      {% set accept_refs = legal | selectattr('accept') | list %}
+      {% if res.terms_text or res.terms_file or accept_refs %}
+      <div class="form-check my-3"><input class="form-check-input" type="checkbox" name="terms" value="1" id="rule-terms" required><label class="form-check-label" for="rule-terms">{% if individual_request %}Ich habe die Nutzungsbedingungen zur Kenntnis genommen{% else %}Ich akzeptiere die Nutzungsbedingungen{% endif %}
+      {% for r in accept_refs %} · <a href="{{r.url}}" target="_blank" rel="noopener">{{r.label}}</a>{% endfor %}
+      {% if res.terms_file %} · <a href="/r/{{res.slug}}/nutzungsordnung.pdf" target="_blank" rel="noopener">Nutzungsordnung (PDF)</a>{% endif %}.</label></div>
+      {% if res.terms_text %}<details class="small"><summary>Nutzungsbedingungen anzeigen</summary><p style="white-space:pre-line">{{res.terms_text}}</p></details>{% endif %}
+      {% endif %}

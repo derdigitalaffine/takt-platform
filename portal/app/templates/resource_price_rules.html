@@ -4,9 +4,11 @@
 {% block content %}
 {% set base = '/resources/' ~ res.id ~ '/preisregeln' %}
 {% call rm.head('list-check', [(res.name, '/resources/' ~ res.id), ('Preisregeln', '')], 'Preisregeln', res.name) %}
+  <a class="btn btn-outline-secondary" href="/resources/{{res.id}}/jahreskontingente">Jahreskontingente</a>
+  <a class="btn btn-outline-secondary" href="/resources/{{res.id}}/nutzungsvertraege">Nutzungsverträge</a>
   <a class="btn btn-outline-secondary" href="/resources/{{ res.id }}/edit">Zu den Ressourceneinstellungen</a>
 {% endcall %}
-<p class="alert alert-info"><strong>Nur zur internen Auskunft.</strong> Diese Regeln ändern keine Buchungspreise, Zahlungsaufforderungen oder Kautionen. Die Rechenprobe gilt für genau eine Raumoption. Sie umfasst nur die ausgewählten Tagessätze, keine Kaution oder sonstigen Zusatzkosten.</p>
+<p class="alert alert-info">{% if res.price_rule_mode == 'rules' %}<strong>Belegte Regelpreise aktiv.</strong> Neue Anfragen verwenden diese Preise für die belegte Buchungsart. Bereits bestätigte Buchungen werden nicht verändert. {% else %}<strong>Nur zur internen Auskunft.</strong> Diese Regeln ändern keine Buchungspreise, Zahlungsaufforderungen oder Kautionen.{% endif %} Die Rechenprobe gilt für genau eine Raumoption. Sie umfasst nur die ausgewählten Tagessätze, keine Kaution oder sonstigen Zusatzkosten.</p>
 
 <section class="card mb-4" aria-labelledby="check-heading">
   <div class="card-body">
@@ -89,7 +91,7 @@
     {% if not tariffs or not sources %}<p class="alert alert-warning">Für eine Preisregel sind mindestens eine Tarifgruppe und ein veröffentlichter, verknüpfter Rechtstext nötig. <a href="/resources/{{ res.id }}/edit">Ressourceneinstellungen öffnen</a>.</p>{% endif %}
     <form class="row g-3" action="{{ base }}#price-rule-form" method="post">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      {% if selected %}<input type="hidden" name="rule_id" value="{{ selected.id }}">{% endif %}
+      {% if selected %}<input type="hidden" name="rule_id" value="{{ selected.id }}"><input type="hidden" name="policy_revision" value="{{form.get('policy_revision','')}}">{% endif %}
       <div class="col-sm-6 col-lg-4"><label for="rule-tariff" class="form-label">Tarifgruppe</label>
         <select class="form-select" name="tariff_id" id="rule-tariff" required><option value="">Bitte wählen</option>
           {% for id, name in tariffs.items() %}<option value="{{ id }}" {% if id|string == form.get('tariff_id') %}selected{% endif %}>{{ name }}</option>{% endfor %}
@@ -112,6 +114,7 @@
           {% for key, pair in sources.items() %}<option value="{{ key }}" {% if key == form.get('source') %}selected{% endif %}>{{ pair[0].title }}{% if pair[1] %} · {{ pair[1] }}{% endif %}</option>{% endfor %}
         </select></div>
       <div class="col-sm-6"><label for="rule-locator" class="form-label">Konkrete Fundstelle</label><input class="form-control" name="source_locator" id="rule-locator" required maxlength="160" value="{{ form.get('source_locator', '') }}" placeholder="z. B. Anlage 2, Zeile 4"></div>
+      {% set policy_form = form %}{% set policy_prefix = 'rule' %}{% include '_res_season_editor.html' %}
       <div class="col-12 d-flex flex-wrap gap-2">
         <button type="submit" class="btn btn-primary" {% if not tariffs or not sources %}disabled{% endif %}>Preisregel speichern</button>
         {% if selected %}<a class="btn btn-outline-secondary" href="{{ base }}#price-rule-form">Neue Preisregel statt Bearbeiten</a>{% endif %}
@@ -120,7 +123,7 @@
     {% if selected %}
     <details class="mt-4"><summary>Preisregel entfernen</summary>
       <form class="mt-2" method="post" action="{{ base }}">
-        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="rule_id" value="{{ selected.id }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="rule_id" value="{{ selected.id }}"><input type="hidden" name="policy_revision" value="{{form.get('policy_revision','')}}">
         <button type="submit" name="action" value="delete" class="btn btn-outline-danger">Diese Regel entfernen</button>
       </form>
     </details>

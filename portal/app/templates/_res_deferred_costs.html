@@ -1,0 +1,7 @@
+{% if deferred_extras %}
+<section class="border rounded p-3 mt-3 mb-2" aria-label="Später festzusetzende Kosten">
+  <h3 class="h6">Zusätzliche Istkosten noch offen</h3>
+  <p class="small mb-2">Diese Kosten sind im derzeit feststehenden Betrag nicht enthalten. Sie werden nach der Nutzung anhand des tatsächlichen Aufwands festgesetzt.</p>
+  <ul class="small mb-0">{% for row in deferred_extras %}<li><strong>{{row.name}}</strong> · {% if row.actual.method=='meter' %}{{money(row.actual.rate_cents)}} je {{row.actual.unit}} nach tatsächlichem Verbrauch{% elif row.actual.method=='tickets' %}{{row.actual.percent}} % des tatsächlichen Eintrittspreises, mindestens {{money(row.actual.minimum_cents)}} pro Person; Freikarten {{'zählen' if row.actual.count_free else 'sind ausgenommen'}}{% else %}nach nachgewiesenen tatsächlichen Kosten{% endif %}<br>Fundstelle: {{row.source_locator}}{% if actual_can_settle %}<br><a class="btn btn-outline-primary btn-sm mt-2" href="/resources/bookings/{{b.id}}/istkosten/{{row.extra_id}}">Istkosten festsetzen</a>{% endif %}</li>{% endfor %}</ul>
+</section>
+{% endif %}

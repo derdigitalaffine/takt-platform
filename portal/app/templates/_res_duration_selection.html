@@ -1,0 +1,10 @@
+{% if rule_modes and rule_modes != ['day'] %}
+<div class="col-12"><label class="form-label" for="{{duration_prefix}}-mode">Buchungsart</label>
+<select id="{{duration_prefix}}-mode" name="mode" class="form-select" required>{% for k in rule_modes %}<option value="{{k}}" {{'selected' if (duration_values.get('mode') or rule_modes[0])==k}}>{{{'day':'Ganze Tage','hour':'Stunden','block':'Zeitblöcke'}[k]}}</option>{% endfor %}</select></div>
+{% if 'hour' in rule_modes %}
+<div class="col-sm-6"><label class="form-label" for="{{duration_prefix}}-time-from">Beginn (nur Stundenbuchung)</label><input id="{{duration_prefix}}-time-from" name="time_from" type="time" class="form-control" value="{{duration_values.get('time_from','')}}"></div>
+<div class="col-sm-6"><label class="form-label" for="{{duration_prefix}}-time-to">Ende (nur Stundenbuchung)</label><input id="{{duration_prefix}}-time-to" name="time_to" type="time" class="form-control" value="{{duration_values.get('time_to','')}}"></div>
+{% endif %}
+{% if 'block' in rule_modes %}<div class="col-12"><label class="form-label" for="{{duration_prefix}}-blocks">Zusammenhängende Zeitblöcke</label><select id="{{duration_prefix}}-blocks" name="block_ids" class="form-select"><option value="">Nur bei Zeitblockbuchung wählen</option>{% for key,label in duration_blocks %}<option value="{{key}}" {{'selected' if duration_values.get('block_ids')==key}}>{{label}}</option>{% endfor %}</select></div>{% endif %}
+<p class="form-text mb-0">Bei ganzen Tagen keine Uhrzeiten oder Zeitblöcke wählen. Bei Stunden- oder Blockbuchung nur einen Nutzungstag angeben.</p>
+{% else %}<input type="hidden" name="mode" value="day">{% endif %}

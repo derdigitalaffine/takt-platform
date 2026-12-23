@@ -23,11 +23,12 @@
   {% if group %}<div class="card mb-3"><div class="card-header small"><i class="fa-solid fa-layer-group me-1"></i>Gehört zur Sammelbuchung {{ b.group_ref }} – außerdem gebucht:</div>
     <ul class="list-group list-group-flush small">{% for m in group %}<li class="list-group-item d-flex gap-2"><a class="flex-grow-1" href="/r/b/{{ m.token }}">{{ m.resource.name }}: {{ when_of(m) }}</a><span class="badge text-bg-{{ statuses[m.status][1] }}">{{ statuses[m.status][0] }}</span></li>{% endfor %}</ul></div>{% endif %}
   {% if b.status == 'requested' %}<div class="alert alert-info"><i class="fa-solid fa-hourglass-half me-1"></i>Ihre Anfrage wird geprüft – der Zeitraum ist für Sie vorgemerkt. Sie bekommen eine E-Mail, sobald entschieden ist.</div>{% endif %}
-  {% if b.billing == 'monthly' and b.status == 'confirmed' %}<div class="alert alert-light border small"><i class="fa-solid fa-file-invoice me-1"></i>Wird mit der monatlichen Sammelrechnung abgerechnet.</div>{% endif %}
-  {% if b.payment and b.status == 'confirmed' %}{% set p = b.payment %}
+  {% if b.billing == 'monthly' and b.status == 'confirmed' %}<div class="alert alert-light border small"><i class="fa-solid fa-file-invoice me-1"></i>Der Buchungsbetrag wird mit der monatlichen Sammelrechnung abgerechnet. Separat geforderte Kautionen werden nicht erneut angesetzt.</div>{% endif %}
+  {% include "_res_payment_terms_status.html" %}
+  {% if b.payment and b.status == 'confirmed' and not terms_error %}{% set p = b.payment %}
   <div class="card mb-3 {{ 'border-warning border-2' if p.status in ('open', 'pending') }}"><div class="card-body d-flex flex-wrap gap-3 align-items-center">
     <div class="flex-grow-1"><div class="fw-semibold"><i class="fa-solid fa-euro-sign me-1"></i>{{ money(p.amount_cents) }} – {{ pay_statuses[p.status][0] }}</div>
-      {% if p.status in ('open', 'pending') and p.due_at %}<div class="small text-secondary">Bitte bis {{ p.due_at | local('%d.%m.%Y') }} bezahlen – sonst verfällt die Reservierung.</div>{% endif %}</div>
+      {% if p.status in ('open', 'pending') and p.due_at %}<div class="small text-secondary">Bitte bis {{ p.due_at | local('%d.%m.%Y %H:%M') }} Uhr bezahlen.{% if b.pricing_basis in ('rules','native_rules') or b.billing in ('invoice','monthly') %} Bei Zahlungsverzug prüft die Verwaltung das weitere Vorgehen.{% else %} Ohne rechtzeitige Zahlung verfällt die Reservierung.{% endif %}</div>{% endif %}</div>
     {% if p.status in ('open', 'pending') %}<a class="btn btn-primary" href="/pay/{{ p.token }}">Jetzt bezahlen</a>{% else %}<a class="btn btn-outline-secondary btn-sm" href="/pay/{{ p.token }}">Zahlung ansehen</a>{% endif %}
   </div></div>
   {% endif %}
@@ -38,18 +39,28 @@
       {% if res.location %}<dt class="col-sm-4">Ort</dt><dd class="col-sm-8">{{ res.location }}</dd>{% endif %}
       {% if onsite %}<dt class="col-sm-4">Ansprechperson vor Ort</dt><dd class="col-sm-8">{{ onsite }}</dd>{% endif %}
     </dl>
-    {% if lines %}<table class="table table-sm small mt-3 mb-0"><tbody>{% for l in lines %}<tr><td>{{ l.label }}</td><td class="text-end text-nowrap">{{ money(l.cents) }}</td></tr>{% endfor %}</tbody>
-      <tfoot><tr class="fw-semibold"><td>Summe</td><td class="text-end text-nowrap">{{ money(b.total_cents) }}</td></tr></tfoot></table>{% endif %}
+    {% if lines %}<table class="table table-sm small mt-3 mb-0"><tbody>{% for l in lines if not l.deferred_rent %}<tr><td>{{ l.label }}</td><td class="text-end text-nowrap">{{ money(l.cents) }}</td></tr>{% endfor %}</tbody>
+      <tfoot><tr class="fw-semibold"><td>{{"Zusätzlicher Buchungsbetrag (Vertragsgebühr separat)" if b.periodic_agreement_id else "Ursprünglicher Buchungsbetrag" if actual_records else "Feststehender Betrag" if deferred_extras else "Summe"}}</td><td class="text-end text-nowrap">{{ money(b.total_cents) }}</td></tr></tfoot></table>{% endif %}
+    {% include "_res_participant_summary.html" %}
+    {% include "_res_deferred_costs.html" %}
+    {% if cancellation %}<section class="border rounded p-3 mt-3"><h3 class="h6">Absagegebühr{% if correction_count %} (berichtigt){% endif %}</h3><p class="mb-0">{{money(cancellation.draft.fee_cents)}}{% if cancel_payment %} · <a href="/pay/{{cancel_payment.token}}">Zahlungsaufforderung ansehen</a>{% endif %}</p>
+    {% if cancellation.draft.retained_cents %}<p class="small">Aus Zahlung einbehalten: {{money(cancellation.draft.retained_cents)}}</p>{% endif %}
+    {% if refund_records %}<h4 class="h6 mt-2">Erstattungen</h4><ul class="small mb-0">{% for row in refund_records %}<li>{{money(row.amount_cents)}} · {{row.state}}{% if row.remaining is not none and row.remaining>0 %} (noch offen {{money(row.remaining)}}){% endif %}</li>{% endfor %}</ul>{% endif %}</section>{% endif %}
+    {% if actual_records %}<section class="border rounded p-3 mt-3"><h3 class="h6">Separat festgesetzte Istkosten</h3><ul class="mb-0 small">{% for row in actual_records %}<li>{{row.name}} · {{money(row.amount_cents)}}{% if row.payment %} · <a href="/pay/{{row.payment.token}}">Zahlung {{row.payment.ref}} ansehen</a>{% elif row.monthly %} · {{ "Abgerechnet im Vereinsbereich" if row.monthly_billed else "Zur Sammelzusatzrechnung vorgemerkt" }}{% else %} · keine Zahlungsforderung{% endif %}</li>{% endfor %}</ul></section>{% endif %}
   </div>
   <div class="card-footer d-flex flex-wrap gap-2">
     {% if b.status != 'unconfirmed' %}<a class="btn btn-sm btn-outline-secondary" href="/r/b/{{ b.token }}/pdf" target="_blank"><i class="fa-regular fa-file-pdf me-1"></i>Bestätigung (PDF)</a>{% endif %}
     {% if ics_ok %}<a class="btn btn-sm btn-outline-secondary" href="/r/b/{{ b.token }}/termin.ics"><i class="fa-regular fa-calendar-plus me-1"></i>In den Kalender</a>{% endif %}
     {% if can_cancel %}
     <form method="post" action="/r/b/{{ b.token }}/cancel" class="ms-auto"><input type="hidden" name="csrf" value="{{ csrf }}">
+      {% if rule_cancel %}<input type="hidden" name="cancel_revision" value="{{cancel_revision}}"><input type="hidden" name="confirm_cancel" value="1">
+      <p class="small mb-1">Bei Absage jetzt: {{money(fee)}}{% if cancel_draft.due_date and cancel_draft.get('new_due_cents',fee)>0 %} · fällig {{cancel_draft.due_date}}{% endif %}.</p>
+      {% if cancel_draft.refund_plan %}<p class="small mb-1">Voraussichtliche Erstattung: {{money(cancel_draft.refund_plan|sum(attribute='amount_cents'))}}. Sie wird gesondert abgewickelt; es erfolgt keine sofortige Auszahlung.</p>{% endif %}{% endif %}
       <button class="btn btn-sm btn-outline-danger" type="submit" data-confirm-title="Buchung stornieren?" data-confirm="{{ ('Es fällt eine Stornogebühr von ' ~ money(fee) ~ ' an. ') if fee else '' }}{{ rules }}" data-confirm-button="Stornieren"><i class="fa-solid fa-ban me-1"></i>Stornieren</button></form>
     {% endif %}
   </div></div>
+  {% if cancel_error %}<p class="small text-secondary">{{cancel_error}}</p>{% endif %}
   <p class="small text-secondary">{{ rules }} Fragen? Antworten Sie einfach auf eine unserer E-Mails.</p>
 </div>
-{% if b.deposit_payment %}<div class="card mt-3"><div class="card-body"><h2 class="h5">Kaution separat</h2><p>{{ money(b.deposit_payment.amount_cents) }} · {{ pay_statuses[b.deposit_payment.status][0] }}</p><a class="btn btn-outline-primary" href="/pay/{{ b.deposit_payment.token }}">Kautionszahlung und Belege</a></div></div>{% endif %}
+{% if b.deposit_payment and not terms_error %}<div class="card mt-3"><div class="card-body"><h2 class="h5">Kaution separat</h2><p>{{ money(b.deposit_payment.amount_cents) }} · {{ pay_statuses[b.deposit_payment.status][0] }}</p><a class="btn btn-outline-primary" href="/pay/{{ b.deposit_payment.token }}">Kautionszahlung und Belege</a></div></div>{% endif %}
 {% endblock %}

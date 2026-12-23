@@ -6,16 +6,17 @@
 {% call rm.head('list-check', [(res.name, '/resources/' ~ res.id), ('Anfrage mit Preis', '')], 'Nutzungsanfrage mit geprüftem Buchungspreis', res.name) %}
   <a class="btn btn-outline-secondary" href="/resources/{{ res.id }}/book">Zur regulären internen Buchung</a>
 {% endcall %}
-<p>Hier legst du eine interne Anfrage für einen oder mehrere ganze Tage an. Ein Raumbündel umfasst genau die genannten Teilräume. TAKT speichert den geprüften Tarif. Einzeltage bleiben unbestätigt; Mehrtagesfälle sind interne Entwürfe, die keinen Termin reservieren und sich nicht bestätigen oder abrechnen lassen. Es wird keine Nachricht und keine Zahlungsanforderung ausgelöst.</p>
+<p>Hier legst du eine interne Anfrage für ganze Tage, Stunden oder Zeitblöcke entsprechend der konfigurierten Preisregel an. Ein Raumbündel umfasst genau die genannten Teilräume. TAKT speichert den geprüften Tarif. Einzelanfragen bleiben unbestätigt; Mehrtagesfälle sind zunächst interne Entwürfe, die erst nach gesonderter Prüfung übernommen werden können. Es wird keine Nachricht und keine Zahlungsanforderung ausgelöst.</p>
 {% if error %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endif %}
 <section class="card mb-4" aria-labelledby="priced-selection-heading">
   <div class="card-body">
     <h2 class="h5" id="priced-selection-heading">1. Zeitraum und Tarif prüfen</h2>
     <form class="row g-3 align-items-end" action="{{ base }}#price-result" method="get">
+      {% with duration_prefix="priced",duration_values=values %}{% include "_res_duration_selection.html" %}{% endwith %}
       <div class="col-sm-6 col-lg-3"><label class="form-label" for="priced-day">Nutzungstag</label>
         <input class="form-control" id="priced-day" name="am" type="date" value="{{ values.am }}" required></div>
-      <div class="col-sm-6 col-lg-3"><label class="form-label" for="priced-last">Letzter Nutzungstag (optional)</label>
-        <input class="form-control" id="priced-last" name="bis" type="date" value="{{ values.bis }}"></div>
+      {% if "day" in rule_modes %}<div class="col-sm-6 col-lg-3"><label class="form-label" for="priced-last">Letzter Nutzungstag (optional)</label>
+        <input class="form-control" id="priced-last" name="bis" type="date" value="{{ values.bis }}"></div>{% endif %}
       <div class="col-sm-6 col-lg-3"><label class="form-label" for="priced-room">Raumoption</label>
         <select class="form-select" id="priced-room" name="room_key" required><option value="">Bitte wählen</option>
           {% for id, name in rooms.items() %}<option value="{{ id }}" {% if values.room_key == id %}selected{% endif %}>{{ name }}</option>{% endfor %}
@@ -25,38 +26,126 @@
           {% for tariff in res.tariffs %}<option value="{{ tariff.id }}" {% if values.tariff_id == tariff.id|string %}selected{% endif %}>{{ tariff.name }}</option>{% endfor %}
         </select></div>
       <div class="col-sm-6 col-lg-3"><label class="form-label" for="priced-usage">Nutzungsart am ersten Tag gemäß Preisregel</label>
-        <input class="form-control" id="priced-usage" name="usage" maxlength="80" value="{{ values.usage }}" required></div>
-      <div class="col-sm-6 col-lg-3"><label class="form-label" for="priced-follow">Nutzungsart an Folgetagen</label>
+        <input class="form-control" id="priced-usage" name="usage" maxlength="80" value="{{ values.usage }}" list="priced-usage-list" required><datalist id="priced-usage-list">{% for usage in rule_usages %}<option value="{{usage}}"></option>{% endfor %}</datalist></div>
+      {% if "day" in rule_modes %}<div class="col-sm-6 col-lg-3"><label class="form-label" for="priced-follow">Nutzungsart an Folgetagen</label>
         <input class="form-control" id="priced-follow" name="folge_nutzung" maxlength="80"
                value="{{ values.folge_nutzung }}" aria-describedby="priced-follow-hint">
-        <div class="form-text" id="priced-follow-hint">Nur bei mehreren Tagen. Auch dieselbe Nutzungsart ausdrücklich angeben.</div></div>
-      <div class="col-sm-6 col-lg-3"><label class="form-label" for="priced-persons">Personenzahl{% if not has_person_price %} (optional){% endif %}</label>
-        <input class="form-control" id="priced-persons" name="persons" type="number" min="{{ 1 if has_person_price else 0 }}" max="100000" value="{{ values.persons }}" {% if has_person_price %}required{% endif %}></div>
+        <div class="form-text" id="priced-follow-hint">Nur bei mehreren Tagen. Auch dieselbe Nutzungsart ausdrücklich angeben.</div></div>{% endif %}
+      {% if quota_clubs %}<div class="col-sm-6 col-lg-3"><label class="form-label" for="priced-quota-club">Vereinskonto (optional)</label><select id="priced-quota-club" name="quota_club_id" class="form-select"><option value="">Keine Vereinsbuchung</option>{% for club in quota_clubs %}<option value="{{club.id}}" {{'selected' if values.quota_club_id==club.id|string}}>{{club.name}}</option>{% endfor %}</select></div>{% endif %}
+      {% if has_event_choice %}<div class="col-sm-6 col-lg-3"><label class="form-label" for="priced-choice">Preisvariante (nur bei Wahlpreis)</label><select id="priced-choice" name="price_choice" class="form-select"><option value="">Kein Wahlpreis</option><option value="flat" {{ 'selected' if values.price_choice=='flat' }}>Veranstaltungspauschale</option><option value="person" {{ 'selected' if values.price_choice=='person' }}>Personen-/Gruppenpreis</option></select></div>{% endif %}
+      {% if res.max_days>1 and "day" in rule_modes %}<div class="col-12"><details data-daily-profile class="border rounded p-2" {{'open' if values.daily_usages}}><summary class="fw-semibold">Unterschiedliche Nutzungsarten je Folgetag (optional)</summary><div data-profile-controls hidden></div><div data-profile-text><label class="form-label mt-2" for="priced-daily-usages">Tagesprofil, eine Nutzungsart je Folgetag</label><textarea id="priced-daily-usages" name="daily_usages" class="form-control" rows="3" maxlength="5000">{{values.daily_usages}}</textarea><small class="form-text">Chronologisch, genau eine belegte Nutzungsart pro Folgetag, z. B. Veranstaltung und Abbau. Einheitliche Folgetagesart leer lassen.</small></div></details></div>{% endif %}
+      <div class="col-sm-6 col-lg-3"><label class="form-label" for="priced-persons">Gesamtpersonenzahl{% if participant_groups %} (bei Kategorien aus Summe){% elif not has_person_price %} (optional){% endif %}</label>
+        <input class="form-control" id="priced-persons" name="persons" type="number" min="{{ 1 if has_person_price else 0 }}" max="100000" value="{{ values.persons }}" {% if has_person_price and not participant_groups %}required{% endif %}></div>
+      {% if participant_groups %}<div class="col-12">{% with participant_values=values %}{% include "_res_participant_fields.html" %}{% endwith %}</div>{% endif %}
+      {% for x in res.extras if x.active and (x.id in rule_extra_ids or not x.mandatory and x.cancel_rule!='only' or x.max_qty>1 and x.per in ('piece','day','hour','hour_up')) %}
+      <div class="col-sm-6 col-lg-3"><label class="form-label" for="priced-extra-{{x.id}}">{{x.name}}{% if x.id in rule_extra_ids %} (tarifabhängig){% endif %}</label>
+      <input id="priced-extra-{{x.id}}" class="form-control" type="number" min="0" max="{{1 if x.per in ('once','person','persons','tier') else (x.max_qty or 1)}}" inputmode="numeric" name="extra_{{x.id}}" value="{{values.get('extra_' ~ x.id,'1' if x.mandatory and x.id not in rule_extra_ids else '0')}}" required>
+      <small class="form-text">{{'Preis und Pflichtstatus aus Regel' if x.id in rule_extra_ids else extra_price(x)}}</small></div>
+      {% endfor %}
       <div class="col-12"><button class="btn btn-primary" type="submit">Buchungspreis prüfen</button></div>
     </form>
   </div>
 </section>
+{% if individual_needed %}
+<section class="card mb-4" aria-labelledby="individual-decision"><div class="card-body">
+  <h2 class="h5" id="individual-decision">2. Belegte Einzelfallentscheidung dokumentieren</h2>
+  <p>Fundstelle: <a href="{{individual_needed.source_url}}" target="_blank" rel="noopener">{{individual_needed.source_locator}}</a> · Nutzungstag {{individual_needed.day}}.</p>
+  <p><strong>Zuständige Entscheidungsstelle:</strong> {{individual_needed.policy.authority}}<br>{{individual_needed.policy.terms}}</p>
+  <p class="small text-secondary">Erfasse nur die tatsächlich getroffene und belegte Entscheidung, nicht eine angenommene Gebühr.</p>
+  <form method="post" action="{{base}}/pruefen" class="row g-3">
+    <input type="hidden" name="csrf" value="{{csrf}}">
+    {% for key,value in values.items() %}<input type="hidden" name="{{key}}" value="{{value}}">{% endfor %}
+    {% for key,value in deposit_data.items() %}<input type="hidden" name="{{key}}" value="{{value}}">{% endfor %}
+    <div class="col-sm-6"><label class="form-label" for="decision-state">Festgesetzter Preisstatus</label><select class="form-select" id="decision-state" name="decision_state" required><option value="">Bitte auswählen</option><option value="fixed" {{'selected' if decision_data.get('decision_state')=='fixed'}}>Festbetrag</option>{% if individual_needed.policy.allow_free %}<option value="free" {{'selected' if decision_data.get('decision_state')=='free'}}>Ausdrücklich unentgeltlich</option>{% endif %}</select></div>
+    <div class="col-sm-6"><label class="form-label" for="decision-amount">Festbetrag in Euro (bei unentgeltlich leer)</label><input class="form-control" id="decision-amount" name="decision_amount" inputmode="decimal" maxlength="10" value="{{decision_data.get('decision_amount','')}}"></div>
+    <div class="col-12"><label class="form-label" for="decision-authority">Tatsächlich entscheidende Stelle</label><input class="form-control" id="decision-authority" name="decision_authority" maxlength="160" required value="{{decision_data.get('decision_authority',individual_needed.policy.authority)}}"></div>
+    <div class="col-12"><label class="form-label" for="decision-reference">Beleg / Aktenzeichen der Entscheidung</label><input class="form-control" id="decision-reference" name="decision_reference" maxlength="200" required value="{{decision_data.get('decision_reference','')}}"></div>
+    <div class="col-12"><label class="form-label" for="decision-reason">Begründung und geprüfte Voraussetzungen</label><textarea class="form-control" id="decision-reason" name="decision_reason" maxlength="500" required rows="3">{{decision_data.get('decision_reason','')}}</textarea></div>
+    <div class="col-12"><button class="btn btn-primary" type="submit">Dokumentierten Einzelfallpreis prüfen</button></div>
+  </form>
+</div></section>
+{% endif %}
+{% if deposit_needed %}
+<section class="card mb-4" aria-labelledby="deposit-decision"><div class="card-body">
+  <h2 class="h5" id="deposit-decision">Kaution auf Anordnung dokumentieren</h2>
+  <p>Fundstelle: {{deposit_needed.selected.source_locator}} · Nutzungstag {{deposit_needed.day}}.</p>
+  <p><strong>Zuständige Entscheidungsstelle:</strong> {{deposit_needed.selected.order_authority}}<br>Bei Anordnung: {{money(deposit_needed.amount_cents)}}.</p>
+  <p class="small text-secondary">Eine nicht angeordnete Kaution muss ebenso belegt werden. Eine fehlende Entscheidung gilt nicht als Verzicht.</p>
+  <form method="post" action="{{base}}/pruefen" class="row g-3">
+    <input type="hidden" name="csrf" value="{{csrf}}">
+    {% for key,value in values.items() %}<input type="hidden" name="{{key}}" value="{{value}}">{% endfor %}
+    {% for key,value in decision_data.items() %}<input type="hidden" name="{{key}}" value="{{value}}">{% endfor %}
+    <div class="col-12"><label class="form-label" for="dep-order">Entscheidung</label><select class="form-select" id="dep-order" name="deposit_order" required><option value="">Bitte auswählen</option><option value="ordered" {{'selected' if deposit_data.get('deposit_order')=='ordered'}}>Kaution angeordnet</option><option value="not_ordered" {{'selected' if deposit_data.get('deposit_order')=='not_ordered'}}>Kaution ausdrücklich nicht angeordnet</option></select></div>
+    <div class="col-12"><label class="form-label" for="dep-auth">Tatsächlich entscheidende Stelle</label><input id="dep-auth" class="form-control" name="deposit_authority" maxlength="160" required value="{{deposit_data.get('deposit_authority',deposit_needed.selected.order_authority)}}"></div>
+    <div class="col-12"><label class="form-label" for="dep-ref">Entscheidungsnachweis / Aktenzeichen</label><input id="dep-ref" class="form-control" name="deposit_reference" maxlength="200" required value="{{deposit_data.get('deposit_reference','')}}"></div>
+    <div class="col-12"><label class="form-label" for="dep-reason">Begründung</label><textarea id="dep-reason" class="form-control" name="deposit_reason" maxlength="500" required rows="3">{{deposit_data.get('deposit_reason','')}}</textarea></div>
+    <div class="col-12"><button class="btn btn-primary" type="submit">Dokumentierte Kaution prüfen</button></div>
+  </form>
+</div></section>
+{% endif %}
 {% if quote %}
 <section class="card mb-4" id="price-result" aria-labelledby="priced-result-heading">
   <div class="card-body">
     <h2 id="priced-result-heading" class="h5">2. {{ "Internen Mehrtagesentwurf speichern" if quote.day_proof else "Geprüfte Anfrage speichern" }}</h2>
     <p>{{ quote.when }} · {{ rooms[quote.room_key] }} · {{ quote.tariff.name }} · {{ quote.usage }}</p>
+    {% if quote.duration_component %}<p class="small">Geprüfte Dauer: {{quote.duration_component.minutes}} Minuten · Fundstelle: {{quote.duration_component.selected_tier.source_locator}}</p>{% endif %}
     <ul class="list-group mb-3">
-      {% for line in quote.lines %}<li class="list-group-item d-flex flex-wrap justify-content-between gap-2"><span>{{ line.label }}</span><strong>{{ money(line.cents) }}</strong></li>{% endfor %}
+      {% for line in quote.lines if not line.deferred_rent %}<li class="list-group-item d-flex flex-wrap justify-content-between gap-2"><span>{{ line.label }}</span><strong>{{ money(line.cents) }}</strong></li>{% endfor %}
     </ul>
-    <p><strong>Gesamt inklusive ggf. Kaution: {{ money(quote.total) }}</strong>{% if not quote.day_proof %}<br>Fundstelle: {{ quote.source_locator }}{% endif %}</p>
+    {% with deferred_extras=quote.deferred_extras %}{% include "_res_deferred_costs.html" %}{% endwith %}
+    <p><strong>{{"Zusätzlicher Buchungsbetrag" if quote.periodic_proof else "Feststehender Betrag" if quote.deferred_extras else "Gesamt"}} inklusive ggf. Kaution: {{ money(quote.total) }}</strong>{% if not quote.day_proof %}<br>Fundstelle: {{ quote.source_locator }}{% endif %}</p>
+    {% with payment_terms_quote=quote.payment_terms, periodic_terms=quote.periodic_proof %}{% include "_res_payment_terms_quote.html" %}{% endwith %}
+    {% if quote.day_window %}<p class="small">Belegte Nutzungszeit: {{quote.day_window.start}} bis {{quote.day_window.end}} Uhr {% if quote.day_window.next_day %}am Folgetag{% endif %} · {{quote.day_window.source_locator}}</p>{% endif %}
     {% if quote.day_proof %}
-    <ul class="small">{% for row in quote.day_proof %}<li>{{ row.day }} · {{ row.usage }} · {{ money(row.rent_cents) }} · {{ row.source_locator }}</li>{% endfor %}</ul>
+    <ul class="small">{% for row in quote.day_proof %}<li>{{ row.day }} · {{ row.usage }} · {% if row.deferred_rent %}Nach tatsächlichem Eintritt, noch offen{% elif row.periodic_included %}Im Nutzungsvertrag enthalten{% elif row.event_included %}Im Veranstaltungspreis enthalten{% else %}{{ money(row.rent_cents) }}{% endif %} · {{ row.source_locator }}</li>{% endfor %}</ul>
     {% endif %}
+  {% with rule_extra_sources=quote.extra_rule_evidence %}{% include "_res_rule_extra_sources.html" %}{% endwith %}
+    {% if quote.individual_proof %}<p><strong>Dokumentierte Einzelfallentscheidung:</strong> {{quote.individual_proof.decision.authority}} · {{quote.individual_proof.decision.reference}} · {{quote.individual_proof.decision.reason}}</p>{% endif %}
+    {% if quote.deposit_proof %}<p class="small">Kautionsregel: {{quote.deposit_proof.selected.source_locator}} · {{ money(quote.deposit_proof.amount_cents) }}</p>
+    {% if quote.deposit_proof.decision %}<p class="small"><strong>{{"Angeordnet" if quote.deposit_proof.decision.state=="ordered" else "Ausdrücklich nicht angeordnet"}}:</strong> {{quote.deposit_proof.decision.authority}} · {{quote.deposit_proof.decision.reference}} · {{quote.deposit_proof.decision.reason}}</p>{% endif %}
+    {% endif %}
+    {% if quote.quota_summary %}<p class="small"><strong>Jahresfreikontingent {{quote.quota_summary.year}}:</strong> {{quote.quota_summary.available}} von {{quote.quota_summary.allowance}} verfügbar · {{quote.quota_summary.source_locator}}</p>{% endif %}
+    {% if quote.club_billing and quote.club_billing.billing %}<p class="small"><strong>Abrechnung:</strong> {{"Sammelrechnung" if quote.club_billing.billing=="monthly" else "Einzelrechnung"}}{% if quote.club_billing.billing=="monthly" %} · {{quote.club_billing.monthly_due_days}} Kalendertage ab Festsetzung{% endif %}</p>{% endif %}
+    {% with person_evidence=quote.person_evidence,event_evidence=quote.event_component %}{% include "_res_participant_summary.html" %}{% endwith %}
+    {% with periodic=quote.periodic_summary %}{% include "_res_periodic_summary.html" %}{% endwith %}
+    {% with notice_proof=quote.notice_proof %}{% include "_res_notice_proof.html" %}{% endwith %}
+{% with cancel_policy=quote.cancellation %}{% include "_res_cancel_policy.html" %}{% endwith %}
     {% for warning in quote.warnings %}<p class="alert alert-warning">{{ warning }}</p>{% endfor %}
-    <form action="{{ base }}" method="post" class="d-grid gap-2">
+    <form action="{{ base }}" method="post" enctype="multipart/form-data" class="d-grid gap-2">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="revision" value="{{ quote.revision }}">
       {% for key, value in values.items() %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+      {% for key,value in decision_data.items() %}<input type="hidden" name="{{key}}" value="{{value}}">{% endfor %}
+      {% for key,value in deposit_data.items() %}<input type="hidden" name="{{key}}" value="{{value}}">{% endfor %}
       <div><label class="form-label" for="priced-name">Name für die interne Anfrage</label>
-        <input id="priced-name" class="form-control" name="name" maxlength="255" required></div>
+        <input id="priced-name" class="form-control" name="name" maxlength="255" {% if quote.club_billing %}value="{{(quota_clubs|selectattr('id','equalto',quote.club_billing.club_id)|first).name}}" readonly{% endif %} required></div>
+      {% if quote.tariff.needs_proof %}
+      <div class="border rounded p-3"><h3 class="h6">Tarifberechtigung: {{quote.tariff.name}}</h3>
+      <p class="small">{{quote.tariff.description}} · Vor der Bestätigung ist eine dokumentierte Prüfung erforderlich.</p>
+      <label class="form-label" for="priced-proof">Nachweisdateien (1 bis 3, je höchstens 10 MB)</label>
+      <input id="priced-proof" name="proof" class="form-control" type="file" multiple>
+      <label class="form-label mt-2" for="proof-mode">Nachweisart</label><select class="form-select" id="proof-mode" name="proof_mode"><option value="file">Datei-Nachweis</option><option value="paper">Vorliegender interner Aktennachweis</option></select>
+      <label class="form-label mt-2" for="proof-reference">Aktenzeichen / Fundstelle (nur bei internem Aktennachweis)</label><input id="proof-reference" name="proof_reference" class="form-control" maxlength="200">
+      <label class="form-label mt-2" for="proof-description">Beschreibung des vorliegenden Nachweises (nur intern)</label><textarea id="proof-description" name="proof_description" class="form-control" maxlength="500" rows="2"></textarea>
+      <div class="form-check mt-2"><input class="form-check-input" id="proof-paper-confirm" name="proof_paper_confirm" value="1" type="checkbox"><label class="form-check-label" for="proof-paper-confirm">Der genannte Nachweis liegt tatsächlich in der Akte vor. Die Tarifberechtigung wird anschließend gesondert geprüft.</label></div></div>
+      {% endif %}
+      {% if quote.periodic_proof %}<div class="form-check"><input class="form-check-input" id="native-periodic-accept" name="accept_periodic" type="checkbox" value="1" required><label class="form-check-label" for="native-periodic-accept">Die Vertragsgebühr wird getrennt abgerechnet.</label></div>{% endif %}
+      {% if quote.deferred_extras %}<div class="form-check"><input class="form-check-input" id="native-actual-accept" name="accept_deferred" type="checkbox" value="1" required><label class="form-check-label" for="native-actual-accept">Die später festzusetzenden Istkosten wurden berücksichtigt.</label></div>{% endif %}
       <div><button class="btn btn-primary" type="submit">{{ "Mehrtagesentwurf mit diesem Preis speichern" if quote.day_proof else "Anfrage mit diesem Preis speichern" }}</button></div>
     </form>
+    {% if not quote.day_proof and not decision_data and not deposit_data %}
+    <details class="border rounded p-3 mt-4"><summary class="fw-semibold">Weitere Termine als Serie prüfen</summary>
+      <p class="small mt-2">Jeder Termin wird nach seiner tatsächlich geltenden Regel berechnet. Die Anfragen werden nur gemeinsam vorgemerkt, nicht bestätigt oder abgerechnet.</p>
+      <form method="post" action="{{base}}/serie" class="row g-2">
+        <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="action" value="preview">
+        {% for k,v in values.items() %}<input type="hidden" name="{{k}}" value="{{v}}">{% endfor %}
+        <div class="col-sm-4"><label class="form-label" for="series-count">Anzahl Termine</label><input id="series-count" class="form-control" type="number" name="series_count" min="2" max="52" value="4" required></div>
+        <div class="col-sm-4"><label class="form-label" for="series-step">Abstand (Wochen)</label><input id="series-step" name="series_step" type="number" min="1" max="4" class="form-control" value="1" required></div>
+        <div class="col-sm-4"><label class="form-label" for="series-name">Name (ohne Vereinskonto)</label><input id="series-name" name="series_name" class="form-control" maxlength="255" {{'required' if not values.quota_club_id}}></div>
+        {% if quote.tariff.needs_proof %}<div class="col-12"><p>Für sämtliche Termine benötigter tatsächlich vorliegender interner Aktennachweis.</p><input type="hidden" name="proof_mode" value="paper"><label for="series-proof-reference" class="form-label">Aktenzeichen</label><input id="series-proof-reference" name="proof_reference" class="form-control" maxlength="200" required><label class="form-label mt-2" for="series-proof-description">Beschreibung</label><textarea id="series-proof-description" name="proof_description" class="form-control" maxlength="500" required></textarea><div class="form-check my-2"><input type="checkbox" name="proof_paper_confirm" value="1" id="series-proof-confirm" class="form-check-input" required><label for="series-proof-confirm" class="form-check-label">Dieser Nachweis liegt für alle Termine tatsächlich vor; individuelle Tarifberechtigung wird getrennt geprüft.</label></div></div>{% endif %}
+        <div class="col-12"><button class="btn btn-outline-primary">Serie prüfen</button></div>
+      </form></details>{% endif %}
   </div>
 </section>
 {% endif %}
+<script defer src="/static/resource-daily-profile.js"></script>
 {% endblock %}

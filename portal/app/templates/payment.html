@@ -6,9 +6,10 @@
 {% if subject %}<a class="btn btn-outline-secondary" href="{{ subject }}"><i class="fa-solid fa-arrow-up-right-from-square me-1"></i>Zum Vorgang</a>{% endif %}
 {% if user.can('payments') %}<a class="btn btn-outline-secondary" href="/payments"><i class="fa-solid fa-list me-1"></i>Alle Zahlungen</a>{% endif %}
 {% endcall %}
+{% if superseded %}<p class="alert alert-warning">{% if p.status in ("paid","partially_refunded","refunded") %}Historische Zahlung zu einer berichtigten Absagegebühr. Die tatsächliche Zahlung bleibt dokumentiert; Erstattungen nur am Buchungsvorgang abwickeln.{% else %}Diese Forderung wurde aufgrund einer belegten Absageberichtigung aufgehoben. Sie darf nicht erneut bezahlt oder automatisch als bezahlt verbucht werden. Tatsächliche verspätete Zahlungseingänge gesondert klären.{% endif %}</p>{% endif %}
 <div class="row g-4">
   <div class="col-lg-7">
-    {% set pay_p = p %}{% set pay_money = money %}{% set pay_statuses = statuses %}{% set pay_methods = methods %}{% set pay_manage = True %}{% set pay_next = '/payments/' ~ p.id %}
+    {% set pay_p = p %}{% set pay_money = money %}{% set pay_statuses = statuses %}{% set pay_methods = methods %}{% set pay_manage = True %}{% set pay_terms_protected = protected_terms_claim %}{% set pay_next = '/payments/' ~ p.id %}
     {% include "_payment_box.html" %}
     <div class="card mb-3"><div class="card-header"><i class="fa-solid fa-receipt me-2"></i>Posten</div>
       <div class="table-responsive"><table class="table table-sm mb-0">
@@ -35,7 +36,7 @@
       <label class="form-label fw-semibold" for="pay-link">Link zur Zahlseite</label>
       <div class="input-group input-group-sm"><input class="form-control" id="pay-link" value="{{ link }}" readonly><button class="btn btn-outline-secondary" type="button" data-copy="#pay-link"><i class="fa-regular fa-copy"></i></button>{{ m.qr_button(link, "Zahlung") }}</div>
     </div></div>
-    {% if p.status in ('open', 'pending') %}
+    {% if p.status in ('open', 'pending') and p.kind!='resource_cancellation' and not protected_terms_claim and not pay_rule_protected %}
     <form method="post" action="/payments/{{ p.id }}/cancel" class="card border-danger-subtle"><div class="card-body small">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <label class="form-label fw-semibold" for="pay-cancel">Stornieren</label>

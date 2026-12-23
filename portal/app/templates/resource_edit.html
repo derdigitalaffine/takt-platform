@@ -7,7 +7,7 @@
   <a class="btn btn-outline-secondary" href="/resources/{{ res.id }}"><i class="fa-solid fa-calendar-days me-1"></i>Belegung</a>
   {% if res.active and res.public %}<a class="btn btn-outline-secondary" href="/r/{{ res.slug }}" target="_blank"><i class="fa-solid fa-arrow-up-right-from-square me-1"></i>Öffentliche Seite</a>{{ m.qr_button(public_url('resources', '/r/' ~ res.slug), res.name ~ ' buchen') }}{% endif %}
   {% if res.parts|length >= 2 %}<a class="btn btn-outline-secondary" href="/resources/{{ res.id }}/raumbuendelpreise">Preise für Raumbündel</a>{% endif %}
-  <a class="btn btn-outline-secondary" href="/resources/{{ res.id }}/preisregeln"><i class="fa-solid fa-list-check me-1" aria-hidden="true"></i>Preisregeln (Auskunft)</a>
+  <a class="btn btn-outline-secondary" href="/resources/{{ res.id }}/preisregeln"><i class="fa-solid fa-list-check me-1" aria-hidden="true"></i>{{ "Belegte Preisregeln" if res.price_rule_mode=="rules" else "Preisregeln (Auskunft)" }}</a>
   <div class="dropdown"><button class="btn btn-outline-secondary" data-bs-toggle="dropdown" aria-label="Weitere Aktionen"><i class="fa-solid fa-ellipsis"></i></button>
     <ul class="dropdown-menu dropdown-menu-end">
       {% if user.can('resources') %}<li><form method="post" action="/resources/{{ res.id }}/copy"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="dropdown-item" type="submit"><i class="fa-regular fa-copy fa-fw me-2"></i>Kopie anlegen</button></form></li>{% endif %}
@@ -92,6 +92,8 @@
                   <div class="input-group input-group-sm"><input class="form-control" id="p-price_{{ m }}" name="price_{{ m }}" value="{{ price(res['price_' ~ m]) }}" inputmode="decimal" placeholder="0,00" aria-label="Preis {{ m }} werktags"><span class="input-group-text">€</span></div>
                   <div class="input-group input-group-sm pw"><input class="form-control" id="p-wkd_{{ m }}" name="wkd_{{ m }}" value="{{ price(res['wkd_' ~ m]) }}" inputmode="decimal" placeholder="wie werktags" aria-label="Preis {{ m }} Wochenende/Feiertag"><span class="input-group-text">€</span></div></div></td>{% endfor %}</tr></tbody>
             </table></div>
+            <input type="hidden" name="price_hour_started_present" value="1">
+            <div class="form-check pm pm-hour mb-2"><input class="form-check-input" type="checkbox" name="price_hour_started" value="1" id="price-hour-started" {{'checked' if res.price_hour_started}}><label for="price-hour-started" class="form-check-label">Je angefangene Stunde abrechnen (gilt auch für Teilräume)</label></div>
             <div class="form-text">Es erscheinen nur die Buchungsarten, die unter „Zeiten &amp; Regeln“ eingeschaltet sind. Leer = 0 € Grundpreis. Wenn der tatsächliche Preis noch nicht vollständig abgebildet ist, Online-Anfragen unten pausieren. Tarife (z. B. Vereine −50 %) rechnen von diesem Preis; Feiertage: <a href="/resources/holidays">gesetzliche und eigene Tage</a>.</div>
           </div></div>
         <div class="card mb-3"><div class="card-header fw-semibold d-flex"><span class="flex-grow-1"><i class="fa-solid fa-door-open me-2"></i>Teilräume</span><span class="small fw-normal text-secondary">einzeln buchbar, mit eigenem Preis – die ganze Ressource belegt alle</span></div><div class="card-body" id="ed-units"></div></div>
@@ -101,14 +103,15 @@
           <div class="input-group"><input class="form-control" id="z-dep" name="deposit_cents" value="{{ price(res.deposit_cents) }}" inputmode="decimal" placeholder="keine"><span class="input-group-text">€</span></div>
           <div class="form-text">Keine Gebühr: wird zusammen mit der Miete gezahlt und nach der Rückgabe erstattet (bei Schäden ganz oder teilweise einbehalten).</div></div></div>
         <div class="mb-3">
-          <input type="hidden" name="online_price_review_original" value="{{ '1' if res.online_price_review else '0' }}">
+          <input type="hidden" name="online_price_review_original" value="{{ '2' if res.price_rule_mode == 'rules' else ('1' if res.online_price_review else '0') }}">
           <input type="hidden" name="online_price_review_revision" value="{{ res.online_price_review_revision }}">
           <label for="p-online-review" class="form-label fw-semibold">Öffentliche Preise und Buchungsanfragen</label>
           <select class="form-select" id="p-online-review" name="online_price_review" aria-describedby="p-online-review-help">
             <option value="0" {{ 'selected' if not res.online_price_review }}>Preise online anzeigen und Online-Anfragen zulassen</option>
-            <option value="1" {{ 'selected' if res.online_price_review }}>Preis auf Anfrage · Neue Online-Anfragen pausieren</option>
+            <option value="1" {{ 'selected' if res.online_price_review and res.price_rule_mode != 'rules' }}>Preis auf Anfrage · Neue Online-Anfragen pausieren</option>
+            <option value="2" {{ 'selected' if res.price_rule_mode == 'rules' }}>Belegte Regelpreise · Anfragen mit Freigabe</option>
           </select>
-          <p class="form-text" id="p-online-review-help">Bei unvollständigen Preisen: Die Ressource bleibt sichtbar, aber ohne Online-Preis, neue Buchung oder Wartelistenanmeldung. Bestehende Buchungen bleiben unverändert.</p>
+          <p class="form-text" id="p-online-review-help">Bei unvollständigen Preisen: Die Ressource bleibt sichtbar, aber ohne Online-Preis, neue Buchung oder Wartelistenanmeldung. Bestehende Buchungen bleiben unverändert. Regelpreise sind für Tages-, Stunden- und Blockanfragen mit Verwaltungsfreigabe vorgesehen. Die passende Nutzungsart muss jeweils belegt sein. Nicht belegte Kombinationen ergeben keinen Preis.</p>
         </div>
         <div class="card res-price-preview"><div class="card-header fw-semibold"><i class="fa-regular fa-eye me-2"></i>So sehen es Bürger:innen</div><div class="card-body small" id="p-preview" aria-live="polite"></div></div>
       </div>
@@ -145,7 +148,7 @@
         <div class="form-text">Kaution und Hauptzahlung haben eigene Zahlungsnummern. Einnahme und Rückzahlung vor Ort können später mit ihrem tatsächlichen Datum erfasst werden.</div>
       </div>
       <div class="col-12"><span class="form-label small d-block mb-1">Zahlarten</span>{% for k in ('paypal', 'transfer', 'cash', 'epaybl') %}<div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" {% if k == 'epaybl' %}disabled{% endif %} name="pay_methods" value="{{ k }}" id="pm-{{ k }}" {% if k in res.pay_methods.split(',') %}checked{% endif %}><label class="form-check-label" for="pm-{{ k }}">{{ pay_methods[k][0] }}</label></div>{% endfor %}
-        <div class="form-text">PayPal und Bankverbindung richten Admins unter Verwaltung › PayPal &amp; Bankverbindung ein. Ohne Zahlung bis zur Frist verfällt die Reservierung.</div></div>
+        <div class="form-text">PayPal und Bankverbindung richten Admins unter Verwaltung › PayPal &amp; Bankverbindung ein. Bei Standardbuchungen kann die Reservierung ohne rechtzeitige Zahlung verfallen; belegte Regelbuchungen werden bei Zahlungsverzug gesondert geprüft.</div></div>
       <div class="col-12"><label class="form-label small mb-1" for="z-cc">Kostenstelle / Haushaltsstelle</label><input class="form-control form-control-sm" id="z-cc" name="cost_center" value="{{ res.cost_center }}"></div>
     </div></div></div>
     <div class="col-lg-6"><div class="card h-100"><div class="card-body row g-2">

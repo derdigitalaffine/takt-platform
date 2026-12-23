@@ -17,7 +17,7 @@
     if (p.capacity) facts.push('<span><i class="fa-solid fa-users me-1"></i>bis ' + esc(p.capacity) + ' Personen</span>');
     if (p.rooms) facts.push('<span><i class="fa-solid fa-door-open me-1"></i>' + esc(p.rooms) + ' Räume</span>');
     facts.push('<span><i class="fa-solid fa-euro-sign me-1"></i>' + esc(p.price || 'kostenlos') + '</span>');
-    if (p.free) facts.push('<span class="badge ' + (p.free === 'frei' ? 'text-bg-success' : p.free.indexOf('teilweise') >= 0 ? 'text-bg-warning' : 'text-bg-danger') + '">' + esc(p.free) + '</span>');
+    if (p.free) facts.push('<span class="badge ' + (p.free === 'frei' ? 'text-bg-success' : p.free === 'Zeitfenster prüfen' ? 'text-bg-secondary' : p.free.indexOf('teilweise') >= 0 ? 'text-bg-warning' : 'text-bg-danger') + '">' + esc(p.free) + '</span>');
     body.innerHTML = photo +
       '<div class="p-3"><div class="d-flex align-items-center gap-2 mb-1"><span class="res-dot" style="background:' + esc(p.color) + '"></span><span class="small text-secondary">' + esc(p.category || '') + '</span></div>' +
       '<h2 class="h5 mb-1" id="res-map-title">' + esc(p.name) + '</h2>' +

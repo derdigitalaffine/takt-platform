@@ -1,0 +1,6 @@
+{% if periodic %}
+<div class="border rounded p-2 mb-2 small" role="note">
+<strong>Vertragsgebühr wird separat abgerechnet</strong><br>
+Die Grundmiete dieser einzelnen Nutzung ist im belegten Nutzungsvertrag enthalten. Die Vertragsgebühr beträgt {{money(periodic.period_amount_cents)}} pro {{'Monat' if periodic.unit=='month' else 'Jahr'}}{% if periodic.has_credit %} vor belegten Abzügen{% endif %} · {{periodic.source_locator}}. Zusatzkosten und Kaution werden hier weiterhin getrennt ausgewiesen.
+</div>
+{% endif %}

@@ -1,0 +1,83 @@
+{% set d = draft or {} %}
+<section class="res-section" aria-labelledby="rule-request-title">
+  <h2 class="h5" id="rule-request-title">Buchungsanfrage mit belegtem Preis</h2>
+  <p class="small text-secondary">Wählen Sie Nutzung, Raum und Tarif. Wir berechnen den Preis aus der geltenden Entgeltordnung. Antragsfristen richten sich nach der gewählten Nutzungsart. Die Buchung wird erst durch die Verwaltung bestätigt.</p>
+  {% if individual_available and not club %}<p class="mb-3"><a class="btn btn-outline-primary w-100" href="/r/{{res.slug}}/einzelfallanfrage">Individuelles Preisangebot anfragen</a></p>{% endif %}
+  {% if rule_error %}<div class="alert alert-warning" role="alert">{{ rule_error }}{% if rule_quote %} Bitte Dateien ggf. erneut auswählen.{% endif %}</div>{% endif %}
+  {% if cart %}
+  <div class="alert alert-info mb-0">Bitte schließen Sie zuerst die bestehende Merkliste bzw. den Vereinszugang ab. Regelanfragen werden einzeln gestellt.</div>
+  {% elif not rule_usages %}<p class="mb-0">Noch keine geeignete Preisregel eingetragen. Bitte wenden Sie sich an die Verwaltung.</p>
+  {% else %}
+  {% if club %}<p class="alert alert-info">Vereinszugang {{club.name}}: Ihre Kontaktdaten und die hinterlegte Abrechnungsart werden aus Ihrem bestätigten Vereinskonto übernommen. Bitte wählen Sie den passenden Tarif bzw. eine belegte Freinutzung oder Vertragsnutzung.</p>{% endif %}
+  <form method="post" action="/r/{{ res.slug }}/book" enctype="multipart/form-data" id="res-rule-request">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if d.get("wait_token") %}<input type="hidden" name="wait_token" value="{{d.get('wait_token')}}"><p class="alert alert-info">Für Sie reservierter Zeitraum aus der Warteliste. Bitte Preis und Buchungsbedingungen erneut prüfen.</p>{% endif %}
+    {% include "_res_rule_selection_fields.html" %}
+    <button class="btn {{ 'btn-outline-primary' if rule_quote else 'btn-primary' }} w-100" type="submit" name="action" value="preview" formnovalidate>Preis prüfen</button>
+    {% if rule_quote %}
+    <section class="mt-4 border rounded p-3" aria-labelledby="rule-preview-title">
+      <h3 class="h6" id="rule-preview-title">2. {{ "Unverbindliche Rechenprobe für belegten Termin" if rule_quote.busy else "Geprüfter Preisstand" }}</h3>
+      {% if rule_quote.busy %}<p class="alert alert-info">Der Zeitraum ist belegt. Ein Eintrag zur Warteliste oder Vorrangprüfung ist keine Buchung und reserviert weder Termin, Preis noch Kontingent. Der Preis wird bei einem späteren Angebot neu geprüft.</p>{% endif %}
+    {% with payment_terms_quote=rule_quote.payment_terms, periodic_terms=rule_quote.periodic_proof %}{% include "_res_payment_terms_quote.html" %}{% endwith %}
+    {% if rule_quote.day_window %}<p class="small">Belegte Nutzungszeit: {{rule_quote.day_window.start}} bis {{rule_quote.day_window.end}} Uhr {% if rule_quote.day_window.next_day %}am Folgetag{% endif %} · {{rule_quote.day_window.source_locator}}</p>{% endif %}
+      <p class="small">{{rule_quote.when}}</p>
+      {% for day in rule_quote.day_proof %}
+      <div class="small text-break border-bottom mb-2 pb-2"><strong>{{ day.day }} · {{day.usage}}</strong> · {% if day.deferred_rent %}Nach tatsächlichem Eintritt, noch offen{% elif day.periodic_included %}Im Nutzungsvertrag enthalten{% elif day.event_included %}Im Veranstaltungspreis enthalten{% else %}{{ money(day.rent_cents) }}{% endif %}<br>Fundstelle: {{day.source_locator}}</div>
+      {% endfor %}
+      <dl class="small">
+      {% for line in rule_quote.lines if not line.deferred_rent %}<div class="d-flex justify-content-between gap-2"><dt class="fw-normal text-break">{{line.label}}</dt><dd class="text-nowrap">{{money(line.cents)}}</dd></div>{% endfor %}
+      </dl>
+      <div class="fw-semibold">{{"Zusätzlicher Buchungsbetrag" if rule_quote.periodic_proof else "Feststehender Betrag" if rule_quote.deferred_extras else "Gesamt"}} einschließlich Kaution: {{money(rule_quote.total)}}</div>
+      {% with deferred_extras=rule_quote.deferred_extras %}{% include "_res_deferred_costs.html" %}{% endwith %}
+      {% if rule_quote.deposit %}<p class="small mb-1">Davon erstattbare Kaution: {{money(rule_quote.deposit)}}</p>{% endif %}
+      {% if rule_quote.deposit_proof %}<p class="small">Kautionsregel: {{rule_quote.deposit_proof.selected.source_locator}} · {{ money(rule_quote.deposit_proof.amount_cents) }}</p>{% endif %}
+  {% with rule_extra_sources=rule_quote.extra_rule_evidence %}{% include "_res_rule_extra_sources.html" %}{% endwith %}
+      {% if rule_quote.cancel_only %}<ul class="small">{% for row in rule_quote.cancel_only %}<li>{{row.label}}: {{money(row.cents)}} bei Absage innerhalb von {{row.days}} Tagen</li>{% endfor %}</ul>{% endif %}
+      {% if rule_quote.quota_summary %}<div class="small border rounded p-2 mb-2"><strong>Jahresfreikontingent {{rule_quote.quota_summary.year}}</strong><br>Verfügbar vor Antrag: {{rule_quote.quota_summary.available}} von {{rule_quote.quota_summary.allowance}}. {{ "Keine Reservierung durch die Warteliste." if rule_quote.busy else "Eine Freinutzung wird für diese Anfrage reserviert." }} · {{rule_quote.quota_summary.source_locator}}</div>{% endif %}
+      {% if rule_quote.club_billing and rule_quote.club_billing.billing %}<p class="small"><strong>Abrechnung:</strong> {{ "Sammelrechnung" if rule_quote.club_billing.billing=="monthly" else "Einzelrechnung" }}{% if rule_quote.club_billing.billing=="monthly" %} · Fälligkeit {{rule_quote.club_billing.monthly_due_days}} Kalendertage ab Festsetzung{% endif %}</p>{% endif %}
+      {% with person_evidence=rule_quote.person_evidence,event_evidence=rule_quote.event_component %}{% include "_res_participant_summary.html" %}{% endwith %}
+      {% with periodic=rule_quote.periodic_summary %}{% include "_res_periodic_summary.html" %}{% endwith %}
+      {% with notice_proof=rule_quote.notice_proof %}{% include "_res_notice_proof.html" %}{% endwith %}
+      {% with cancel_policy=rule_quote.cancellation %}{% include "_res_cancel_policy.html" %}{% endwith %}
+      {% if rule_quote.event_component and rule_quote.event_component.deferred_rent %}<p class="small">Eine prozentuale Absagegebühr auf noch unbekannte Eintrittsmiete muss gesondert geprüft werden.</p>{% endif %}
+    </section>
+    <input type="hidden" name="revision" value="{{rule_quote.revision}}">
+    <input type="hidden" name="form_revision" value="{{rule_form_revision}}">
+    {% endif %}
+    {% if rule_quote and rule_quote.busy %}
+      <fieldset class="mt-3"><legend class="h6">3. Interesse am belegten Termin</legend>
+      {% if rule_quote.priority_review %}<div class="border rounded p-3 mb-2"><strong>Vorrangprüfung möglich</strong><p class="small mb-0">{{rule_quote.priority_review.policy.terms}} · {{rule_quote.priority_review.policy.source_locator}}. Die zuständige Verwaltung prüft den Tatbestand. Es erfolgt keine Verdrängung bestehender Buchungen durch dieses Formular.</p></div>{% endif %}
+      {% for key,label,typ in [("title","Anlass","text"),("name","Name","text"),("email","E-Mail-Adresse","email")] if not club or key=="title" %}
+      <label class="form-label mt-2" for="rule-wait-{{key}}">{{label}}</label><input class="form-control" id="rule-wait-{{key}}" name="{{key}}" type="{{typ}}" value="{{d.get(key,'')}}" required>
+      {% endfor %}
+      <div class="form-check my-3"><input type="checkbox" id="rule-wait-ack" class="form-check-input" name="accept_wait" value="1" required><label class="form-check-label" for="rule-wait-ack">Ich möchte eine Rückmeldung zu diesem Zeitraum erhalten. Dies ist noch keine Buchung, Reservierung oder Preiszusage.</label></div>
+      {% if rule_quote.priority_review %}<button class="btn btn-primary btn-lg w-100" name="action" value="priority" type="submit">Vorrang prüfen lassen</button>{% endif %}
+      {% if res.waitlist %}<button class="btn {{'btn-outline-secondary mt-2' if rule_quote.priority_review else 'btn-primary'}} btn-lg w-100" name="action" value="wait" type="submit">Auf die Warteliste setzen</button>{% endif %}
+      </fieldset>
+    {% elif rule_quote or d.get('name') or d.get('email') %}
+    <fieldset class="mt-3"><legend class="h6">3. Kontakt und Antrag</legend>
+      {% include "_res_rule_contact_fields.html" %}
+      {% if rule_quote and rule_quote.tariff.needs_proof %}
+      <div class="border rounded p-3 mb-3">
+        <h4 class="h6">Nachweis für {{rule_quote.tariff.name}}</h4>
+        {% if rule_quote.tariff.description %}<p class="small">{{rule_quote.tariff.description}}</p>{% endif %}
+        <p class="small">Der angezeigte Preis gilt vorbehaltlich der Prüfung. Bitte nur Unterlagen einreichen, die die Tarifberechtigung belegen.</p>
+        <label class="form-label" for="rule-proof">Nachweisdateien (1 bis 3, je höchstens 10 MB)</label>
+        <input id="rule-proof" name="proof" type="file" class="form-control" multiple required>
+      </div>
+      {% endif %}
+      {% if rule_quote %}
+      <div class="form-check my-3"><input class="form-check-input" type="checkbox" name="accept_price" value="1" id="rule-accept" required><label class="form-check-label" for="rule-accept">Ich beantrage die Nutzung zum angezeigten Preisstand.</label></div>
+      {% if rule_quote.periodic_proof %}<div class="form-check my-3"><input class="form-check-input" type="checkbox" name="accept_periodic" value="1" id="rule-periodic-accept" required><label class="form-check-label" for="rule-periodic-accept">Ich nehme zur Kenntnis, dass die Vertragsgebühr separat abgerechnet wird.</label></div>{% endif %}
+      {% if rule_quote.deferred_extras %}<div class="form-check my-3"><input class="form-check-input" type="checkbox" name="accept_deferred" value="1" id="rule-actual-accept" required><label class="form-check-label" for="rule-actual-accept">Ich nehme zur Kenntnis, dass die genannten Istkosten zusätzlich nach Nutzung festgesetzt werden.</label></div>{% endif %}
+      {% endif %}
+      <div class="d-none" aria-hidden="true"><label>Webseite <input name="website" tabindex="-1" autocomplete="off"></label></div>
+    </fieldset>
+    {% endif %}
+    {% if rule_quote and not rule_quote.busy %}
+    <button class="btn btn-primary btn-lg w-100" name="action" value="book" type="submit">Anfrage senden</button>
+    <p class="small text-secondary mt-2 mb-0">Sie erhalten eine Bestätigung per E-Mail. Die Verwaltung prüft die Anfrage; es erfolgt keine Sofortbuchung.</p>
+    {% endif %}
+  </form>
+  {% endif %}
+</section>

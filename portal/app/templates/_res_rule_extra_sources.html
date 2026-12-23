@@ -1,0 +1,6 @@
+{% if rule_extra_sources %}<ul class="small">
+{% for row in rule_extra_sources %}
+  {% if row.daily_schedule %}
+  <li>{{row.extra_name}}<ul>{% for day in row.daily_schedule %}<li>{{day.day}} · {{ {'required':'Pflichtleistung','optional':'Wahlleistung','excluded':'Nicht vorgesehen'}.get(day.mode,'Prüfen') }}{% if day.daily_person %} · je Nutzungstag{% endif %} · {{day.source_locator}}</li>{% endfor %}</ul></li>
+  {% else %}<li>{{row.extra_name}} · {{ {'required':'Pflichtleistung','optional':'Wahlleistung','excluded':'Nicht vorgesehen'}.get(row.mode,'Prüfen') }}{% if row.daily_person %} · je Nutzungstag{% endif %} · {{row.source_locator}}</li>{% endif %}
+{% endfor %}</ul>{% endif %}

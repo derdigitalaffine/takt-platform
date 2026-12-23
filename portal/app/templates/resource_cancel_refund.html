@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Absageerstattung abwickeln{% endblock %}
+{% block content %}
+<div class="mx-auto" style="max-width:42rem">
+<h1 class="h3">Absageerstattung abwickeln</h1><p>{{b.ref}} · {{b.resource.name}}</p>
+{% if error %}<p class="alert alert-warning" role="alert">{{error}}</p>{% endif %}
+{% if row %}
+<section class="card"><div class="card-body">
+<h2 class="h5">Offene Erstattung: {{money(row.remaining)}}</h2>
+<p>Zahlungsreferenz {{row.payment_ref}}</p>
+<form method="post">
+<input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="revision" value="{{revision}}">
+{% if row.payment.method in ("cash","transfer") %}
+<p>Erst nach der tatsächlich durchgeführten Auszahlung dokumentieren. Das Portal führt keine Banküberweisung oder Barauszahlung aus.</p>
+<label class="form-label" for="actual-date">Tatsächlicher Auszahlungszeitpunkt</label><input id="actual-date" class="form-control mb-2" name="actual_datetime" type="datetime-local" required>
+<label class="form-label" for="refund-ref">Auszahlungsnachweis / Aktenzeichen</label><input id="refund-ref" class="form-control mb-3" name="reference" maxlength="200" required>
+{% else %}<p>Mit der Bestätigung wird ein PayPal-Erstattungsauftrag über den exakt noch offenen Betrag ausgelöst.</p>{% endif %}
+<div class="form-check mb-3"><input id="confirm-refund" class="form-check-input" type="checkbox" name="confirm_refund" value="1" required><label class="form-check-label" for="confirm-refund">{{"Ich bestätige die tatsächlich erfolgte Auszahlung." if row.payment.method in ("cash","transfer") else "Ich beauftrage die gezeigte PayPal-Erstattung."}}</label></div>
+<button class="btn btn-primary btn-lg" type="submit">Erstattung {{'dokumentieren' if row.payment.method in ('cash','transfer') else 'beauftragen'}}</button>
+</form>
+</div></section>
+{% endif %}
+<a class="btn btn-outline-secondary mt-3" href="/resources/bookings/{{b.id}}">Zurück zur Buchung</a>
+</div>
+{% endblock %}

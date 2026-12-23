@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% import "_res_macros.html" as rm with context %}
+{% block title %}Individuelles Preisangebot · {{res.name}}{% endblock %}
+{% block content %}
+{{rm.pub_head([(res.name, '/r/' ~ res.slug)], 'Individuelles Preisangebot anfragen', res.name)}}
+<div class="mx-auto" style="max-width: 46rem">
+<section class="res-section" aria-labelledby="individual-intake">
+<h2 class="h5" id="individual-intake">Preisangebot für einen Nutzungstag</h2>
+<p>Für diese Nutzungsart wird der Preis oder die Kaution durch die Verwaltung anhand der Rechtsgrundlage und Ihres konkreten Anliegens ermittelt. Die Anfrage ist unverbindlich, reserviert noch keinen Termin und löst keine Zahlung aus.</p>
+{% if rule_error %}<div class="alert alert-warning" role="alert">{{rule_error}}</div>{% endif %}
+{% if club or cart %}<div class="alert alert-info">Bitte schließen Sie zunächst den Vereinszugang oder die laufende Merkliste ab.</div>
+{% elif not rule_usages %}<p>Derzeit steht kein individuelles Preisangebot online zur Verfügung. Bitte wenden Sie sich an die Verwaltung.</p>
+{% else %}
+{% set d=draft or {} %}
+<form method="post" action="/r/{{res.slug}}/einzelfallanfrage" enctype="multipart/form-data" id="res-individual-intake">
+<input type="hidden" name="csrf" value="{{csrf}}">
+{% include "_res_rule_selection_fields.html" %}
+<fieldset class="mt-3"><legend class="h6">2. Kontakt und Anlass</legend>
+{% include "_res_rule_contact_fields.html" %}
+{% if res.tariffs|selectattr('needs_proof')|list %}
+<div class="border rounded p-3 mb-3"><h3 class="h6">Tarifnachweis (falls erforderlich)</h3>
+<p class="small">Wenn die gewählte Tarifgruppe einen Nachweis verlangt, reichen Sie bitte die erforderlichen Unterlagen ein. Für andere Tarife bitte keine Nachweise hochladen.</p>
+{% for t in res.tariffs if t.needs_proof and t.id in rule_tariff_ids %}<p class="small mb-1"><strong>{{t.name}}:</strong> {{t.description}}</p>{% endfor %}
+<label class="form-label" for="individual-proof">Nachweisdateien (1 bis 3, je höchstens 10 MB)</label>
+<input id="individual-proof" name="proof" type="file" class="form-control" multiple></div>
+{% endif %}
+<div class="form-check my-3"><input class="form-check-input" id="request-offer" name="request_offer" value="1" type="checkbox" required><label class="form-check-label" for="request-offer">Ich möchte ein unverbindliches Preisangebot der Verwaltung erhalten.</label></div>
+<div class="d-none" aria-hidden="true"><label>Webseite <input name="website" tabindex="-1" autocomplete="off"></label></div>
+</fieldset>
+<button class="btn btn-primary btn-lg w-100" type="submit">Preisangebot anfragen</button>
+<p class="text-secondary small mt-2 mb-0">Bitte bestätigen Sie anschließend Ihre E-Mail-Adresse. Erst nach Ihrer späteren ausdrücklichen Annahme eines Preisangebots wird daraus eine Buchungsanfrage.</p>
+</form>
+{% endif %}
+</section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/form-fill.js"></script>{% endblock %}

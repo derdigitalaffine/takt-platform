@@ -1,0 +1,11 @@
+{% if person_evidence %}
+<div class="border rounded p-2 mb-2 small" role="note"><strong>Geprüfte Teilnehmerzahlen</strong> · Gesamtbelegung {{person_evidence.total}} Personen
+{% if event_evidence and event_evidence.method in ("event_person","event_group","event_tier") %}<br>Für die Preisberechnung gezählte Personen: {{person_evidence.counted}}.{% endif %}
+{% if person_evidence.counts %}<ul class="mb-1 mt-1">{% for row in person_evidence.counts %}<li>{{row.label}}: {{row.count}}{% if row.mode=='exempt' %} (ausdrücklich befreit){% elif row.mode=='rate' %} · {{money(row.amount_cents)}} je Person{% if event_evidence and event_evidence.method=="event_person" %} = {{money(row.count*row.amount_cents)}}{% else %} (bei Personenpreis){% endif %}{% endif %} · {{row.source_locator}}</li>{% endfor %}</ul>{% endif %}
+{% if person_evidence.checked_bounds %}<ul class="mb-1">{% for row in person_evidence.checked_bounds %}<li>Grenze geprüft: {{row.checked_count}} · {{row.source_locator}}</li>{% endfor %}</ul>{% endif %}
+{% if person_evidence.policy.supervision %}<p class="mb-0">Aufsichtsrelation geprüft · {{person_evidence.policy.supervision.source_locator}}.</p>{% endif %}</div>
+{% endif %}
+{% if event_evidence and event_evidence.minimum_rule %}
+<div class="border rounded p-2 mb-2 small"><strong>Belegter Mindestbetrag</strong> {{money(event_evidence.minimum_rule.amount_cents)}} · {{event_evidence.minimum_rule.source_locator}}.<br>
+Berechneter Betrag vor Mindestregel: {{money(event_evidence.base_cents)}}; Zuschlag auf Mindesthöhe {{money(event_evidence.minimum_adjustment)}}.</div>
+{% endif %}

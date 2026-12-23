@@ -29,13 +29,13 @@
     <h2 class="h5"><i class="fa-solid fa-rotate-left me-2 text-secondary"></i>Abnahme / Rückgabe</h2>
     {% if back %}<p class="small mb-2"><i class="fa-solid fa-check text-success me-1"></i>{{ back.at | isodate | local }} durch {{ back.by }}{% if back.damages %}<br><span class="text-danger">Schäden: {{ back.damages }}</span>{% endif %}{% if back.note %}<br><span class="text-secondary">{{ back.note }}</span>{% endif %}</p>
       {% if h.get('deposit_pending') %}<div class="alert alert-info small py-2">Die Kaution wartet auf die Freigabe durch die Verwaltung.</div>{% elif h.get('deposit_done') %}<div class="alert alert-success small py-2">Die Kaution ist abgerechnet.</div>{% endif %}{% endif %}
-    {% if not h.get('deposit_done') %}
+    {% if not h.get('deposit_done') and not h.get('deposit_settlement') %}
     <form method="post" action="/r/hausmeister/{{ token }}/{{ b.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="part" value="back">
       <label class="form-label small mb-1" for="hb-dam">Schäden / Mängel <span class="text-secondary">(leer = keine)</span></label><textarea class="form-control mb-2" id="hb-dam" name="damages" rows="3">{{ back.damages if back else '' }}</textarea>
       <label class="form-label small mb-1" for="hb-note">Notiz</label><input class="form-control mb-2" id="hb-note" name="note" value="{{ back.note if back else '' }}">
       {% if b.deposit_cents %}<label class="form-label small mb-1" for="hb-keep">{{ 'Vorschlag: ' if b.resource.deposit_release }}Von {{ money(b.deposit_cents) }} Kaution einbehalten</label>
         <div class="input-group mb-1" style="max-width: 16rem"><input class="form-control" id="hb-keep" name="keep" value="{{ '%.2f' | format((back.keep_cents if back else 0) / 100) | replace('.', ',') }}" inputmode="decimal"><span class="input-group-text">€</span></div>
-        <div class="form-text mb-2">{{ 'Die Verwaltung prüft und gibt die Kaution frei.' if b.resource.deposit_release else 'Der Rest wird erstattet.' }}</div>{% endif %}
+        <div class="form-text mb-2">{{ 'Die Verwaltung prüft und gibt die Kaution frei.' if b.resource.deposit_release or b.pricing_basis in ('rules','native_rules') else 'Der Rest wird erstattet.' }}</div>{% endif %}
       <button class="btn btn-primary" type="submit">{{ 'Abnahme aktualisieren' if back else 'Abnahme festhalten' }}</button>
       <div class="form-text">Danach geht das Protokoll {{ 'an die buchende Person' if b.resource.protocol_to_booker }}{{ ' und ' if b.resource.protocol_to_booker and b.resource.protocol_to_staff }}{{ 'an die Verwaltung' if b.resource.protocol_to_staff }}{{ 'in die Akte' if not b.resource.protocol_to_booker and not b.resource.protocol_to_staff }}.</div></form>
     {% endif %}

@@ -321,3 +321,42 @@ def test_a_reopened_resource_never_revives_old_cart_price_or_hold(monkeypatch, f
             assert confirmed.payment.amount_cents == 3100 and confirmed.cart_price_review_revision is None
             old = db.scalar(select(ResourceBooking).where(ResourceBooking.token == old_token))
             assert old.status == "cancelled" and old.payment_id is None
+
+
+@pytest.mark.parametrize("action", ["book", "add", "wait"])
+@pytest.mark.parametrize("field,new", [("price_day", 9200), ("deposit_cents", 4500), ("mode", "request")])
+def test_changed_booking_conditions_between_validation_and_write(monkeypatch, action, field, new):
+    rid = make_resource(f"Preiswechsel {action} {field}", units="day", mode="instant",
+                        price_day=1200, deposit_cents=500, waitlist=True)
+    date_str = day(10).isoformat()
+    email = f"preiswechsel-{action}-{field}@example.org"
+    original = rs.quote
+    if action == "wait":
+        with SessionLocal.begin() as db:
+            res = db.get(Resource, rid)
+            q = original(db, res, rs.FormData(mode="day", date_from=date_str), staff=True)
+            assert q["ok"]
+            rs.create(db, res, q, {"name": "Belegt", "title": "Reserviert"}, {}, internal=True)
+
+    changed = False
+
+    def change_after_quote(db, res, values, *args, **kwargs):
+        nonlocal changed
+        q = original(db, res, values, *args, **kwargs)
+        if not changed:
+            changed = True
+            with SessionLocal.begin() as admin:
+                setattr(admin.get(Resource, rid), field, new)
+        return q
+
+    monkeypatch.setattr(rs, "quote", change_after_quote)
+    with client() as c:
+        response = public_book(c, slug_of(rid), {"mode": "day", "date_from": date_str,
+                               "email": email, "action": action})
+        assert response.status_code == 409
+        assert "Preisstand" in response.text
+        assert email in response.text
+    with SessionLocal() as db:
+        assert db.scalar(select(ResourceBooking).where(ResourceBooking.email == email)) is None
+        assert db.scalar(select(ResourceWait).where(ResourceWait.email == email)) is None
+    assert not mails(email)

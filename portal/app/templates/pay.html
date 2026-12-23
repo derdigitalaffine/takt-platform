@@ -10,7 +10,7 @@
       <div><div class="small text-secondary">Betrag</div><div class="fs-3 fw-semibold">{{ money(p.amount_cents) }}</div></div>
       <div><div class="small text-secondary">Stand</div><span class="badge fs-6 text-bg-{{ st[1] }}"><i class="fa-solid {{ st[2] }} me-1"></i>{{ st[0] }}</span></div>
       <div><div class="small text-secondary">Zahlungsnummer</div><div class="font-monospace">{{ p.ref }}</div></div>
-      {% if p.due_at and p.status in ('open', 'pending') %}<div><div class="small text-secondary">Zahlbar bis</div><div class="{{ 'text-danger fw-semibold' if p.overdue_at }}">{{ p.due_at | local('%d.%m.%Y') }}</div></div>{% endif %}
+      {% if p.due_at and p.status in ('open', 'pending') %}<div><div class="small text-secondary">Zahlbar bis</div><div class="{{ 'text-danger fw-semibold' if p.overdue_at }}">{{ due_label or (p.due_at | local('%d.%m.%Y')) }}</div></div>{% endif %}
     </div>
   </div></div>
 
@@ -36,7 +36,9 @@
   <div class="alert alert-secondary"><i class="fa-solid fa-ban me-1"></i>Diese Zahlung wurde storniert – es ist nichts mehr zu bezahlen.</div>
   {% else %}
   <div class="card mb-3"><div class="card-body">
-    <h2 class="h5">So können Sie bezahlen</h2>
+    {% set existing_provider = protected_terms_claim and p.paypal_order_id %}
+    <h2 class="h5">{{ "Vorhandene PayPal-Zahlung prüfen" if existing_provider else "So können Sie bezahlen" }}</h2>
+    {% if existing_provider %}<p class="alert alert-info">Eine PayPal-Bestellung wurde bereits angelegt. Bitte nicht zusätzlich überweisen oder bar zahlen; setzen Sie dieselbe Bestellung fort oder lassen Sie den Stand durch die Kasse prüfen.</p>{% endif %}
     {% if not available %}<p class="text-secondary mb-0">Online-Zahlung ist für diesen Vorgang nicht eingerichtet. Bitte wenden Sie sich an die Verwaltung.</p>{% endif %}
     <div class="row g-3">
       {% if 'paypal' in available %}
@@ -44,11 +46,11 @@
         <div class="fw-semibold mb-1"><i class="fa-brands fa-paypal me-1 text-primary"></i>PayPal</div>
         <p class="small text-secondary">Sie werden zu PayPal weitergeleitet (auch Lastschrift oder Karte, je nach PayPal-Konto) und kommen danach hierher zurück.</p>
         <form method="post" action="/pay/{{ p.token }}/paypal"><input type="hidden" name="csrf" value="{{ csrf }}">
-          <button class="btn btn-primary w-100" type="submit">{% if p.status == 'pending' %}Zahlung bei PayPal fortsetzen{% else %}{{ money(p.amount_cents) }} mit PayPal bezahlen{% endif %}</button></form>
+          <button class="btn btn-primary w-100" type="submit">{% if p.status == 'pending' or existing_provider %}Zahlung bei PayPal fortsetzen{% else %}{{ money(p.amount_cents) }} mit PayPal bezahlen{% endif %}</button></form>
         {% if cfg.paypal_mode == 'sandbox' %}<div class="small text-warning-emphasis mt-2"><i class="fa-solid fa-flask me-1"></i>Testmodus (PayPal-Sandbox) – es fließt kein echtes Geld.</div>{% endif %}
       </div></div>
       {% endif %}
-      {% if 'transfer' in available %}
+      {% if 'transfer' in available and not existing_provider %}
       <div class="col-md-6"><div class="border rounded p-3 h-100">
         <div class="fw-semibold mb-1"><i class="fa-solid fa-building-columns me-1"></i>Überweisung</div>
         <dl class="row small mb-0">
@@ -62,7 +64,7 @@
         <div class="small text-secondary mt-2">Bitte den Verwendungszweck genau angeben – dann ordnen wir die Zahlung zu. Das dauert einige Tage.</div>
       </div></div>
       {% endif %}
-      {% if 'cash' in available %}
+      {% if 'cash' in available and not existing_provider %}
       <div class="col-md-6"><div class="border rounded p-3 h-100">
         <div class="fw-semibold mb-1"><i class="fa-solid fa-coins me-1"></i>Barzahlung</div>
         <p class="small text-secondary mb-0">Vor Ort bei der Verwaltung bzw. bei der Übergabe. Bitte die Zahlungsnummer <span class="font-monospace">{{ p.ref }}</span> nennen.</p>

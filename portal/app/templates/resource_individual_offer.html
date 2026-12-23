@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% import "_res_macros.html" as rm with context %}
+{% block title %}Individuelles Preisangebot · {{b.ref}}{% endblock %}
+{% block content %}
+{% set base='/resources/bookings/' ~ b.id ~ '/einzelfallangebot' %}
+{% call rm.head('list-check', [('Buchungen','/resources/bookings'),(b.ref,'')], 'Individuelles Preisangebot', res.name ~ ' · ' ~ when(b)) %}
+  <a class="btn btn-outline-secondary" href="/resources/bookings?status=price_inquiry">Offene Preisanfragen</a>
+{% endcall %}
+<p class="alert alert-info"><strong>Noch keine Buchung.</strong> Es besteht weder eine Reservierung noch eine Forderung. Erst wenn die buchende Person das aktuelle Angebot ausdrücklich annimmt, entsteht eine reguläre Buchungsanfrage.</p>
+{% if error %}<p class="alert alert-warning" role="alert">{{error}}</p>{% endif %}
+<div class="row g-3">
+<div class="col-lg-5"><section class="card"><div class="card-body">
+<h2 class="h5">Anfrage</h2>
+<p>{{when(b)}} · {{units}} · {{b.tariff_name}}</p>
+{% if b.individual_verified_at %}<dl><dt>Anlass</dt><dd>{{b.title}}</dd><dt>Personenzahl</dt><dd>{{b.persons or '–'}}</dd><dt>Kontakt (E-Mail bestätigt)</dt><dd>{{b.name}}<br>{{b.email}}{% if b.phone %}<br>{{b.phone}}{% endif %}</dd>
+{% if answers.proof %}<dt>Tarifnachweise</dt><dd>{% for f in answers.proof %}<a href="/resources/bookings/{{b.id}}/files/{{f.file}}">{{f.name}}</a><br>{% endfor %}<small>Bitte bei der Einzelfallentscheidung berücksichtigen; die endgültige Tarifprüfung erfolgt vor der Buchungsbestätigung.</small></dd>{% endif %}
+{% for q in questions %}<dt>{{q.title}}</dt><dd>{% set v=answers.get(q.id) %}{% if q.type=='file' and v %}{% for f in v %}<a href="/resources/bookings/{{b.id}}/files/{{f.file}}">{{f.name}}</a><br>{% endfor %}{% else %}{{display(q,v) or '–'}}{% endif %}</dd>{% endfor %}
+</dl>{% else %}<p>Die E-Mail-Adresse ist noch nicht bestätigt. Ein Angebot kann erst nach Bestätigung vorgelegt werden.</p>{% endif %}
+{% if b.status=='price_offered' %}<p class="badge text-bg-info">Preisangebot bereits vorgelegt</p>{% elif b.status=='price_withdrawn' %}<p class="badge text-bg-secondary">Anfrage geschlossen</p>{% endif %}
+</div></section></div>
+<div class="col-lg-7">
+{% if context %}
+<section class="card mb-3"><div class="card-body"><h2 class="h5">1. Einzelfallentscheidung dokumentieren</h2>
+<p><strong>{{context.source_locator}}</strong>{% if context.policy %}<br>{{context.policy.terms}}<br>Zuständige Entscheidungsstelle: {{context.policy.authority}}{% endif %}</p>
+<form method="post" action="{{base}}/pruefen" class="row g-3">
+<input type="hidden" name="csrf" value="{{csrf}}">
+{% if context.policy %}
+<div class="col-sm-6"><label class="form-label" for="offer-state">Preisstatus</label><select class="form-select" id="offer-state" name="decision_state" required><option value="">Bitte auswählen</option><option value="fixed" {{'selected' if decision_data.get('decision_state')=='fixed'}}>Festbetrag</option>{% if context.policy.allow_free %}<option value="free" {{'selected' if decision_data.get('decision_state')=='free'}}>Ausdrücklich unentgeltlich</option>{% endif %}</select></div>
+<div class="col-sm-6"><label class="form-label" for="offer-amount">Festbetrag Euro (bei unentgeltlich leer)</label><input id="offer-amount" class="form-control" name="decision_amount" inputmode="decimal" value="{{decision_data.get('decision_amount','')}}"></div>
+<div class="col-12"><label class="form-label" for="offer-authority">Tatsächlich entscheidende Stelle</label><input id="offer-authority" class="form-control" name="decision_authority" maxlength="160" required value="{{decision_data.get('decision_authority',context.policy.authority)}}"></div>
+<div class="col-12"><label class="form-label" for="offer-reference">Entscheidungsnachweis / Aktenzeichen</label><input id="offer-reference" class="form-control" name="decision_reference" maxlength="200" required value="{{decision_data.get('decision_reference','')}}"></div>
+<div class="col-12"><label class="form-label" for="offer-reason">Begründung und geprüfte Voraussetzungen</label><textarea id="offer-reason" class="form-control" name="decision_reason" maxlength="500" required rows="3">{{decision_data.get('decision_reason','')}}</textarea></div>
+{% endif %}
+{% if context.deposit_order %}
+<div class="col-12"><h3 class="h6">Kautionsanordnung</h3><p class="small">{{context.deposit_order.selected.source_locator}} · Zuständige Stelle: {{context.deposit_order.selected.order_authority}}.
+{% if context.deposit_order.selected.kind=="fixed" %}Bei Anordnung: {{money(context.deposit_order.selected.value)}}.{% else %}Bei Anordnung: {{context.deposit_order.selected.value}} % der Grundmiete.{% endif %}</p></div>
+<div class="col-12"><label class="form-label" for="offer-dep-order">Entscheidung</label><select class="form-select" id="offer-dep-order" name="deposit_order" required><option value="">Bitte auswählen</option><option value="ordered" {{'selected' if decision_data.get('deposit_order')=='ordered'}}>Kaution angeordnet</option><option value="not_ordered" {{'selected' if decision_data.get('deposit_order')=='not_ordered'}}>Kaution ausdrücklich nicht angeordnet</option></select></div>
+<div class="col-12"><label class="form-label" for="offer-dep-auth">Tatsächlich entscheidende Stelle</label><input id="offer-dep-auth" class="form-control" name="deposit_authority" maxlength="160" required value="{{decision_data.get('deposit_authority',context.deposit_order.selected.order_authority)}}"></div>
+<div class="col-12"><label class="form-label" for="offer-dep-ref">Entscheidungsnachweis / Aktenzeichen</label><input id="offer-dep-ref" class="form-control" name="deposit_reference" maxlength="200" required value="{{decision_data.get('deposit_reference','')}}"></div>
+<div class="col-12"><label class="form-label" for="offer-dep-reason">Begründung</label><textarea id="offer-dep-reason" class="form-control" name="deposit_reason" maxlength="500" required rows="3">{{decision_data.get('deposit_reason','')}}</textarea></div>
+{% endif %}
+<div class="col-12"><button class="btn btn-primary" type="submit">Vollständiges Angebot prüfen</button></div>
+</form>
+</div></section>
+{% endif %}
+{% if draft %}
+<section class="card mb-3"><div class="card-body">
+<h2 class="h5">2. Geprüftes Angebot vorlegen</h2>
+<p>{{draft.snapshot.when}}</p><dl>{% for line in draft.snapshot.lines if not line.deferred_rent %}<div class="d-flex justify-content-between gap-2"><dt>{{line.label}}</dt><dd>{{money(line.cents)}}</dd></div>{% endfor %}</dl>
+{% with deferred_extras=draft.snapshot.deferred_extras %}{% include "_res_deferred_costs.html" %}{% endwith %}
+<p><strong>{{"Feststehender Betrag" if draft.snapshot.deferred_extras else "Gesamt"}} inklusive ggf. Kaution: {{money(draft.snapshot.total)}}</strong></p><p class="text-secondary small">Davon Kaution: {{money(draft.snapshot.deposit)}} · Fundstelle: {{draft.snapshot.source_locator}}</p>
+{% if draft.decision %}<p class="small"><strong>Interner Entscheidungsnachweis:</strong> {{draft.decision.reference}} · {{draft.decision.reason}}</p>{% endif %}
+{% if draft.deposit_decision %}<p class="small"><strong>Kaution {{ "angeordnet" if draft.deposit_decision.state=="ordered" else "ausdrücklich nicht angeordnet"}}:</strong> {{draft.deposit_decision.reference}} · {{draft.deposit_decision.reason}}</p>{% endif %}
+<p class="small">Die Begründung und das interne Aktenzeichen werden der buchenden Person nicht angezeigt.</p>
+{% with notice_proof=draft.snapshot.notice_proof %}{% include "_res_notice_proof.html" %}{% endwith %}
+{% with cancel_policy=draft.snapshot.cancellation %}{% include "_res_cancel_policy.html" %}{% endwith %}
+<form method="post" action="{{base}}/senden"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="offer_revision" value="{{draft_revision}}">
+{% for key,value in decision_data.items() %}<input type="hidden" name="{{key}}" value="{{value}}">{% endfor %}
+<div class="form-check mb-3"><input class="form-check-input" id="confirm-offer" type="checkbox" name="confirm_offer" value="1" required><label class="form-check-label" for="confirm-offer">Ich bestätige die belegte Preisentscheidung und lege das Angebot der buchenden Person zur Annahme vor.</label></div>
+<button class="btn btn-primary btn-lg" type="submit">Preisangebot per E-Mail vorlegen</button></form>
+</div></section>
+{% endif %}
+{% if b.status!='price_withdrawn' %}<details class="mt-3"><summary>Preisanfrage schließen</summary><form method="post" action="{{base}}/schliessen" class="mt-2"><input type="hidden" name="csrf" value="{{csrf}}"><p class="small">Die Preisanfrage ist dann nicht mehr offen. Es wird keine Buchung, Zahlung oder automatische E-Mail ausgelöst.</p><button class="btn btn-outline-danger" type="submit">Preisanfrage schließen</button></form></details>{% endif %}
+</div></div>
+{% endblock %}

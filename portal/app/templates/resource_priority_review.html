@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% import "_res_macros.html" as rm with context %}
+{% block title %}Vorrangprüfung · {{res.name}}{% endblock %}
+{% block content %}
+{% call rm.head('list-check',[(res.name,'/resources/' ~ res.id),('Vorrangprüfung','')],'Vorrangprüfung',when) %}{% endcall %}
+{% if error %}<p class="alert alert-warning" role="alert">{{error}}</p>{% endif %}
+{% if info %}<section class="card mb-3"><div class="card-body">
+<h2 class="h5">Offene, nicht reservierende Anfrage</h2><p>{{w.name}} · {{w.email}}</p>
+<p>{{info.policy.terms}} · <strong>{{info.policy.source_locator}}</strong></p>
+<p class="small text-secondary">Zuständig laut belegter Regel: {{info.policy.authority}}. Ein Angebot ist erst möglich, wenn der Termin tatsächlich frei ist. Bestehende Belegungen werden durch diese Entscheidung weder verändert noch aufgehoben.</p>
+<form method="post" action="/resources/{{res.id}}/waits/{{w.id}}/vorrang/pruefen">
+<input type="hidden" name="csrf" value="{{csrf}}">
+<label for="priority-authority" class="form-label">Dokumentierte Entscheidungsstelle</label><input id="priority-authority" class="form-control mb-3" name="authority" maxlength="160" value="{{raw.get('authority','')}}" required>
+<label for="priority-reference" class="form-label">Entscheidungsnachweis / Aktenzeichen</label><input id="priority-reference" class="form-control mb-3" name="reference" maxlength="200" value="{{raw.get('reference','')}}" required>
+<label for="priority-reason" class="form-label">Begründung (intern)</label><textarea id="priority-reason" class="form-control mb-3" rows="3" name="reason" maxlength="500" required>{{raw.get('reason','')}}</textarea>
+<button class="btn {{'btn-outline-primary' if draft else 'btn-primary'}} w-100">Verfügbarkeit und Vorrangentscheidung prüfen</button>
+<button type="submit" class="btn btn-outline-secondary mt-2 w-100" formaction="/resources/{{res.id}}/waits/{{w.id}}/vorrang/schliessen" data-confirm="Vorrangprüfung mit belegter Entscheidung beenden? Es wird keine Reservierung ausgelöst.">Vorrangprüfung schließen</button>
+</form>
+</div></section>
+{% if draft %}<section class="card mb-3" aria-labelledby="priority-confirm"><div class="card-body">
+<h2 class="h5" id="priority-confirm">Geprüftes Angebot nach Vorrangentscheidung</h2><p>Der Zeitraum ist bei der Prüfung frei. Der aktuelle Preis wird bei der anschließenden Buchungsanfrage neu geprüft.</p>
+<p>Entscheidungsnachweis: {{draft.reference}}</p>
+<form method="post" action="/resources/{{res.id}}/waits/{{w.id}}/vorrang/anbieten">
+<input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="revision" value="{{revision}}">
+{% for k in ('authority','reference','reason') %}<input type="hidden" name="{{k}}" value="{{raw.get(k,'')}}">{% endfor %}
+<div class="form-check mb-3"><input class="form-check-input" id="priority-ack" type="checkbox" name="confirm" value="1" required><label class="form-check-label" for="priority-ack">Ich bestätige die dokumentierte Entscheidung und das zeitlich befristete Angebot. Es ist noch keine Buchung oder Forderung.</label></div>
+<button class="btn btn-primary w-100">Angebot bereitstellen</button>
+</form></div></section>{% endif %}
+{% endif %}
+<a class="btn btn-outline-secondary" href="/resources/{{res.id}}#warteliste">Zur Übersicht zurück</a>
+{% endblock %}
