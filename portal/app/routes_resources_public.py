@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .resource_input_errors import ResourceInputError, public_message
 from . import resource_price_rules as price_rules, resource_individual_requests as ind
 from . import caretakers, forms as fm, links, notify, payments as pay, photos, res_clubs, res_wait, resources as rs
 from .config import settings
@@ -277,10 +278,10 @@ async def resource_quote(request: Request, slug: str, db: Session = Depends(get_
                 return JSONResponse({"ok": False, "errors": [PRICE_REVIEW_MESSAGE], "waitlist": False}, status_code=409)
             try:
                 if widget and data.get("wait_token"):
-                    raise ValueError("Wartelistenangebote werden nur im Portal geöffnet.")
+                    raise ResourceInputError("Wartelistenangebote werden nur im Portal geöffnet.")
                 q,_ = _rule_wait_quote(db,res,data,res_clubs.current(request,db),allow_busy=not widget)
             except ValueError as exc:
-                return JSONResponse({"ok": False, "errors": [str(exc)], "waitlist": False}, status_code=422)
+                return JSONResponse({"ok": False, "errors": [public_message(exc)], "waitlist": False}, status_code=422)
             visible_days=[]
             for row in q["day_proof"]:
                 visible=dict(row)
@@ -330,7 +331,7 @@ def _rule_wait(db,res,data,club):
     w=_wait_of(db,token,res)
     if (not w or not res_wait.is_rule(w) or not res_wait.rule_available(db,res,priority=res_wait.is_priority(w))
         or not res_wait.rule_owner_matches(w,club)):
-        raise ValueError("Das Wartelistenangebot ist nicht mehr verfügbar oder gehört zu einem anderen Konto.")
+        raise ResourceInputError("Das Wartelistenangebot ist nicht mehr verfügbar oder gehört zu einem anderen Konto.")
     return w
 
 
@@ -339,13 +340,13 @@ def _rule_wait_quote(db,res,data,club,*,allow_busy=False,request_at=None):
     q=price_rules.quote_rule_booking(db,res,data,club=club,allow_busy=bool(allow_busy and not w),
                                    request_at=request_at,wait_token=w.token if w else "")
     if q.get("busy") and not (res.waitlist or q.get("priority_review")):
-        raise ValueError("Der Zeitraum ist belegt.")
+        raise ResourceInputError("Der Zeitraum ist belegt.")
     if w and not res_wait.same_scope(w,q):
-        raise ValueError("Bitte genau den reservierten Raum und Zeitraum verwenden.")
+        raise ResourceInputError("Bitte genau den reservierten Raum und Zeitraum verwenden.")
     if w and res_wait.is_priority(w):
         from . import resource_priority
         if not resource_priority.decision_current(db,w,q):
-            raise ValueError("Die belegte Vorrangentscheidung ist nicht mehr eindeutig.")
+            raise ResourceInputError("Die belegte Vorrangentscheidung ist nicht mehr eindeutig.")
     return q,w
 
 
@@ -446,7 +447,7 @@ async def _book_rule_request(request, db, res, data):
     try:
         q,w = _rule_wait_quote(db,res,data,club,allow_busy=not widget and data.get("action") in ("preview","wait","priority"))
     except ValueError as exc:
-        return _rule_booking_page(request, db, res, data, error=str(exc), status=422)
+        return _rule_booking_page(request, db, res, data, error=public_message(exc), status=422)
     if data.get("action") == "preview":
         return _rule_booking_page(request, db, res, data, quote=q)
     form_revision = price_rules.public_form_revision(db, res)
@@ -465,16 +466,16 @@ async def _book_rule_request(request, db, res, data):
         try:
             if ((club.id if club else None)!=clubid or club and any(contact.get(k)!=v for k,v in res_clubs.contact(club).items())
                 or not res_wait.rule_available(db,res,priority=priority) or _cart(request,db) or not notify.mail_configured(get_settings(db))):
-                raise ValueError("Warteliste derzeit nicht verfügbar.")
+                raise ResourceInputError("Warteliste derzeit nicht verfügbar.")
             fresh,_=_rule_wait_quote(db,res,data,club,allow_busy=True,request_at=utcnow())
             if fresh["revision"]!=q["revision"] or price_rules.public_form_revision(db,res)!=form_revision or not price_rules.rule_waitlist_candidate(fresh):
-                raise ValueError("Verfügbarkeit oder Tarif hat sich verändert. Bitte erneut prüfen.")
+                raise ResourceInputError("Verfügbarkeit oder Tarif hat sich verändert. Bitte erneut prüfen.")
             waiting=res_wait.add(db,res,fresh,data,contact,club,rule=True,priority=priority)
             db.commit()
             return redirect(f"/r/w/{waiting.token}?neu=1")
         except ValueError as exc:
             db.rollback()
-            return _rule_booking_page(request,db,res,data,error=str(exc),status=409)
+            return _rule_booking_page(request,db,res,data,error=public_message(exc),status=409)
     if (data.get("action") != "book" or data.get("revision") != q["revision"] or data.get("form_revision") != form_revision
             or data.get("accept_price") != "1" or q.get("deferred_extras") and data.get("accept_deferred")!="1"
             or q.get("periodic_proof") and data.get("accept_periodic")!="1"):
@@ -497,7 +498,7 @@ async def _book_rule_request(request, db, res, data):
     try:
         proof_data = await proof.read_uploads(proof_files, mandatory=q["tariff"].needs_proof)
     except ValueError as exc:
-        errors.append(str(exc))
+        errors.append(public_message(exc))
     if (res.terms_text or res.terms_file or any(r["accept"] for r in rs.legal_refs(db, res))) and data.get("terms") != "1":
         errors.append("Bitte die Nutzungsbedingungen bestätigen.")
     if errors or field_errors:
@@ -520,9 +521,9 @@ async def _book_rule_request(request, db, res, data):
         application_at = utcnow()
         fresh,locked_wait = _rule_wait_quote(db,res,data,club,request_at=application_at)
         if (w.id if w else None)!=(locked_wait.id if locked_wait else None) or locked_wait and locked_wait.email.casefold()!=contact["email"].casefold():
-            raise ValueError("Das Wartelistenangebot wurde verändert oder ist abgelaufen.")
+            raise ResourceInputError("Das Wartelistenangebot wurde verändert oder ist abgelaufen.")
     except ValueError as exc:
-        return _rule_booking_page(request, db, res, data, error=str(exc), status=409)
+        return _rule_booking_page(request, db, res, data, error=public_message(exc), status=409)
     if fresh["revision"] != q["revision"] or price_rules.public_form_revision(db, res) != form_revision:
         return _rule_booking_page(request, db, res, data, quote=fresh,
                                   error="Der Preisstand wurde geändert. Bitte erneut prüfen.", status=409)
@@ -984,7 +985,7 @@ async def individual_intake_save(request: Request,slug: str,db: Session=Depends(
     try:
         intent,candidate=ind.build_intent(db,res,data)
     except ValueError as exc:
-        return _individual_intake_page(request,db,res,data,error=str(exc),status=422)
+        return _individual_intake_page(request,db,res,data,error=public_message(exc),status=422)
     contact,errors=rs.contact_from(data)
     if data.get("request_offer")!="1":
         errors.append("Bitte bestätigen Sie, dass Sie ein unverbindliches Preisangebot anfragen.")
@@ -997,7 +998,7 @@ async def individual_intake_save(request: Request,slug: str,db: Session=Depends(
         proof_data=await proof.read_uploads([f for f in data.getlist("proof") if getattr(f,"filename","")],
                                             mandatory=candidate["tariff"].needs_proof)
     except ValueError as exc:
-        errors.append(str(exc))
+        errors.append(public_message(exc))
     if (res.terms_text or res.terms_file or any(r["accept"] for r in rs.legal_refs(db,res))) and data.get("terms")!="1":
         errors.append("Bitte die Nutzungsbedingungen zur Kenntnis nehmen.")
     if errors or field_errors:
@@ -1011,9 +1012,9 @@ async def individual_intake_save(request: Request,slug: str,db: Session=Depends(
     try:
         current,_=ind.build_intent(db,res,data)
         if current["digest"]!=intent["digest"]:
-            raise ValueError("Der Prüfstand wurde geändert. Bitte erneut prüfen.")
+            raise ResourceInputError("Der Prüfstand wurde geändert. Bitte erneut prüfen.")
     except ValueError as exc:
-        return _individual_intake_page(request,db,res,data,error=str(exc),status=409)
+        return _individual_intake_page(request,db,res,data,error=public_message(exc),status=409)
     tokens=(request.session.get("res_individual_tokens") or [])[-12:]
     if tokens:
         prior=db.scalars(select(ResourceBooking).where(ResourceBooking.resource_id==res.id,
@@ -1074,7 +1075,7 @@ def _individual_status_page(request,db,b,*,error="",status=200):
             if visible.get("cancellation"):visible["cancellation"]={"policy":visible["cancellation"]["policy"]}
             offer={"digest":current["digest"],"draft":{"snapshot":visible}}
         except ValueError as exc:
-            error=error or str(exc)
+            error=error or public_message(exc)
     page=render(request,"res_individual_status.html",session_user(request,db),b=b,res=b.resource,
                 offer=offer,expires_local=expires,error=error,money=pay.money,
                 cancel_rules=rs.cancel_rules_text(b.resource),legal=rs.legal_refs(db,b.resource))
@@ -1121,7 +1122,7 @@ async def individual_accept(request: Request,token: str,db: Session=Depends(get_
     try:
         ind.accept_offer(db,b,str(data["offer_revision"]),accept_deferred=data.get("accept_deferred")=="1")
     except ValueError as exc:
-        return _individual_status_page(request,db,b,error=str(exc),status=409)
+        return _individual_status_page(request,db,b,error=public_message(exc),status=409)
     rs._staff_mail(db,b,"Neue Anfrage – individuelles Preisangebot angenommen")
     rs._mail(db,b,"res_received")
     rs.sync_dms(db,b)
@@ -1184,7 +1185,7 @@ def booking_manage(request: Request, token: str, db: Session = Depends(get_db)):
         try:
             cancel_draft,cancel_revision=resource_cancellation.preview(db,b,public=True)
         except ValueError as exc:
-            cancel_error=str(exc)
+            cancel_error=public_message(exc)
     from . import resource_payment_terms
     terms_rows,terms_condition=resource_payment_terms.rows_for_view(db,b)
     terms_error=resource_payment_terms.view_error(db,b,terms_rows)

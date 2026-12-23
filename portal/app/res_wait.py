@@ -12,6 +12,7 @@ from datetime import timedelta
 
 from sqlalchemy import select
 
+from .resource_input_errors import ResourceInputError
 from . import links, mailtpl, notify, resources as rs
 from .db import Resource, ResourceWait, ResourceClub, SessionLocal, get_settings, to_local, utcnow
 
@@ -118,12 +119,12 @@ def add(db, res: Resource, q: dict, data, contact: dict, club=None, *, rule=Fals
         keep["_rule_wait"]="1";keep["_rule_club_id"]=str(club.id if club else "")
         from . import resource_price_rules
         if not rule_available(db,res,priority=priority) or not resource_price_rules.rule_waitlist_candidate(q) or priority and not q.get("priority_review"):
-            raise ValueError("Eine Warteliste oder Vorrangprüfung ist nur für belegte Zeiträume mit gültiger Regel möglich.")
+            raise ResourceInputError("Eine Warteliste oder Vorrangprüfung ist nur für belegte Zeiträume mit gültiger Regel möglich.")
         if priority:keep["_priority_review"]=q["priority_review"]
         existing=db.scalars(select(ResourceWait).where(ResourceWait.resource_id==res.id,ResourceWait.status.in_(("waiting","offered","unconfirmed","priority")),
                       ResourceWait.email==contact["email"],ResourceWait.starts_at==q["start"],ResourceWait.ends_at==q["end"])).all()
         if any(is_rule(w) and same_scope(w,q) and w.club_id==(club.id if club else None) for w in existing):
-            raise ValueError("Für diese E-Mail-Adresse besteht bereits ein Wartelisteneintrag.")
+            raise ResourceInputError("Für diese E-Mail-Adresse besteht bereits ein Wartelisteneintrag.")
     w = ResourceWait(resource_id=res.id, token=secrets.token_urlsafe(24), confirm_code=secrets.token_urlsafe(12),
                      mode=q["mode"], starts_at=q["start"], ends_at=q["end"],
                      unit_ids=",".join(str(i) for i in sorted(q["unit_ids"])) if q["unit_ids"] else "",
@@ -137,7 +138,7 @@ def add(db, res: Resource, q: dict, data, contact: dict, club=None, *, rule=Fals
             "name": w.name, "ressource": res.name, "zeitraum": when(w), "link": link(w),
             "bestaetigen_link": f"{link(w)}/confirm/{w.confirm_code}"})
         queued=notify.enqueue(db, w.email, subject, body, template,guard={"type":"resource_rule_wait_confirm","wait_id":w.id,"code":w.confirm_code} if rule else None)
-        if rule and not queued:raise ValueError("Die E-Mail-Bestätigung konnte nicht vorbereitet werden.")
+        if rule and not queued:raise ResourceInputError("Die E-Mail-Bestätigung konnte nicht vorbereitet werden.")
     elif not priority:
         offer_next(db, res, w.starts_at, w.ends_at)   # falls inzwischen frei
     return w

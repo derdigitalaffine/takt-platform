@@ -12,6 +12,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
+from .resource_input_errors import ResourceInputError
 from . import resources, resource_rule_policies as policies, resource_annual_quota as quotas, resource_participant_pricing as participants
 from .resource_room_bundles import list_valid_bundles, load_bundle
 from .db import Base, LawText, Resource, ResourceBooking, ResourceTariff, to_local, utcnow
@@ -293,11 +294,11 @@ def fingerprint(law):
 
 def when(raw):
     if not ISO.fullmatch(raw):
-        raise ValueError("Bitte ein gültiges Datum wählen.")
+        raise ResourceInputError("Bitte ein gültiges Datum wählen.")
     try:
         return date.fromisoformat(raw).isoformat()
     except ValueError:
-        raise ValueError("Bitte ein gültiges Datum wählen.") from None
+        raise ResourceInputError("Bitte ein gültiges Datum wählen.") from None
 
 
 def selection(res, data):
@@ -307,13 +308,13 @@ def selection(res, data):
 def _selection(res, data, available_rooms):
     tariff = next((tariff for tariff in res.tariffs if str(tariff.id) == data.get("tariff_id")), None)
     if tariff is None:
-        raise ValueError("Bitte eine Tarifgruppe dieser Ressource wählen.")
+        raise ResourceInputError("Bitte eine Tarifgruppe dieser Ressource wählen.")
     room = data.get("room_key") or ""
     if room not in available_rooms:
-        raise ValueError("Bitte genau eine Raumoption wählen.")
+        raise ResourceInputError("Bitte genau eine Raumoption wählen.")
     usage = " ".join(unicodedata.normalize("NFKC", data.get("usage") or "").split())
     if not usage or len(usage) > 80:
-        raise ValueError("Bitte die Nutzungsart kurz und eindeutig benennen (höchstens 80 Zeichen).")
+        raise ResourceInputError("Bitte die Nutzungsart kurz und eindeutig benennen (höchstens 80 Zeichen).")
     return tariff.id, room, usage, usage.casefold()
 
 
@@ -562,14 +563,14 @@ def preview(res, data, rules, sources, *, fingerprints=None):
 def daily_usage_profile(raw,follow_usage,days):
     """Explicit ordered uses after first day, or one uniform follow-up use."""
     raw=str(raw or "")
-    if len(raw)>5000:raise ValueError("Das Tagesprofil ist zu lang.")
+    if len(raw)>5000:raise ResourceInputError("Das Tagesprofil ist zu lang.")
     if not raw.strip():
         return None
     if days<2 or (follow_usage or "").strip():
-        raise ValueError("Tagesprofil und einheitliche Folgetagesart sind Alternativen bei mehrtägigen Anfragen.")
+        raise ResourceInputError("Tagesprofil und einheitliche Folgetagesart sind Alternativen bei mehrtägigen Anfragen.")
     uses=[x.strip() for x in raw.strip().splitlines()]
     if len(uses)!=days-1 or any(not x or len(x)>80 for x in uses):
-        raise ValueError(f"Bitte genau {days-1} Nutzungsarten für die Folgetage in zeitlicher Reihenfolge angeben.")
+        raise ResourceInputError(f"Bitte genau {days-1} Nutzungsarten für die Folgetage in zeitlicher Reihenfolge angeben.")
     return uses
 
 
@@ -605,14 +606,14 @@ def _daily_rule_results(res, selected, first, last, follow_usage, rules, sources
         fingerprints = {}
     days = (last - first).days + 1
     if not 1 <= days <= MAX_PROBE_DAYS:
-        raise ValueError(f"Die Rechenprobe umfasst 1 bis {MAX_PROBE_DAYS} Kalendertage.")
+        raise ResourceInputError(f"Die Rechenprobe umfasst 1 bis {MAX_PROBE_DAYS} Kalendertage.")
     if daily_usages is not None:
         if type(daily_usages) is not list or days<2 or follow_usage or len(daily_usages)!=days-1 or any(not isinstance(x,str) or not x.strip() for x in daily_usages):
-            raise ValueError("Das Tagesprofil passt nicht zum gebuchten Zeitraum.")
+            raise ResourceInputError("Das Tagesprofil passt nicht zum gebuchten Zeitraum.")
     elif days > 1 and not (follow_usage or "").strip():
-        raise ValueError("Bitte die Nutzungsart für die Folgetage ausdrücklich wählen.")
+        raise ResourceInputError("Bitte die Nutzungsart für die Folgetage ausdrücklich wählen.")
     if days == 1 and follow_usage:
-        raise ValueError("Eine Nutzungsart für Folgetage braucht einen mehrtägigen Zeitraum.")
+        raise ResourceInputError("Eine Nutzungsart für Folgetage braucht einen mehrtägigen Zeitraum.")
     for offset in range(days):
         day = (first + timedelta(days=offset)).isoformat()
         daily = _selection(res, {"tariff_id": str(tariff_id), "room_key": room,
@@ -812,23 +813,23 @@ def resolve_dated_extra_rules(daily_rows,known_extras):
     for eid in sorted(set().union(*(set(x) for x in maps))):
         rows=[m.get(eid) for m in maps]
         ex=known_extras.get(eid)
-        if ex is None:raise ValueError("Eine belegte Zusatzleistung ist nicht mehr verfügbar.")
+        if ex is None:raise ResourceInputError("Eine belegte Zusatzleistung ist nicht mehr verfügbar.")
         if all(row==rows[0] for row in rows):
             out.append(rows[0]);continue
         if any(row is None for row in rows):
-            raise ValueError(f"Für „{ex.name}“ muss jeder Nutzungstag ausdrücklich belegt oder ausgeschlossen sein.")
+            raise ResourceInputError(f"Für „{ex.name}“ muss jeder Nutzungstag ausdrücklich belegt oder ausgeschlossen sein.")
         if (ex.stock is not None or ex.min_cents or ex.max_cents or ex.cancel_rule=="only" or
             any(row.get("actual") or row.get("tier_tail") for row in rows)):
-            raise ValueError(f"Unterschiedliche Zusatzleistungsregeln für „{ex.name}“ benötigen eine gesonderte Bestands-, Grenz- oder Istkostenprüfung.")
+            raise ResourceInputError(f"Unterschiedliche Zusatzleistungsregeln für „{ex.name}“ benötigen eine gesonderte Bestands-, Grenz- oder Istkostenprüfung.")
         active=[row for row in rows if row["mode"]!="excluded"]
         if len({row["mode"] for row in active})>1:
-            raise ValueError(f"Pflicht- und Wahlleistung für „{ex.name}“ dürfen nicht ohne gesonderte Tagesauswahl gemischt werden.")
+            raise ResourceInputError(f"Pflicht- und Wahlleistung für „{ex.name}“ dürfen nicht ohne gesonderte Tagesauswahl gemischt werden.")
         if len(active)>1 and not (ex.per=="day" or ex.per in resources.PERSON_PER and all(row.get("daily_person") for row in active)):
-            raise ValueError(f"„{ex.name}“ ist keine eindeutig tageweise berechnete Zusatzleistung. Mehrere unterschiedliche einmalige Regelpreise bitte gesondert prüfen.")
+            raise ResourceInputError(f"„{ex.name}“ ist keine eindeutig tageweise berechnete Zusatzleistung. Mehrere unterschiedliche einmalige Regelpreise bitte gesondert prüfen.")
         if active and ex.per not in ("once","piece","day")+resources.PERSON_PER:
-            raise ValueError(f"„{ex.name}“ benötigt einen gesondert belegten Stundenzeitraum.")
+            raise ResourceInputError(f"„{ex.name}“ benötigt einen gesondert belegten Stundenzeitraum.")
         if any(row.get("daily_person") for row in active) and ex.per not in resources.PERSON_PER:
-            raise ValueError(f"„{ex.name}“ ist kein belegter Personenpreis je Nutzungstag.")
+            raise ResourceInputError(f"„{ex.name}“ ist kein belegter Personenpreis je Nutzungstag.")
         representative=active[0] if active else rows[0]
         out.append({"extra_id":eid,"mode":representative["mode"],"unit_cents":None,
                     "source_locator":representative["source_locator"],
@@ -843,73 +844,73 @@ def resolve_rule_rent_plan(db, res, bundle, selected, first, last, follow_usage,
     sources, fingerprints = source_choices(db, res), {}
     room_ids = bundle.room_unit_ids if bundle is not None else (() if room == "all" else (int(room),))
     if individual_pending and (individual_decision is not None or deposit_decision is not None or actor_id is not None):
-        raise ValueError("Unbepreiste Anfrage und Preisentscheidung müssen getrennt bleiben.")
+        raise ResourceInputError("Unbepreiste Anfrage und Preisentscheidung müssen getrennt bleiben.")
     proof = []
     daily_rows = list(_daily_rule_results(res, selected, first, last, follow_usage, rules, sources, fingerprints=fingerprints,daily_usages=daily_usages))
     windows=[result.get("day_window") for _,_,result,_ in daily_rows]
     if any(w!=windows[0] for w in windows):
-        raise ValueError("Ein zusammenhängender Zeitraum braucht dasselbe belegte Tageszeitfenster für alle Nutzungstage.")
+        raise ResourceInputError("Ein zusammenhängender Zeitraum braucht dasselbe belegte Tageszeitfenster für alle Nutzungstage.")
     day_window=windows[0]
     payment_terms_rows=[result.get("payment_terms") for _,_,result,_ in daily_rows]
     if any(row!=payment_terms_rows[0] for row in payment_terms_rows):
-        raise ValueError("Eine gemeinsame Buchung braucht dieselben belegten Fälligkeitstermine für alle Nutzungstage.")
+        raise ResourceInputError("Eine gemeinsame Buchung braucht dieselben belegten Fälligkeitstermine für alle Nutzungstage.")
     payment_terms=payment_terms_rows[0]
     priority_rows=[result.get("priority_review") for _,_,result,_ in daily_rows]
     if any(row!=priority_rows[0] for row in priority_rows):
-        raise ValueError("Eine zusammenhängende Nutzung benötigt eine einheitliche belegte Vorrangregel.")
+        raise ResourceInputError("Eine zusammenhängende Nutzung benötigt eine einheitliche belegte Vorrangregel.")
     priority_review=priority_rows[0]
-    if duration_context and day_window:raise ValueError("Ein Tageszeitfenster gilt nicht für Stunden- oder Blockbuchungen.")
+    if duration_context and day_window:raise ResourceInputError("Ein Tageszeitfenster gilt nicht für Stunden- oder Blockbuchungen.")
     from . import res_clubs
     club_billing=res_clubs.billing_proof(res,club) if club is not None else None
     participant_rules=[result.get("participants") for _,_,result,_ in daily_rows]
     participant_evidence=None
     if any(participant_rules):
         if not all(p==participant_rules[0] for p in participant_rules):
-            raise ValueError("Die Teilnehmerregeln müssen für den gesamten Zeitraum eindeutig übereinstimmen.")
+            raise ResourceInputError("Die Teilnehmerregeln müssen für den gesamten Zeitraum eindeutig übereinstimmen.")
         participant_evidence=participants.checked(participant_rules[0],daily_rows[0][3],participant_data,
                            (participant_data or {}).get("persons"),price_choice)
         persons=str(participant_evidence["total"])
     elif participants.values_from(participant_data or {}):
-        raise ValueError("Für diese Auswahl sind keine Teilnehmerkategorien vorgesehen.")
+        raise ResourceInputError("Für diese Auswahl sind keine Teilnehmerkategorien vorgesehen.")
     quota_proof=quota_summary=periodic_proof=periodic_summary=None
     quota_rows=[result.get("annual_quota") for _,_,result,_ in daily_rows]
     periodic_rows=[(result,rule) for _,_,result,rule in daily_rows if result["state"]=="periodic"]
     if periodic_rows:
         if len(periodic_rows)!=len(daily_rows) or len({r.id for _,r in periodic_rows})!=1 or duration_context or individual_pending:
-            raise ValueError("Eine Vertragsnutzung muss vollständig derselben belegten Periodenregel entsprechen.")
+            raise ResourceInputError("Eine Vertragsnutzung muss vollständig derselben belegten Periodenregel entsprechen.")
         from . import resource_periodic_agreements as agreements
         periodic_proof,periodic_summary=agreements.checked_booking(db,res,club,periodic_rows[0][1],first,last)
     elif any(quota_rows):
         if not all(q==quota_rows[0] for q in quota_rows) or duration_context or individual_pending:
-            raise ValueError("Ein Jahresfreikontingent gilt nur für einen einheitlich belegten Nutzungsanlass.")
+            raise ResourceInputError("Ein Jahresfreikontingent gilt nur für einen einheitlich belegten Nutzungsanlass.")
         quota_proof,quota_summary=quotas.checked(db,res,quota_rows[0],club,first,last,exclude_id=exclude_id)
     elif club is not None and club.tariff_name:
         tariff=next(t for t in res.tariffs if t.id==tariff_id)
         if tariff.name.strip().casefold()!=club.tariff_name.strip().casefold():
-            raise ValueError("Bitte den für dieses Vereinskonto hinterlegten Tarif ausdrücklich auswählen.")
+            raise ResourceInputError("Bitte den für dieses Vereinskonto hinterlegten Tarif ausdrücklich auswählen.")
     duration=None
     if duration_context:
         if len(daily_rows)!=1 or price_choice or individual_decision is not None:
-            raise ValueError("Bitte einen einzelnen belegten Stunden- oder Blocktarif wählen.")
+            raise ResourceInputError("Bitte einen einzelnen belegten Stunden- oder Blocktarif wählen.")
         result,rule=daily_rows[0][2:]
         span=duration_context["span"]
         if rule is None or result["state"]!="duration" or result["duration_policy"]["mode"]!=span["mode"]:
-            raise ValueError("Für diese Buchungsart fehlt eine eindeutig belegte Dauerpreisregel.")
+            raise ResourceInputError("Für diese Buchungsart fehlt eine eindeutig belegte Dauerpreisregel.")
         duration=policies.duration_component(result["duration_policy"],span["minutes"],len(span["blocks"]))
     elif any(result["state"]=="duration" for _,_,result,_ in daily_rows):
-        raise ValueError("Diese Preisregel gilt nur für einen ausdrücklich gewählten Stunden- oder Blockzeitraum.")
+        raise ResourceInputError("Diese Preisregel gilt nur für einen ausdrücklich gewählten Stunden- oder Blockzeitraum.")
     individual=None
     individuals=[(result,rule) for _,_,result,rule in daily_rows if result["state"]=="individual" and rule is not None]
     if individuals:
         if len(daily_rows)!=1 or price_choice:
-            raise ValueError("Einzelfallentscheidungen sind zunächst für genau einen Nutzungstag möglich.")
+            raise ResourceInputError("Einzelfallentscheidungen sind zunächst für genau einen Nutzungstag möglich.")
         result,rule=individuals[0]
         context={"policy":result["individual_policy"],"source_locator":result["source_locator"],
                  "source_url":result["source_url"],"day":first.isoformat()}
         if individual_pending:
             checked=None
         elif actor_id is None:
-            raise ValueError("Für diese Preisregel ist ein individuelles Preisangebot der Verwaltung erforderlich.")
+            raise ResourceInputError("Für diese Preisregel ist ein individuelles Preisangebot der Verwaltung erforderlich.")
         elif individual_decision is None:
             raise IndividualDecisionRequired(context)
         else:
@@ -919,17 +920,17 @@ def resolve_rule_rent_plan(db, res, bundle, selected, first, last, follow_usage,
                     "policy":result["individual_policy"],"decision":checked,"day":first.isoformat()}
         if individual_pending: individual["pending"]=True
     elif individual_decision is not None:
-        raise ValueError("Für diese Preisregel ist keine Einzelfallentscheidung vorgesehen.")
+        raise ResourceInputError("Für diese Preisregel ist keine Einzelfallentscheidung vorgesehen.")
     events = [(result,rule) for _,_,result,rule in daily_rows if result["state"]=="event" and rule is not None]
     event = None
     if events:
         # A once-per-event rule must govern the entire explicitly selected period.
         if len(events)!=len(daily_rows) or len({rule.id for _,rule in events})!=1:
-            raise ValueError("Eine Veranstaltungspauschale braucht dieselbe belegte Regel für alle Nutzungstage.")
+            raise ResourceInputError("Eine Veranstaltungspauschale braucht dieselbe belegte Regel für alle Nutzungstage.")
         ep=events[0][0]["event_policy"]
         event=participants.apply_minimum(ep,policies.event_component(ep,persons,price_choice,participant_evidence))
     elif price_choice:
-        raise ValueError("Für diese Tarifregel ist kein Wahlpreis vorgesehen.")
+        raise ResourceInputError("Für diese Tarifregel ist kein Wahlpreis vorgesehen.")
     for index,(day, daily_usage, result, rule) in enumerate(daily_rows):
         amount = result.get("amount_cents")
         if quota_proof is not None or periodic_proof is not None:
@@ -943,7 +944,7 @@ def resolve_rule_rent_plan(db, res, bundle, selected, first, last, follow_usage,
             amount=event["cents"] if index==0 else 0
         elif (rule is None or type(amount) is not int or
                 not ((result["state"] == "fixed" and amount > 0) or (result["state"] == "free" and amount == 0))):
-            raise ValueError(f"Kein eindeutig belegter Buchungspreis für {day}. Die Anfrage wird nicht angelegt.")
+            raise ResourceInputError(f"Kein eindeutig belegter Buchungspreis für {day}. Die Anfrage wird nicht angelegt.")
         identity = ("span-day-v1", res.id, room, room_ids, day, rule.id, rule.tariff_id, rule.usage_key,
                     rule.state, amount, rule.valid_from, rule.valid_until, rule.law_id,
                     rule.source_anchor, rule.source_locator, rule.source_digest)
@@ -975,31 +976,31 @@ def resolve_rule_rent_plan(db, res, bundle, selected, first, last, follow_usage,
     if first_schedule:
         if (periodic_proof or event and event.get("deferred_rent")) and any(row["kind"]=="percent" and row["from"]<=first.isoformat() and
                 (not row["until"] or first.isoformat()<row["until"]) for row in first_schedule):
-            raise ValueError("Eine Prozentkaution auf die separate Vertragsgebühr muss gesondert geprüft werden." if periodic_proof else "Eine Prozentkaution auf die noch unbekannte Eintrittsmiete kann nicht vorab berechnet werden.")
+            raise ResourceInputError("Eine Prozentkaution auf die separate Vertragsgebühr muss gesondert geprüft werden." if periodic_proof else "Eine Prozentkaution auf die noch unbekannte Eintrittsmiete kann nicht vorab berechnet werden.")
         deposit=policies.deposit_on_day(first_schedule,first.isoformat(),sum(row["rent_cents"] for row in proof),
                                        decision=deposit_decision, actor_id=actor_id,pending=individual_pending)
         deposit["rule_id"]=daily_rows[0][3].id
         deposit["law_id"]=daily_rows[0][3].law_id
         proof[0]["rule_revision"]=sha256(json.dumps((proof[0]["rule_revision"],deposit),ensure_ascii=False,sort_keys=True).encode("utf-8")).hexdigest()
     elif periodic_proof and res.deposit_cents:
-        raise ValueError("Für die Vertragsnutzung muss die Kaution ausdrücklich getrennt belegt werden.")
+        raise ResourceInputError("Für die Vertragsnutzung muss die Kaution ausdrücklich getrennt belegt werden.")
     elif deposit_decision is not None:
-        raise ValueError("Für diese Preisregel ist keine Kautionsanordnung vorgesehen.")
+        raise ResourceInputError("Für diese Preisregel ist keine Kautionsanordnung vorgesehen.")
     elif any(result.get("deposit_schedule") for _,_,result,_ in daily_rows[1:]):
-        raise ValueError("Bitte die maßgebliche Kautionsregel für den ersten Nutzungstag hinterlegen.")
+        raise ResourceInputError("Bitte die maßgebliche Kautionsregel für den ersten Nutzungstag hinterlegen.")
     known_extras={x.id:x for x in res.extras if x.active}
     extra_rules=resolve_dated_extra_rules(daily_rows,known_extras)
     ticket_extras=[row for row in extra_rules if row.get("actual",{}).get("method")=="tickets"]
     if len(ticket_extras)>1 or ticket_extras and event and event.get("deferred_rent"):
-        raise ValueError("Eintrittsentgelt darf nicht ohne getrennt belegte Bemessungsgrundlage mehrfach festgesetzt werden.")
+        raise ResourceInputError("Eintrittsentgelt darf nicht ohne getrennt belegte Bemessungsgrundlage mehrfach festgesetzt werden.")
     extra_evidence=[]
     for item in extra_rules:
         ex=known_extras.get(item["extra_id"])
         if ex is None:
-            raise ValueError("Eine belegte Zusatzleistung ist nicht mehr verfügbar.")
+            raise ResourceInputError("Eine belegte Zusatzleistung ist nicht mehr verfügbar.")
         if item.get("tier_tail"):resources.validate_tier_tail(ex,item["tier_tail"])
         if item.get("daily_person") and (ex.per not in resources.PERSON_PER or ex.min_cents or ex.max_cents or ex.cancel_rule=="only"):
-            raise ValueError("Die belegte Zusatzleistung je Nutzungstag ist nicht mehr eindeutig.")
+            raise ResourceInputError("Die belegte Zusatzleistung je Nutzungstag ist nicht mehr eindeutig.")
         extra_evidence.append(item | {"extra_name":ex.name,"unit":ex.per,
              "effective_unit_cents":None if item.get("actual") or item.get("daily_schedule") else ex.price_cents if item["unit_cents"] is None else item["unit_cents"],
              "min_cents":ex.min_cents,"max_cents":ex.max_cents,"per_n":ex.per_n,"max_qty":ex.max_qty,
@@ -1017,10 +1018,10 @@ def resolve_rule_rent_plan(db, res, bundle, selected, first, last, follow_usage,
         proof[0]["rule_revision"]=sha256(json.dumps((proof[0]["rule_revision"],notice_proof),ensure_ascii=False,sort_keys=True).encode()).hexdigest()
     cancellation=daily_rows[0][2].get("cancellation")
     if any((result.get("cancellation") or None)!=(cancellation or None) for _,_,result,_ in daily_rows[1:]):
-        raise ValueError("Für die gesamte Buchung muss dieselbe belegte Absageregel gelten.")
+        raise ResourceInputError("Für die gesamte Buchung muss dieselbe belegte Absageregel gelten.")
     if cancellation:
         if periodic_proof and any(row["method"]=="percent" for row in cancellation["rows"]):
-            raise ValueError("Eine prozentuale Absagegebühr auf die separat abgerechnete Vertragsmiete muss fachlich getrennt geprüft werden.")
+            raise ResourceInputError("Eine prozentuale Absagegebühr auf die separat abgerechnete Vertragsmiete muss fachlich getrennt geprüft werden.")
         cancellation={"policy":cancellation,"sources":[{"law_id":d["law_id"],"source_anchor":d["source_anchor"],
              "source_digest":d["source_digest"],"day":d["day"]} for d in proof],
              "payment_methods":res.pay_methods or "transfer","cost_center":res.cost_center}
@@ -1038,9 +1039,9 @@ def check_notice(proof,reference_at,start):
     for row in proof["rows"]:
         policy=row["policy"]
         if policy is not None and (date.fromisoformat(row["day"])-day).days<policy["calendar_days"]:
-            raise ValueError(f'Antragsfrist: mindestens {policy["calendar_days"]} Kalendertage vor {row["day"]} ({policy["source_locator"]}).')
+            raise ResourceInputError(f'Antragsfrist: mindestens {policy["calendar_days"]} Kalendertage vor {row["day"]} ({policy["source_locator"]}).')
     if proof["fallback_hours"] is not None and start < reference_at+timedelta(hours=proof["fallback_hours"]):
-        raise ValueError(f'Für nicht ausdrücklich belegte Fristabschnitte gelten mindestens {proof["fallback_hours"]} Stunden Vorlauf.')
+        raise ResourceInputError(f'Für nicht ausdrücklich belegte Fristabschnitte gelten mindestens {proof["fallback_hours"]} Stunden Vorlauf.')
 
 
 def quote_rule_rent_plan(db, res, plan, persons, *, public_data=None, native_extra_data=None, exclude_id=None,request_at=None,wait_token=""):
@@ -1057,16 +1058,16 @@ def quote_rule_rent_plan(db, res, plan, persons, *, public_data=None, native_ext
     if selection_data:
         known = {f"extra_{extra.id}" for extra in res.extras if extra.active}
         if any(str(key).startswith("extra_") and key not in known for key in selection_data):
-            raise ValueError("Eine ausgewählte Zusatzleistung ist nicht mehr verfügbar.")
+            raise ResourceInputError("Eine ausgewählte Zusatzleistung ist nicht mehr verfügbar.")
         for extra in res.extras:
             key = f"extra_{extra.id}"
             if key not in selection_data:
                 continue
             raw = str(selection_data.get(key) or "0")
             if hasattr(selection_data, "getlist") and len(selection_data.getlist(key)) != 1:
-                raise ValueError("Bitte jede Zusatzleistung genau einmal auswählen.")
+                raise ResourceInputError("Bitte jede Zusatzleistung genau einmal auswählen.")
             if not re.fullmatch(r"[0-9]{1,6}", raw) or int(raw) > max(1, extra.max_qty or 1) or not extra.active:
-                raise ValueError("Bitte eine gültige verfügbare Zusatzleistung wählen.")
+                raise ResourceInputError("Bitte eine gültige verfügbare Zusatzleistung wählen.")
             data[key] = raw
     if public_data is None:
         overrides={row["extra_id"]:row["mode"] for row in plan["extra_rules"]}
@@ -1074,7 +1075,7 @@ def quote_rule_rent_plan(db, res, plan, persons, *, public_data=None, native_ext
             overrides.get(x.id)=="optional" or x.id not in overrides and not x.mandatory and x.cancel_rule!="only"
             or x.max_qty>1 and x.per in ("piece","day","hour","hour_up"))}
         if not required_input<=set(selection_data):
-            raise ValueError("Optionale Regelzusatzleistungen müssen ausdrücklich in der Buchungsanfrage ausgewählt werden.")
+            raise ResourceInputError("Optionale Regelzusatzleistungen müssen ausdrücklich in der Buchungsanfrage ausgewählt werden.")
     proof = plan["day_proof"]
     exact=(plan["scope"],plan["tariff_id"],tuple(row["rent_cents"] for row in proof))
     expected=None
@@ -1095,11 +1096,11 @@ def quote_rule_rent_plan(db, res, plan, persons, *, public_data=None, native_ext
                             notice_override=bool(plan.get("notice_proof") and plan["notice_proof"]["fallback_hours"] is None),
                             request_at=request_at,wait_token=wait_token,checked_day_window=plan.get("day_window"))
     if quote["unit_ids"] != (set(plan["room_ids"]) or None):
-        raise ValueError("Die Raumoption ist nicht mehr verfügbar.")
+        raise ResourceInputError("Die Raumoption ist nicht mehr verfügbar.")
     if plan["event"] is not None and quote["lines"]:
         rents=[line for line in quote["lines"] if line["kind"]=="rent"]
         if len(rents)!=len(proof):
-            raise ValueError("Veranstaltungspreis kann nicht vollständig berechnet werden.")
+            raise ResourceInputError("Veranstaltungspreis kann nicht vollständig berechnet werden.")
         for i,line in enumerate(rents):
             if i==0:
                 event=plan["event"]
@@ -1118,7 +1119,7 @@ def quote_rule_rent_plan(db, res, plan, persons, *, public_data=None, native_ext
         component=plan["duration"]
         rents=[line for line in quote["lines"] if line["kind"]=="rent"]
         if len(rents)!=1:
-            raise ValueError("Der Dauerpreis kann nicht vollständig berechnet werden.")
+            raise ResourceInputError("Der Dauerpreis kann nicht vollständig berechnet werden.")
         label={"hour_started":f'{component["qty"]} angefangene Stunde(n)',"hour_exact":f'{component["minutes"]} Minuten',
                "block_count":f'{component["qty"]} Zeitblöcke',"flat":"Nutzungspauschale","free":"Ausdrücklich unentgeltlich"}[component["method"]]
         rents[0].update(label=rents[0]["label"]+" · "+label,qty=component["qty"],unit_cents=component["unit_cents"])
@@ -1175,15 +1176,15 @@ def quote_rule_booking(db, res, values, *, exclude_id=None,request_at=None,club=
 def quote_individual_rule_candidate(db,res,values,*,pending=False,decision=None,actor_id=None,exclude_id=None,deposit_decision=None,request_at=None):
     """Private intake/offer adapter, never called from a direct public quote."""
     if pending == (decision is not None or deposit_decision is not None):
-        raise ValueError("Anfrage und Preisentscheidung müssen ausdrücklich getrennt sein.")
+        raise ResourceInputError("Anfrage und Preisentscheidung müssen ausdrücklich getrennt sein.")
     q=_quote_public_rule_request(db,res,values,exclude_id=exclude_id,individual_pending=pending,
                                  individual_decision=decision,actor_id=actor_id,deposit_decision=deposit_decision,request_at=request_at)
     individual=q.get("individual_proof") or {}
     deposit=q.get("deposit_proof") or {}
     if not individual and not deposit.get("selected",{}).get("order_authority"):
-        raise ValueError("Keine belegte offene Preis- oder Kautionsentscheidung für diese Auswahl.")
+        raise ResourceInputError("Keine belegte offene Preis- oder Kautionsentscheidung für diese Auswahl.")
     if pending != bool(individual.get("pending") or deposit.get("pending")):
-        raise ValueError("Anfrage und Preisentscheidung müssen ausdrücklich getrennt sein.")
+        raise ResourceInputError("Anfrage und Preisentscheidung müssen ausdrücklich getrennt sein.")
     return q
 
 
@@ -1209,44 +1210,44 @@ def duration_block_options(res):
 def _duration_context(res,values,day):
     mode=values.get("mode")
     if mode not in ("hour","block") or mode not in resources.modes(res):
-        raise ValueError("Bitte eine konfigurierte Stunden- oder Blockbuchung wählen.")
+        raise ResourceInputError("Bitte eine konfigurierte Stunden- oder Blockbuchung wählen.")
     if any(values.get(k) for k in ("bis","folge_nutzung","price_choice")):
-        raise ValueError("Stunden- und Blocktarife gelten für einen ausdrücklich gewählten Zeitraum ohne Folgetag oder Wahlpreis.")
+        raise ResourceInputError("Stunden- und Blocktarife gelten für einen ausdrücklich gewählten Zeitraum ohne Folgetag oder Wahlpreis.")
     selection={"mode":mode}
     if mode=="hour":
         t1,t2=values.get("time_from",""),values.get("time_to","")
         if not resources.TIME_RE.fullmatch(str(t1)) or not resources.TIME_RE.fullmatch(str(t2)) or values.get("block_ids"):
-            raise ValueError("Bitte Beginn und Ende der Stundennutzung wählen.")
+            raise ResourceInputError("Bitte Beginn und Ende der Stundennutzung wählen.")
         selection|={"time_from":t1,"time_to":t2}
         data={"mode":mode,"date":day,"time_from":t1,"time_to":t2}
     else:
         raw=values.get("block_ids","")
         if values.get("time_from") or values.get("time_to") or not isinstance(raw,str) or len(raw)>5000:
-            raise ValueError("Bitte genau eine zusammenhängende Blockauswahl wählen.")
+            raise ResourceInputError("Bitte genau eine zusammenhängende Blockauswahl wählen.")
         try:
             chosen=json.loads(raw)
             if type(chosen) is not list or not chosen or any(type(x) is not str for x in chosen) or len(set(chosen))!=len(chosen):
                 raise ValueError
         except (ValueError,TypeError):
-            raise ValueError("Bitte eine gültige Blockauswahl wählen.") from None
+            raise ResourceInputError("Bitte eine gültige Blockauswahl wählen.") from None
         selection["block_ids"]=json.dumps(chosen,ensure_ascii=False,separators=(",",":"))
         data={"mode":mode,"date":day,"blocks":chosen}
     span=resources.span(res,data)
     if span["errors"] or not span["start"] or not span["end"]:
-        raise ValueError(" ".join(span["errors"]) or "Ungültiger Zeitraum.")
+        raise ResourceInputError(" ".join(span["errors"]) or "Ungültiger Zeitraum.")
     if span["minutes"]!=int((span["end"]-span["start"]).total_seconds()//60):
-        raise ValueError("Zeitumstellungen benötigen einen gesondert geprüften Dauerpreis.")
+        raise ResourceInputError("Zeitumstellungen benötigen einen gesondert geprüften Dauerpreis.")
     start,end=to_local(span["start"]),to_local(span["end"])
     if mode=="block":
         if ([str(x.get("id")) for x in span["blocks"]]!=chosen
                 or any(a["end"]!=b["start"] for a,b in zip(span["blocks"],span["blocks"][1:]))):
-            raise ValueError("Die Blockauswahl ist nicht vollständig, zeitlich lückenlos oder hat sich geändert.")
+            raise ResourceInputError("Die Blockauswahl ist nicht vollständig, zeitlich lückenlos oder hat sich geändert.")
         t1,t2=span["blocks"][0]["start"],span["blocks"][-1]["end"]
     if start.strftime("%H:%M")!=t1 or end.strftime("%H:%M")!=t2 or any(
             x.replace(fold=0).utcoffset()!=x.replace(fold=1).utcoffset() for x in (start,end)):
-        raise ValueError("Der Zeitraum ist wegen einer Zeitumstellung nicht eindeutig.")
+        raise ResourceInputError("Der Zeitraum ist wegen einer Zeitumstellung nicht eindeutig.")
     if start.date()!=end.date() and end.strftime("%H:%M")!="00:00":
-        raise ValueError("Nutzung über Mitternacht benötigt eine eigene belegte Preisregel.")
+        raise ResourceInputError("Nutzung über Mitternacht benötigt eine eigene belegte Preisregel.")
     return {"selection":selection,"span":span}
 
 
@@ -1255,15 +1256,15 @@ def quote_duration_request(db,res,values,*,public,actor_id=None,deposit_decision
     from .payments import MAX_CENTS
     from . import res_wait
     if values.get("daily_usages"):
-        raise ValueError("Ein Tagesprofil gilt nur für zusammenhängende Tagesbuchungen.")
+        raise ResourceInputError("Ein Tagesprofil gilt nur für zusammenhängende Tagesbuchungen.")
     if not res.active or res.mode!="request" or public and not res.public:
-        raise ValueError("Diese Ressource ist nicht für geprüfte Zeitbuchungen verfügbar.")
+        raise ResourceInputError("Diese Ressource ist nicht für geprüfte Zeitbuchungen verfügbar.")
     if hasattr(values,"getlist") and any(len(values.getlist(k))>1 for k in (*DURATION_INPUT_FIELDS,"am","room_key","tariff_id","usage","persons")):
-        raise ValueError("Bitte jede Auswahl genau einmal übermitteln.")
+        raise ResourceInputError("Bitte jede Auswahl genau einmal übermitteln.")
     day=when(values.get("am") or "")
     first=date.fromisoformat(day)
     if first<to_local(utcnow()).date() or first==date.max:
-        raise ValueError("Bitte einen anstehenden Nutzungstag wählen.")
+        raise ResourceInputError("Bitte einen anstehenden Nutzungstag wählen.")
     context=_duration_context(res,values,day)
     room=values.get("room_key") or ""
     bundle=None
@@ -1271,27 +1272,27 @@ def quote_duration_request(db,res,values,*,public,actor_id=None,deposit_decision
     if match:
         bid=int(match[1])
         bundle=load_bundle(db,res.id,bid) if bid<2**63 else None
-        if bundle is None:raise ValueError("Das ausgewählte Raumbündel ist nicht verfügbar.")
+        if bundle is None:raise ResourceInputError("Das ausgewählte Raumbündel ist nicht verfügbar.")
         selected=_selection(res,values,{bundle_room_key(bundle.id)})
     else:
         selected=selection(res,values)
     tariff=next(t for t in res.tariffs if t.id==selected[0])
     persons=str(values.get("persons") or "0")
     if not re.fullmatch(r"[0-9]{1,6}",persons) or int(persons)>100000:
-        raise ValueError("Bitte eine gültige Personenzahl angeben.")
+        raise ResourceInputError("Bitte eine gültige Personenzahl angeben.")
     if resources.needs_persons(res) and not int(persons) and not participants.values_from(values):
-        raise ValueError("Bitte die Personenzahl für die Pflichtzuschläge angeben.")
+        raise ResourceInputError("Bitte die Personenzahl für die Pflichtzuschläge angeben.")
     native_extra_data={key:str(value) for key,value in values.items() if key.startswith("extra_")} if not public else None
     plan=resolve_rule_rent_plan(db,res,bundle,selected,first,first,"",persons,
                                 actor_id=actor_id,deposit_decision=deposit_decision,duration_context=context,individual_pending=individual_pending,club=club,exclude_id=exclude_id,participant_data=values)
     q=quote_rule_rent_plan(db,res,plan,persons,public_data=values if public else None,
                           native_extra_data=native_extra_data,exclude_id=exclude_id,request_at=request_at,wait_token=wait_token)
-    if not q["ok"] and not (public and allow_busy and rule_waitlist_candidate(q)):raise ValueError(" ".join(q["errors"]) or "Der Zeitraum ist nicht verfügbar.")
+    if not q["ok"] and not (public and allow_busy and rule_waitlist_candidate(q)):raise ResourceInputError(" ".join(q["errors"]) or "Der Zeitraum ist nicht verfügbar.")
     if not public and res_wait.holds(db,res,q["unit_ids"],q["start"],q["end"]):
-        raise ValueError("Der Zeitraum ist für die Warteliste vorgemerkt.")
+        raise ResourceInputError("Der Zeitraum ist für die Warteliste vorgemerkt.")
     rents=[ln for ln in q["lines"] if ln["kind"]=="rent"]
     if len(rents)!=1 or not 0<=q["deposit"]<=MAX_CENTS or not 0<=q["total"]-q["deposit"]<=MAX_CENTS:
-        raise ValueError("Der vollständige Preis kann nicht zuverlässig gespeichert werden.")
+        raise ResourceInputError("Der vollständige Preis kann nicht zuverlässig gespeichert werden.")
     identity=("duration-request-v1",res.id,actor_id if not public else None,selected,q["persons"],
         q["start"].isoformat(),q["end"].isoformat(),q["rule_revision"],q["duration_selection"],q["lines"],q["extras"],q["cancel_only"],q["total"],q["deposit"])
     if native_extra_data:identity+=(tuple(sorted(native_extra_data.items())),)
@@ -1308,30 +1309,30 @@ def _quote_public_rule_request(db,res,values,*,exclude_id=None,individual_pendin
     from .payments import MAX_CENTS
 
     if hasattr(values,"getlist") and any(len(values.getlist(k))!=1 for k in values if str(k).startswith("participant_")):
-        raise ValueError("Bitte jede Teilnehmerzahl genau einmal angeben.")
+        raise ResourceInputError("Bitte jede Teilnehmerzahl genau einmal angeben.")
     if any(str(key).startswith("decision_") or key in policies.DEPOSIT_DECISION_FIELDS for key in values):
-        raise ValueError("Einzelfallentscheidungen sind ausschließlich der Verwaltung vorbehalten.")
+        raise ResourceInputError("Einzelfallentscheidungen sind ausschließlich der Verwaltung vorbehalten.")
     mode=values.get("mode") or "day"
     if values.get("action","") not in (("","preview","book","wait","priority") if allow_busy else ("","preview","book")):
-        raise ValueError("Bitte eine einzelne zusammenhängende Anfrage wählen.")
+        raise ResourceInputError("Bitte eine einzelne zusammenhängende Anfrage wählen.")
     if mode in ("hour","block"):
         if individual_decision is not None:
-            raise ValueError("Einzelfallmieten sind für Dauerbuchungen nicht vorgesehen.")
+            raise ResourceInputError("Einzelfallmieten sind für Dauerbuchungen nicht vorgesehen.")
         raw_units=values.getlist("units") if hasattr(values,"getlist") else values.get("units",[])
-        if raw_units:raise ValueError("Bitte eine ausdrücklich konfigurierte Raumoption wählen.")
+        if raw_units:raise ResourceInputError("Bitte eine ausdrücklich konfigurierte Raumoption wählen.")
         return quote_duration_request(db,res,values,public=True,exclude_id=exclude_id,actor_id=actor_id,
                                       deposit_decision=deposit_decision,individual_pending=individual_pending,request_at=request_at,club=club,allow_busy=allow_busy,wait_token=wait_token)
     if not (res.active and res.public and res.mode == "request" and "day" in resources.modes(res)):
-        raise ValueError("Diese Ressource ist nicht für geprüfte Tagesanfragen verfügbar.")
+        raise ResourceInputError("Diese Ressource ist nicht für geprüfte Tagesanfragen verfügbar.")
     if mode != "day" or values.get("action", "") not in ("", "preview", "book", "wait", "priority") or any(values.get(k) for k in ("time_from","time_to","block_ids")):
-        raise ValueError("Bitte eine einzelne zusammenhängende Tagesanfrage wählen.")
+        raise ResourceInputError("Bitte eine einzelne zusammenhängende Tagesanfrage wählen.")
     raw_units = values.getlist("units") if hasattr(values, "getlist") else values.get("units", [])
     if raw_units:
-        raise ValueError("Bitte eine ausdrücklich konfigurierte Raumoption wählen.")
+        raise ResourceInputError("Bitte eine ausdrücklich konfigurierte Raumoption wählen.")
     day = when(values.get("am") or "")
     first, last = date.fromisoformat(day), date.fromisoformat(when(values.get("bis") or day))
     if first < to_local(utcnow()).date() or last == date.max or not 1 <= (last-first).days+1 <= min(MAX_PROBE_DAYS, max(1, res.max_days)):
-        raise ValueError("Bitte einen anstehenden, gültigen Buchungszeitraum wählen.")
+        raise ResourceInputError("Bitte einen anstehenden, gültigen Buchungszeitraum wählen.")
     room = values.get("room_key") or ""
     bundle = None
     match = re.fullmatch(r"bundle:([1-9][0-9]{0,18})", room)
@@ -1339,27 +1340,27 @@ def _quote_public_rule_request(db,res,values,*,exclude_id=None,individual_pendin
         bid = int(match[1])
         bundle = load_bundle(db, res.id, bid) if bid < 2**63 else None
         if bundle is None:
-            raise ValueError("Das ausgewählte Raumbündel ist nicht verfügbar.")
+            raise ResourceInputError("Das ausgewählte Raumbündel ist nicht verfügbar.")
         selected = _selection(res, values, {bundle_room_key(bundle.id)})
     else:
         selected = selection(res, values)
     tariff = next(t for t in res.tariffs if t.id == selected[0])
     persons = str(values.get("persons") or "0")
     if not re.fullmatch(r"[0-9]{1,6}", persons) or int(persons) > 100000:
-        raise ValueError("Bitte eine gültige Personenzahl angeben.")
+        raise ResourceInputError("Bitte eine gültige Personenzahl angeben.")
     follow = (values.get("folge_nutzung") or "").strip()
-    if hasattr(values,"getlist") and len(values.getlist("daily_usages"))>1:raise ValueError("Bitte das Tagesprofil genau einmal angeben.")
+    if hasattr(values,"getlist") and len(values.getlist("daily_usages"))>1:raise ResourceInputError("Bitte das Tagesprofil genau einmal angeben.")
     daily=daily_usage_profile(values.get("daily_usages"),follow,(last-first).days+1)
     plan = resolve_rule_rent_plan(db, res, bundle, selected, first, last, follow, persons, values.get("price_choice") or "",
                                   individual_pending=individual_pending,individual_decision=individual_decision,actor_id=actor_id,deposit_decision=deposit_decision,club=club,exclude_id=exclude_id,participant_data=values,daily_usages=daily)
     q = quote_rule_rent_plan(db, res, plan, persons, public_data=values, exclude_id=exclude_id,request_at=request_at,wait_token=wait_token)
     if not q["ok"] and not (allow_busy and rule_waitlist_candidate(q)):
-        raise ValueError(" ".join(q["errors"]) or "Der Zeitraum ist nicht verfügbar.")
+        raise ResourceInputError(" ".join(q["errors"]) or "Der Zeitraum ist nicht verfügbar.")
     lines = q["lines"]
     if (len([ln for ln in lines if ln["kind"] == "rent"]) != len(plan["day_proof"])
             or any(type(ln["cents"]) is not int or ln["cents"] <  0 for ln in lines)
             or not 0 <= q["deposit"] <= MAX_CENTS or not 0 <= q["total"] - q["deposit"] <= MAX_CENTS):
-        raise ValueError("Der vollständige Preis kann nicht zuverlässig gespeichert werden.")
+        raise ResourceInputError("Der vollständige Preis kann nicht zuverlässig gespeichert werden.")
     revision = sha256(json.dumps(("public-rule-v1", res.id, selected, q["persons"],
         q["start"].isoformat(), q["end"].isoformat(), q["rule_revision"], lines,
         q["extras"], q["cancel_only"], q["total"], q["deposit"]), ensure_ascii=False).encode("utf-8")).hexdigest()

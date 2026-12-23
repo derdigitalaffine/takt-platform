@@ -4,6 +4,7 @@ The existing resource, room/bundle, club and source-price rule remain authoritat
 A contract documents the relationship and its source; it does not reserve dates,
 issue a payment, or substitute a zero price for a missing contract.
 """
+from .resource_input_errors import ResourceInputError
 from datetime import date,datetime,timedelta
 from hashlib import sha256
 import json,re
@@ -172,7 +173,7 @@ def period_fee(policy,first,credit_days):
 def checked_booking(db,res,club,rule,first,last):
     """Match the exact existing contract, never infer entitlement from a club name."""
     if not club or not club.active or club.pending:
-        raise ValueError("Für diese Nutzungsart ist ein belegter Vertrag eines freigegebenen Vereins erforderlich.")
+        raise ResourceInputError("Für diese Nutzungsart ist ein belegter Vertrag eines freigegebenen Vereins erforderlich.")
     from . import res_clubs
     billing=res_clubs.billing_proof(res,club)["billing"]
     key=("bundle:" if isinstance(rule,rules.ResourceBundlePriceRule) else "rule:")+str(rule.id)
@@ -185,7 +186,7 @@ def checked_booking(db,res,club,rule,first,last):
         state=current_snapshot(db,a)
         matches.append((a,state))
     if len(matches)!=1:
-        raise ValueError("Kein eindeutig belegter Nutzungsvertrag für diese Raum-, Tarif- und Zeitraumwahl vorhanden.")
+        raise ResourceInputError("Kein eindeutig belegter Nutzungsvertrag für diese Raum-, Tarif- und Zeitraumwahl vorhanden.")
     a,state=matches[0]
     p=state["policy"]
     proof={"agreement_id":a.id,"club_id":club.id,"agreement_digest":a.snapshot_digest,

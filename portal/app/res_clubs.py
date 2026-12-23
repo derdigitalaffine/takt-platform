@@ -18,6 +18,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from sqlalchemy import select
 
+from .resource_input_errors import ResourceInputError
 from . import links, mailtpl, notify, payments as pay, resources as rs
 from .config import settings
 from .db import LOCAL_TZ,ResourceBooking, ResourceClub, utcnow
@@ -140,12 +141,12 @@ def monthly_due(data):
 
 def billing_proof(res,club):
     if club.billing not in BILLING or not club.active or club.pending:
-        raise ValueError("Dieses Vereinskonto ist nicht mehr berechtigt.")
+        raise ResourceInputError("Dieses Vereinskonto ist nicht mehr berechtigt.")
     if club.billing in ("invoice","monthly") and "transfer" not in (res.pay_methods or "transfer").split(","):
-        raise ValueError("Für diese Rechnung ist Überweisung noch nicht konfiguriert.")
+        raise ResourceInputError("Für diese Rechnung ist Überweisung noch nicht konfiguriert.")
     if club.billing=="monthly" and (type(club.monthly_due_days) is not int or
             not 0<=club.monthly_due_days<=3650 or not (club.monthly_due_reference or "").strip()):
-        raise ValueError("Vor einer geprüften Sammelabrechnung muss die Fälligkeit des Vereinskontos ausdrücklich belegt werden.")
+        raise ResourceInputError("Vor einer geprüften Sammelabrechnung muss die Fälligkeit des Vereinskontos ausdrücklich belegt werden.")
     return {"club_id":club.id,"billing":{"invoice":"invoice","monthly":"monthly"}.get(club.billing,""),
             "tariff_name":club.tariff_name,"cost_center":res.cost_center,
             "invoice_due_days":(res.pay_days or 14) if club.billing=="invoice" else None,

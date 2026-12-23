@@ -8,6 +8,7 @@ bestätigen ihre E-Mail-Adresse (Double-Opt-in), dann ist die Buchung je nach Re
 auf die Freigabe der Verwaltung; bezahlt wird danach mit Frist (sonst verfällt die Reservierung).
 """
 
+from .resource_input_errors import ResourceInputError, public_message
 import io
 import json
 import math
@@ -211,7 +212,7 @@ def validate_tier_tail(ex,tail):
             type(r) is not dict or set(r)!={"upto","cents"} or type(r["upto"]) is not int
             or not 1<=r["upto"]<t["from"] or type(r["cents"]) is not int or r["cents"]<0 for r in rows)
             or len({r["upto"] for r in rows})!=len(rows)):
-        raise ValueError("Fortlaufende Staffel benötigt eine eindeutige endliche Grundstaffel ohne Überschneidung oder Auffangpreis.")
+        raise ResourceInputError("Fortlaufende Staffel benötigt eine eindeutige endliche Grundstaffel ohne Überschneidung oder Auffangpreis.")
     return t
 
 
@@ -221,15 +222,15 @@ def strict_rule_extra(ex: ResourceExtra, persons: int, qty: int, *, tier_tail=No
             or type(ex.max_qty) is not int or ex.max_qty < 1 or not 1<=qty<=ex.max_qty
             or any(type(value) is not int or value<0 for value in (ex.min_cents,ex.max_cents))
             or ex.max_cents and ex.min_cents>ex.max_cents):
-        raise ValueError(f"Zusatzleistung „{ex.name}“: Preis oder Menge erneut prüfen.")
+        raise ResourceInputError(f"Zusatzleistung „{ex.name}“: Preis oder Menge erneut prüfen.")
     if ex.stock is not None and (type(ex.stock) is not int or ex.stock<0):
-        raise ValueError(f"Zusatzleistung „{ex.name}“: Bestand erneut prüfen.")
+        raise ResourceInputError(f"Zusatzleistung „{ex.name}“: Bestand erneut prüfen.")
     if ex.per in PERSON_PER and persons<=0:
-        raise ValueError(f"Zusatzleistung „{ex.name}“: Personenzahl erforderlich.")
+        raise ResourceInputError(f"Zusatzleistung „{ex.name}“: Personenzahl erforderlich.")
     if ex.per=="persons" and (type(ex.per_n) is not int or not 1<=ex.per_n<=100000):
-        raise ValueError(f"Zusatzleistung „{ex.name}“: Gruppengröße erneut prüfen.")
+        raise ResourceInputError(f"Zusatzleistung „{ex.name}“: Gruppengröße erneut prüfen.")
     if ex.per in ("once",)+PERSON_PER and qty!=1:
-        raise ValueError(f"Zusatzleistung „{ex.name}“: nur einmal auswählbar.")
+        raise ResourceInputError(f"Zusatzleistung „{ex.name}“: nur einmal auswählbar.")
     if tier_tail is not None:
         validate_tier_tail(ex,tier_tail)
     if ex.per=="tier":
@@ -240,11 +241,11 @@ def strict_rule_extra(ex: ResourceExtra, persons: int, qty: int, *, tier_tail=No
         if (type(rows) is not list or not rows or len(rows)>20 or any(
                 type(r) is not dict or set(r)!={"upto","cents"} or type(r["upto"]) is not int
                 or not 0<=r["upto"]<=100000 or type(r["cents"]) is not int or r["cents"]<0 for r in rows)):
-            raise ValueError(f"Zusatzleistung „{ex.name}“: Staffel erneut prüfen.")
+            raise ResourceInputError(f"Zusatzleistung „{ex.name}“: Staffel erneut prüfen.")
         limits={r["upto"] for r in rows}
         if len(limits)!=len(rows) or not (any(bound==0 or persons<=bound for bound in limits)
                 or tier_tail is not None and persons>=tier_tail["from"]):
-            raise ValueError(f"Zusatzleistung „{ex.name}“: keine eindeutige Staffel für diese Personenzahl.")
+            raise ResourceInputError(f"Zusatzleistung „{ex.name}“: keine eindeutige Staffel für diese Personenzahl.")
 
 
 def extra_amount(ex: ResourceExtra, qty: int, persons: int, days_n: int, hours_n: float, *, unit_cents=None,daily_person=False,tier_tail=None) -> tuple[int, str]:
@@ -275,7 +276,7 @@ def extra_amount(ex: ResourceExtra, qty: int, persons: int, days_n: int, hours_n
         note = {"once": "", "piece": "", "day": f" × {days_n} Tag(e)", "hour": f" × {round(hours_n, 2)} Std.", "hour_up": f" × {math.ceil(hours_n)} angefangene Std."}[ex.per]
     if daily_person:
         if ex.per not in PERSON_PER or days_n<1 or ex.min_cents or ex.max_cents or ex.cancel_rule=="only":
-            raise ValueError("Zusatzleistung je Nutzungstag nicht eindeutig belegt.")
+            raise ResourceInputError("Zusatzleistung je Nutzungstag nicht eindeutig belegt.")
         cents *= days_n
         note += f" × {days_n} Nutzungstag(e)"
     if ex.min_cents and cents < ex.min_cents:
@@ -491,11 +492,11 @@ def span(res: Resource, data, *, checked_day_window=None) -> dict:
                 end_local=datetime.combine(d2+timedelta(days=1 if window["next_day"] else 0),_hm(window["end"]))
                 if any(t.replace(tzinfo=LOCAL_TZ,fold=0).utcoffset()!=t.replace(tzinfo=LOCAL_TZ,fold=1).utcoffset()
                        for t in (start_local,end_local)):
-                    raise ValueError("Das belegte Nutzungszeitfenster ist wegen der Zeitumstellung nicht eindeutig.")
+                    raise ResourceInputError("Das belegte Nutzungszeitfenster ist wegen der Zeitumstellung nicht eindeutig.")
                 out["start"],out["end"]=_utc(start_local),_utc(end_local)
                 out["minutes"]=int((out["end"]-out["start"]).total_seconds()//60)
-                if out["minutes"]<=0:raise ValueError("Das Tageszeitfenster muss eine positive Dauer haben.")
-            except (ValueError,OverflowError) as exc:out["errors"].append(str(exc))
+                if out["minutes"]<=0:raise ResourceInputError("Das Tageszeitfenster muss eine positive Dauer haben.")
+            except (ValueError,OverflowError) as exc:out["errors"].append(public_message(exc))
     elif mode == "block":
         d = _date(data.get("date"))
         all_blocks = blocks(res)
@@ -819,7 +820,7 @@ def quote(db, res: Resource, data, staff: bool = False, exclude_id: int | None =
                 try:
                     strict_rule_extra(ex,persons,qty,tier_tail=(override or {}).get("tier_tail"))
                 except ValueError as exc:
-                    errors.append(str(exc))
+                    errors.append(public_message(exc))
                     continue
             if ex.per in ("once",) + PERSON_PER:
                 qty = 1
@@ -838,16 +839,16 @@ def quote(db, res: Resource, data, staff: bool = False, exclude_id: int | None =
                     for row in schedule:
                         if row["mode"]=="excluded":continue
                         if row["mode"]!=override["mode"] or row["extra_id"]!=ex.id or row.get("actual"):
-                            raise ValueError("Uneindeutige datierte Zusatzleistung.")
+                            raise ResourceInputError("Uneindeutige datierte Zusatzleistung.")
                         if ex.per=="tier" and row["unit_cents"] is not None:
-                            raise ValueError("Eine Personenstaffel benötigt eine eigene Staffeldefinition.")
+                            raise ResourceInputError("Eine Personenstaffel benötigt eine eigene Staffeldefinition.")
                         if ex.per not in ("once","piece","day")+PERSON_PER:
-                            raise ValueError("Keine belegte taggenaue Zusatzleistung.")
+                            raise ResourceInputError("Keine belegte taggenaue Zusatzleistung.")
                         amount,note=extra_amount(ex,qty,persons,1,24,unit_cents=row["unit_cents"],daily_person=bool(row.get("daily_person")))
                         dated_lines.append({"label":f'{ex.name} · {row["day"]}{note}',"qty":qty,"unit_cents":ex.price_cents if row["unit_cents"] is None else row["unit_cents"],
                                             "cents":amount,"kind":"extra","cancel":ex.cancel_rule,"cancel_days":ex.cancel_days or 0})
                 except (ValueError,TypeError,KeyError) as exc:
-                    errors.append(f"Zusatzleistung „{ex.name}“: {exc}");continue
+                    errors.append(f"Zusatzleistung „{ex.name}“: {public_message(exc)}");continue
                 lines.extend(dated_lines)
                 if dated_lines:chosen_extras.append({"id":ex.id,"name":ex.name,"qty":qty})
                 continue
@@ -865,7 +866,7 @@ def quote(db, res: Resource, data, staff: bool = False, exclude_id: int | None =
                 cents, note = extra_amount(ex, qty, persons, days_n, hours_n, unit_cents=overridden_amount,
                                            daily_person=bool(override and override.get("daily_person")),tier_tail=(override or {}).get("tier_tail"))
             except ValueError as exc:
-                errors.append(str(exc));continue
+                errors.append(public_message(exc));continue
             if ex.cancel_rule == "only":
                 # z. B. Nachvermietung: steht nicht in der Rechnung, nur bei Absage innerhalb der Frist
                 cancel_only.append({"label": ex.name, "cents": cents, "days": ex.cancel_days or 0})
@@ -1427,7 +1428,7 @@ def cancel(db, b: ResourceBooking, by: str, reason: str = "", staff: bool = Fals
             with db.begin_nested():
                 return resource_cancellation.cancel_reviewed(db,b,by,reason,revision,public=not staff,written_paths=written_paths)
         except ValueError as exc:
-            return f"{exc} Die Buchung wurde nicht storniert."
+            return f"{str(exc) if staff else public_message(exc)} Die Buchung wurde nicht storniert."
     if has_deferred_rent(b):
         return "Die Absage einer Buchung mit noch nicht feststehender Eintrittsmiete ist gesondert zu klären; die Buchung wurde nicht storniert."
     if deferred_extras_of(b) and b.starts_at<=utcnow():

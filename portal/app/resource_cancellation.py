@@ -8,6 +8,7 @@ import json,re
 from datetime import timedelta,datetime,time,timezone
 from hashlib import sha256
 from sqlalchemy import select
+from .resource_input_errors import ResourceInputError
 from . import resource_rule_policies as policies, resource_price_rules as rules, payments as pay, resources as rs
 from .db import Payment, ResourceBooking,LOCAL_TZ,to_local,utcnow
 
@@ -44,7 +45,7 @@ def source_policy(b):
             raise ValueError
         return snapshot
     except (ValueError,TypeError,KeyError,AttributeError):
-        raise ValueError("Die gespeicherte Absageregel ist nicht mehr eindeutig.") from None
+        raise ResourceInputError("Die gespeicherte Absageregel ist nicht mehr eindeutig.") from None
 
 
 def initialize(b,actor):
@@ -63,7 +64,7 @@ def initialize(b,actor):
 def _record(b):
     snapshot=source_policy(b)
     if snapshot is None:
-        raise ValueError("Für diese Buchung ist keine belegte Absageregel gespeichert.")
+        raise ResourceInputError("Für diese Buchung ist keine belegte Absageregel gespeichert.")
     try:
         data=json.loads(b.cancellation_record_json or "{}")
         if type(data) is not dict or set(data)!={"seal","seal_digest","decision"}:
@@ -76,7 +77,7 @@ def _record(b):
             raise ValueError
         return snapshot,data
     except (ValueError,KeyError,TypeError,AttributeError):
-        raise ValueError("Der bestätigte Absage- und Preisstand ist nicht mehr eindeutig.") from None
+        raise ResourceInputError("Der bestätigte Absage- und Preisstand ist nicht mehr eindeutig.") from None
 
 
 def fee_lines(b,now=None):
@@ -84,15 +85,15 @@ def fee_lines(b,now=None):
         return [],None
     snapshot,record=_record(b)
     if record["decision"] is not None or b.status!="confirmed":
-        raise ValueError("Diese Buchung ist nicht mehr für eine Absage offen.")
+        raise ResourceInputError("Diese Buchung ist nicht mehr für eine Absage offen.")
     now=now or utcnow()
     if now>=b.starts_at:
-        raise ValueError("Nach Nutzungsbeginn sind Absage und Kosten gesondert zu klären.")
+        raise ResourceInputError("Nach Nutzungsbeginn sind Absage und Kosten gesondert zu klären.")
     policy=snapshot["policy"]
     days=(to_local(b.starts_at).date()-to_local(now).date()).days
     row=next((r for r in policy["rows"] if r["until"] is None or days<r["until"]),None)
     if row is None or row["method"]=="manual":
-        raise ValueError("Für diese Absagefrist ist eine gesonderte belegte Gebührenentscheidung erforderlich.")
+        raise ResourceInputError("Für diese Absagefrist ist eine gesonderte belegte Gebührenentscheidung erforderlich.")
     extra=policy["additional_terms"]=="include"
     out=[]
     base=0
@@ -100,7 +101,7 @@ def fee_lines(b,now=None):
         base=row["value"]
     elif row["method"]=="percent":
         if rs.has_deferred_rent(b):
-            raise ValueError("Eine Prozentgebühr auf die noch unbekannte Eintrittsmiete ist nicht automatisch festsetzbar.")
+            raise ResourceInputError("Eine Prozentgebühr auf die noch unbekannte Eintrittsmiete ist nicht automatisch festsetzbar.")
         lines=[ln for ln in rs.lines_of(b) if ln.get("kind")!="deposit" and not ln.get("deferred_rent")]
         if row["basis"]=="rent":
             subtotal=sum(ln["cents"] for ln in lines if ln.get("kind")=="rent")
@@ -125,7 +126,7 @@ def _check_sources(db,b,snapshot):
     for source in snapshot["sources"]:
         found=choices.get(f'{source["law_id"]}:{source["source_anchor"] or ""}')
         if not found or rules.fingerprint(found[0])!=source["source_digest"]:
-            raise ValueError("Die ursprüngliche Absagerechtsgrundlage wurde geändert. Bitte fachlich klären.")
+            raise ResourceInputError("Die ursprüngliche Absagerechtsgrundlage wurde geändert. Bitte fachlich klären.")
 
 
 def _payment_snapshot(db,b,p,kind,amount):
@@ -135,13 +136,13 @@ def _payment_snapshot(db,b,p,kind,amount):
             or not 0<=p.refunded_cents<=p.amount_cents or p.active_refund
             or p.status not in ("open","cancelled","paid","partially_refunded","refunded")
             or p.status in ("open","cancelled") and (p.paypal_order_id or p.paypal_capture_id or p.refunded_cents)):
-        raise ValueError("Beim Zahlungsanbieter laufende oder uneindeutige Forderungen benötigen einen gesonderten Kassenabgleich.")
+        raise ResourceInputError("Beim Zahlungsanbieter laufende oder uneindeutige Forderungen benötigen einen gesonderten Kassenabgleich.")
     if db.scalar(select(ResourceBooking.id).where(ResourceBooking.id!=b.id,
                     (ResourceBooking.payment_id==p.id)|(ResourceBooking.deposit_payment_id==p.id)).limit(1)) is not None:
-        raise ValueError("Eine gemeinsame Zahlung muss gesondert abgewickelt werden.")
+        raise ResourceInputError("Eine gemeinsame Zahlung muss gesondert abgewickelt werden.")
     if (p.status=="paid" and p.refunded_cents!=0 or p.status=="partially_refunded" and not 0<p.refunded_cents<p.amount_cents
             or p.status=="refunded" and p.refunded_cents!=p.amount_cents):
-        raise ValueError("Der Zahlungsstatus stimmt nicht mit den bisherigen Erstattungen überein.")
+        raise ResourceInputError("Der Zahlungsstatus stimmt nicht mit den bisherigen Erstattungen überein.")
     received=p.amount_cents-p.refunded_cents if p.status in ("paid","partially_refunded","refunded") else 0
     return {"id":p.id,"ref":p.ref,"status":p.status,"amount_cents":p.amount_cents,
             "refunded_cents":p.refunded_cents,"received_cents":received,"method":p.method}
@@ -153,10 +154,10 @@ def _accounting(b,fee,payment,deposit):
     from . import resource_payment_terms
     if not (b.deposit_payment_id or resource_payment_terms.has_terms(b)) and b.deposit_cents and base_received:
         if payment["refunded_cents"]:
-            raise ValueError("Die bereits teilweise erstattete eingebettete Kaution muss zuerst eindeutig zugeordnet werden.")
+            raise ResourceInputError("Die bereits teilweise erstattete eingebettete Kaution muss zuerst eindeutig zugeordnet werden.")
         embedded=b.deposit_cents
         if embedded>base_received:
-            raise ValueError("Kautionsanteil und Zahlungseingang stimmen nicht überein.")
+            raise ResourceInputError("Kautionsanteil und Zahlungseingang stimmen nicht überein.")
     rent_received=base_received-embedded
     retained=min(fee,rent_received)
     refund_base=rent_received-retained+embedded
@@ -172,27 +173,27 @@ def _accounting(b,fee,payment,deposit):
 
 def preview(db,b,*,public=False):
     if b.pricing_basis not in ("rules","native_rules") or b.status not in rs.ACTIVE or b.group_ref or b.series_id or b.billing not in ("","invoice","monthly") or not rs.valid_rule_club_billing(b):
-        raise ValueError("Diese Buchung kann nicht über die geprüfte Einzelabsage abgewickelt werden.")
+        raise ResourceInputError("Diese Buchung kann nicht über die geprüfte Einzelabsage abgewickelt werden.")
     if b.billed_payment_id:
-        raise ValueError("Diese Nutzung wurde bereits über eine Sammelrechnung abgerechnet. Ihre Absage muss mit der Sammelrechnung fachlich abgeglichen werden.")
+        raise ResourceInputError("Diese Nutzung wurde bereits über eine Sammelrechnung abgerechnet. Ihre Absage muss mit der Sammelrechnung fachlich abgeglichen werden.")
     if b.starts_at<=utcnow():
-        raise ValueError("Nach Nutzungsbeginn ist keine automatische Absage möglich.")
+        raise ResourceInputError("Nach Nutzungsbeginn ist keine automatische Absage möglich.")
     snapshot=source_policy(b)
     if public and not (snapshot["policy"]["self_cancel"] if snapshot else b.resource.self_cancel and b.status!="confirmed"):
-        raise ValueError("Eine Absage muss durch die Verwaltung geprüft werden.")
+        raise ResourceInputError("Eine Absage muss durch die Verwaltung geprüft werden.")
     if b.status=="confirmed":
         snapshot,record=_record(b)
         _check_sources(db,b,snapshot)
     else:
         if b.payment_id or b.deposit_payment_id:
-            raise ValueError("Die unbestätigte Anfrage besitzt bereits eine Forderung. Bitte fachlich prüfen.")
+            raise ResourceInputError("Die unbestätigte Anfrage besitzt bereits eine Forderung. Bitte fachlich prüfen.")
         record=None
     fees,row=fee_lines(b)
     total=sum(x["cents"] for x in fees)
     if not 0<=total<=pay.MAX_CENTS:
-        raise ValueError("Die Absagegebühr überschreitet den darstellbaren Zahlungsbetrag.")
+        raise ResourceInputError("Die Absagegebühr überschreitet den darstellbaren Zahlungsbetrag.")
     if total and (not snapshot or snapshot["policy"]["due_days"] is None):
-        raise ValueError("Für diese Absagegebühr ist noch eine belegte Fälligkeit erforderlich.")
+        raise ResourceInputError("Für diese Absagegebühr ist noch eine belegte Fälligkeit erforderlich.")
     due=(to_local(utcnow()).date()+timedelta(days=snapshot["policy"]["due_days"])).isoformat() if total else ""
     from . import resource_payment_terms
     if b.status=="confirmed" and resource_payment_terms.has_terms(b):resource_payment_terms.record(db,b)
@@ -210,11 +211,11 @@ def preview(db,b,*,public=False):
 def cancel_reviewed(db,b,by,reason,revision,*,public=False,written_paths=None):
     draft,expected=preview(db,b,public=public)
     if not revision or revision!=expected:
-        raise ValueError("Die Absagebedingungen wurden geändert. Bitte den aktuellen Prüfstand bestätigen.")
+        raise ResourceInputError("Die Absagebedingungen wurden geändert. Bitte den aktuellen Prüfstand bestätigen.")
     snapshot=source_policy(b)
     for p in (b.payment,b.deposit_payment):
         if p is not None and p.status=="open" and not pay.cancel(db,p,by,f"Absage {b.ref}",fire=False,reviewed_rule_cancellation=True):
-            raise ValueError("Die Forderung wurde inzwischen geändert. Bitte erneut prüfen.")
+            raise ResourceInputError("Die Forderung wurde inzwischen geändert. Bitte erneut prüfen.")
     fee_payment=None
     new_due=draft.get("new_due_cents",draft["fee_cents"])
     if new_due:
@@ -254,7 +255,7 @@ def cancel_reviewed(db,b,by,reason,revision,*,public=False,written_paths=None):
         except Exception as exc:
             for path in paths[original:]:
                 path.unlink(missing_ok=True)
-            raise ValueError("Die Absagefestsetzung konnte nicht sicher abgelegt werden.") from exc
+            raise ResourceInputError("Die Absagefestsetzung konnte nicht sicher abgelegt werden.") from exc
     rs.release(db,b)
     return info
 

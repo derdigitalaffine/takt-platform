@@ -8,6 +8,7 @@ import json
 import re
 from datetime import date
 from hashlib import sha256
+from .resource_input_errors import ResourceInputError
 from . import resource_participant_pricing as participant_pricing, resource_payment_terms as payment_terms, resource_priority as priority_rules
 
 MAX_CENTS = 999_999_999
@@ -235,19 +236,19 @@ def deposit_on_day(rows, day, rent_cents, *, decision=None, actor_id=None, pendi
         None,
     )
     if not selected or selected["kind"] == "manual":
-        raise ValueError(
+        raise ResourceInputError(
             "Für den ersten Nutzungstag fehlt eine eindeutig belegte Kaution."
         )
     kind, value = selected["kind"], selected["value"]
     amount = (rent_cents * value + 50) // 100 if kind == "percent" else value
     if type(amount) is not int or not 0 <= amount <= MAX_CENTS:
-        raise ValueError("Die Kaution überschreitet den darstellbaren Betrag.")
+        raise ResourceInputError("Die Kaution überschreitet den darstellbaren Betrag.")
     evidence = {"selected": selected, "day": day, "amount_cents": amount,
                 "rent_basis_cents": rent_cents if kind == "percent" else None}
     if selected.get("order_authority"):
         if pending:
             if actor_id is not None or decision is not None:
-                raise ValueError("Offene Kautionsanfrage und Anordnung müssen getrennt bleiben.")
+                raise ResourceInputError("Offene Kautionsanfrage und Anordnung müssen getrennt bleiben.")
             return evidence | {"amount_cents":0,"pending":True}
         if decision is None:
             raise DepositDecisionRequired({"selected":selected,"day":day,"amount_cents":amount})
@@ -255,7 +256,7 @@ def deposit_on_day(rows, day, rent_cents, *, decision=None, actor_id=None, pendi
         evidence["decision"]=checked
         evidence["amount_cents"]=amount if checked["state"]=="ordered" else 0
     elif decision is not None:
-        raise ValueError("Für diese Kaution ist keine Anordnung vorgesehen.")
+        raise ResourceInputError("Für diese Kaution ist keine Anordnung vorgesehen.")
     return evidence
 
 
@@ -270,11 +271,11 @@ def checked_deposit_decision(selected, decision, actor_id):
     if (type(decision) is not dict or set(decision)!={"state","actor_id","authority","reference","reason"}
             or type(actor_id) is not int or actor_id<=0 or type(decision["actor_id"]) is not int
             or decision["actor_id"]!=actor_id or decision["state"] not in ("ordered","not_ordered")):
-        raise ValueError("Bitte eine dokumentierte Kautionsentscheidung erfassen.")
+        raise ResourceInputError("Bitte eine dokumentierte Kautionsentscheidung erfassen.")
     canonical=deposit_decision_from_form({"deposit_order":decision["state"],"deposit_authority":decision["authority"],
         "deposit_reference":decision["reference"],"deposit_reason":decision["reason"]},actor_id)
     if canonical["authority"]!=selected["order_authority"]:
-        raise ValueError("Die dokumentierte Entscheidungsstelle stimmt nicht mit der Kautionsregel überein.")
+        raise ResourceInputError("Die dokumentierte Entscheidungsstelle stimmt nicht mit der Kautionsregel überein.")
     return canonical
 
 
@@ -656,19 +657,19 @@ def canonical_duration(policy):
 
 def duration_component(policy,minutes,blocks=0):
     if type(minutes) is not int or not 1<=minutes<=1440 or type(blocks) is not int or blocks<0:
-        raise ValueError("Die Nutzungsdauer ist nicht eindeutig.")
+        raise ResourceInputError("Die Nutzungsdauer ist nicht eindeutig.")
     row=next((x for x in policy["rows"] if x["upto_minutes"] is None or minutes<=x["upto_minutes"]),None)
     if row is None or row["method"]=="manual":
-        raise ValueError("Für diese Dauer ist kein eindeutig belegter Preis festgesetzt.")
+        raise ResourceInputError("Für diese Dauer ist kein eindeutig belegter Preis festgesetzt.")
     method=row["method"]
     rate=row["cents"]
     if method=="hour_started":qty=(minutes+59)//60; amount=qty*rate
     elif method=="hour_exact":qty=1; amount=(minutes*rate+30)//60
     elif method=="block_count":
-        if blocks<1:raise ValueError("Kein eindeutig ausgewählter Zeitblock.")
+        if blocks<1:raise ResourceInputError("Kein eindeutig ausgewählter Zeitblock.")
         qty=blocks; amount=qty*rate
     else:qty=1; amount=rate
-    if not 0<=amount<=MAX_CENTS:raise ValueError("Dauerpreis überschreitet den darstellbaren Betrag.")
+    if not 0<=amount<=MAX_CENTS:raise ResourceInputError("Dauerpreis überschreitet den darstellbaren Betrag.")
     return {"method":method,"minutes":minutes,"blocks":blocks,"qty":qty,"unit_cents":rate,"amount_cents":amount,"selected_tier":row}
 
 
@@ -1098,20 +1099,20 @@ def event_component(policy, persons, price_choice="",participants=None):
     method = policy["method"]
     if method=="event_ticket_actual":
         if price_choice or not 1<=number<=100000:
-            raise ValueError("Bitte die erwartete Personenzahl für die Belegung angeben; keine Preiswahl.")
+            raise ResourceInputError("Bitte die erwartete Personenzahl für die Belegung angeben; keine Preiswahl.")
         return {"method":method,"qty":1,"unit":"Veranstaltung","unit_cents":0,"cents":0,
                 "persons":number,"actual":policy["actual"],"deferred_rent":True}
     if method == "event_tier":
         if price_choice:
-            raise ValueError("Für diese Staffel ist kein Wahlpreis vorgesehen.")
+            raise ResourceInputError("Für diese Staffel ist kein Wahlpreis vorgesehen.")
         if not 1 <= priced <= 100000:
             if free and priced==0:return {"method":method,"qty":1,"unit":"Veranstaltung","unit_cents":0,"cents":0,"persons":number,"participants":participants}
-            raise ValueError("Bitte die gebührenpflichtige Personenzahl für die Staffel angeben.")
+            raise ResourceInputError("Bitte die gebührenpflichtige Personenzahl für die Staffel angeben.")
         row = next(
             (r for r in policy["rows"] if not r["upto"] or priced <= r["upto"]), None
         )
         if row is None:
-            raise ValueError("Keine belegte Preisstufe für diese Personenzahl.")
+            raise ResourceInputError("Keine belegte Preisstufe für diese Personenzahl.")
         return {
             "method": method,
             "qty": 1,
@@ -1124,16 +1125,16 @@ def event_component(policy, persons, price_choice="",participants=None):
     unit_cents = policy["unit_cents"]
     if method == "event_choice":
         if price_choice not in ("flat", "person"):
-            raise ValueError(
+            raise ResourceInputError(
                 "Bitte Pauschale oder Personen-/Gruppenpreis ausdrücklich wählen."
             )
         low, high = policy[f"{price_choice}_min"], policy[f"{price_choice}_max"]
         if (low or high) and not 1 <= number <= 100000:
-            raise ValueError(
+            raise ResourceInputError(
                 "Bitte die Personenzahl für die ausgewählte Preisvariante angeben."
             )
         if low and number < low or high and number > high:
-            raise ValueError(
+            raise ResourceInputError(
                 "Die Personengrenze der gewählten Preisvariante wird nicht eingehalten."
             )
         if price_choice == "flat":
@@ -1142,13 +1143,13 @@ def event_component(policy, persons, price_choice="",participants=None):
             method = "event_group" if policy["group_size"] else "event_person"
             unit_cents = policy["person_cents"]
     elif price_choice:
-        raise ValueError("Für diesen Tarif ist kein Wahlpreis vorgesehen.")
+        raise ResourceInputError("Für diesen Tarif ist kein Wahlpreis vorgesehen.")
     if method == "event_fixed":
         qty = 1
         unit = "Veranstaltung"
     else:
         if not 1 <= priced <= 100000 and not (priced==0 and (free or rates>0)):
-            raise ValueError("Bitte die gebührenpflichtige Personenzahl für den Veranstaltungspreis angeben.")
+            raise ResourceInputError("Bitte die gebührenpflichtige Personenzahl für den Veranstaltungspreis angeben.")
         if method == "event_person":
             qty = priced
             unit = "Person"
@@ -1157,7 +1158,7 @@ def event_component(policy, persons, price_choice="",participants=None):
             unit = f"angefangene Gruppe à {policy['group_size']}"
     amount = qty * unit_cents + (rates if method=="event_person" else 0)
     if not 0 <= amount <= MAX_CENTS or amount==0 and not free:
-        raise ValueError(
+        raise ResourceInputError(
             "Der Veranstaltungspreis überschreitet den darstellbaren Betrag."
         )
     result = {

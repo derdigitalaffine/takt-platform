@@ -13,6 +13,7 @@ from hashlib import sha256
 
 from sqlalchemy import select
 
+from .resource_input_errors import ResourceInputError
 from . import (
     links,
     notify,
@@ -66,7 +67,7 @@ def selection_values(data):
         "persons": str(data.get("persons") or "0"),
     }
     if data.get("bis") or data.get("folge_nutzung"):
-        raise ValueError(
+        raise ResourceInputError(
             "Einzelfallanfragen sind zunächst für genau einen Nutzungstag möglich."
         )
     mode=data.get("mode") or "day"
@@ -75,27 +76,27 @@ def selection_values(data):
         if mode=="hour":
             values["time_from"]=str(data.get("time_from") or "")
             values["time_to"]=str(data.get("time_to") or "")
-            if data.get("block_ids"):raise ValueError("Bitte entweder Stunden oder Zeitblöcke wählen.")
+            if data.get("block_ids"):raise ResourceInputError("Bitte entweder Stunden oder Zeitblöcke wählen.")
         else:
             values["block_ids"]=str(data.get("block_ids") or "")
-            if data.get("time_from") or data.get("time_to"):raise ValueError("Bitte entweder Stunden oder Zeitblöcke wählen.")
+            if data.get("time_from") or data.get("time_to"):raise ResourceInputError("Bitte entweder Stunden oder Zeitblöcke wählen.")
     elif mode!="day" or any(data.get(k) for k in ("time_from","time_to","block_ids")):
-        raise ValueError("Bitte eine gültige Buchungsart wählen.")
+        raise ResourceInputError("Bitte eine gültige Buchungsart wählen.")
     if data.get("price_choice"):
         if data.get("price_choice") not in ("flat","person"):
-            raise ValueError("Bitte eine gültige Preisvariante wählen.")
+            raise ResourceInputError("Bitte eine gültige Preisvariante wählen.")
         values["price_choice"]=data["price_choice"]
     for key in data:
         if str(key).startswith("decision_") or key in policies.DEPOSIT_DECISION_FIELDS:
-            raise ValueError("Preisentscheidungen sind der Verwaltung vorbehalten.")
+            raise ResourceInputError("Preisentscheidungen sind der Verwaltung vorbehalten.")
         if str(key).startswith("extra_"):
             raw = str(data.get(key) or "0")
             if not re.fullmatch(
                 r"extra_[1-9][0-9]{0,18}", str(key)
             ) or not re.fullmatch(r"[0-9]{1,6}", raw):
-                raise ValueError("Ungültige Zusatzleistungsmenge.")
+                raise ResourceInputError("Ungültige Zusatzleistungsmenge.")
             if hasattr(data, "getlist") and len(data.getlist(key)) != 1:
-                raise ValueError("Bitte jede Zusatzleistung genau einmal auswählen.")
+                raise ResourceInputError("Bitte jede Zusatzleistung genau einmal auswählen.")
             values[key] = str(int(raw))
     return values
 
@@ -116,7 +117,7 @@ def available(res):
 
 def build_intent(db, res, data):
     if not available(res):
-        raise ValueError(
+        raise ResourceInputError(
             "Preisangebote sind für diese Ressource derzeit nicht verfügbar."
         )
     values = selection_values(data)
@@ -162,11 +163,11 @@ def verify_intent(db, booking, *, request_at=None):
     if booking.pricing_basis not in ("individual", "rules") or not available(
         booking.resource
     ):
-        raise ValueError("Die Preisregel ist derzeit nicht für Anfragen verfügbar.")
+        raise ResourceInputError("Die Preisregel ist derzeit nicht für Anfragen verfügbar.")
     from . import resource_tariff_proof
     receipt=resource_tariff_proof.current_receipt(booking)
     if receipt is None:
-        raise ValueError("Die Tarifnachweise fehlen oder wurden verändert.")
+        raise ResourceInputError("Die Tarifnachweise fehlen oder wurden verändert.")
     empty_lines = False
     try:
         empty_lines = json.loads(booking.lines_json or "[]") == []
@@ -182,7 +183,7 @@ def verify_intent(db, booking, *, request_at=None):
         or booking.group_ref
         or booking.club_id
     ):
-        raise ValueError("Der unbepreiste Anfragezustand ist nicht mehr eindeutig.")
+        raise ResourceInputError("Der unbepreiste Anfragezustand ist nicht mehr eindeutig.")
     try:
         intent = json.loads(booking.individual_intent_json)
         keys = {"v", "values", "pending_revision", "form_revision", "digest"}
@@ -214,7 +215,7 @@ def verify_intent(db, booking, *, request_at=None):
         ):
             raise ValueError
     except (ValueError, KeyError, TypeError, AttributeError):
-        raise ValueError(
+        raise ResourceInputError(
             "Die Anfrage oder ihre Preisgrundlage wurde geändert. Bitte eine neue Preisanfrage stellen."
         ) from None
     return intent, q
@@ -407,7 +408,7 @@ def verify_offer(db, b, *, allow_accepted=False,request_at=None):
     if b.status != rs.INDIVIDUAL_OFFERED and not (
         allow_accepted and b.status == "requested"
     ):
-        raise ValueError("Es liegt kein aktuelles Preisangebot vor.")
+        raise ResourceInputError("Es liegt kein aktuelles Preisangebot vor.")
     try:
         offer = json.loads(b.individual_offer_json)
         if (
@@ -438,7 +439,7 @@ def verify_offer(db, b, *, allow_accepted=False,request_at=None):
         if reconstructed != draft:
             raise ValueError
     except (ValueError, TypeError, KeyError, AttributeError):
-        raise ValueError(
+        raise ResourceInputError(
             "Das Preisangebot ist nicht mehr aktuell oder der Zeitraum ist nicht verfügbar."
         ) from None
     return offer, q
@@ -448,9 +449,9 @@ def accept_offer(db, b, expected_digest, *, accept_deferred=False):
     accepted_at = utcnow()
     offer, q = verify_offer(db, b, request_at=accepted_at)
     if q.get("deferred_extras") and not accept_deferred:
-        raise ValueError("Bitte die spätere Istkostenfestsetzung ausdrücklich zur Kenntnis nehmen.")
+        raise ResourceInputError("Bitte die spätere Istkostenfestsetzung ausdrücklich zur Kenntnis nehmen.")
     if not secrets.compare_digest(offer["digest"], expected_digest):
-        raise ValueError(
+        raise ResourceInputError(
             "Bitte das aktuelle Preisangebot prüfen und ausdrücklich annehmen."
         )
     acceptance={"offer_digest": offer["digest"],"accepted_at":accepted_at.isoformat()}
@@ -496,7 +497,7 @@ def accepted_quote(db, b):
         if b.individual_verified_at is None or b.individual_verified_at > accepted_at:
             raise ValueError
     except (ValueError, TypeError, KeyError, AttributeError):
-        raise ValueError(
+        raise ResourceInputError(
             "Eine eindeutige Annahme des individuellen Preisangebots fehlt."
         ) from None
     return q

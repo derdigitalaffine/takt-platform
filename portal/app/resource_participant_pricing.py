@@ -3,6 +3,7 @@
 Occupancy is always the total number of humans. Price-counted participants
 and explicitly free categories are distinct; no hidden inferred counts.
 """
+from .resource_input_errors import ResourceInputError
 import re
 
 
@@ -140,34 +141,34 @@ def values_from(data):
 def checked(policy,rule,raw,persons_raw,price_choice):
     provided=values_from(raw or {})
     if not policy:
-        if provided:raise ValueError("Für diese Preisregel sind keine Teilnehmerkategorien vorgesehen.")
+        if provided:raise ResourceInputError("Für diese Preisregel sind keine Teilnehmerkategorien vorgesehen.")
         return None
     cats=policy["categories"]
     fields={prefix(rule)+row["key"]:row for row in cats}
     if set(provided)!=set(fields):
-        raise ValueError("Bitte für jede erforderliche Teilnehmerkategorie die Anzahl einschließlich null angeben; keine fremden Kategorien.")
+        raise ResourceInputError("Bitte für jede erforderliche Teilnehmerkategorie die Anzahl einschließlich null angeben; keine fremden Kategorien.")
     counts={row["key"]:_integer(provided[field]) for field,row in fields.items()}
     if cats:
         total=sum(counts.values())
-        if not 1<=total<=100000:raise ValueError("Bitte eine gültige Gesamtpersonenzahl erfassen.")
+        if not 1<=total<=100000:raise ResourceInputError("Bitte eine gültige Gesamtpersonenzahl erfassen.")
         if persons_raw not in (None,"") and _integer(str(persons_raw))!=total:
-            raise ValueError("Die Gesamtpersonenzahl stimmt nicht mit den angegebenen Teilnehmerkategorien überein.")
+            raise ResourceInputError("Die Gesamtpersonenzahl stimmt nicht mit den angegebenen Teilnehmerkategorien überein.")
         counted=sum(counts[c["key"]] for c in cats if c["mode"]=="counted")
         rate_total=sum(counts[c["key"]]*c["amount_cents"] for c in cats if c["mode"]=="rate")
     else:
         total=_integer(str(persons_raw)) if persons_raw not in ("",None) else None
-        if total is None:raise ValueError("Bitte die Gesamtpersonenzahl ausdrücklich angeben.")
+        if total is None:raise ResourceInputError("Bitte die Gesamtpersonenzahl ausdrücklich angeben.")
         counted=total;rate_total=0
     seen=[]
     for b in policy["bounds"]:
         if b["variant"]!="all" and b["variant"]!=price_choice:continue
         number=total if b["basis"]=="total" else counted if b["basis"]=="counted" else sum(counts[c["key"]] for c in cats if c["mode"] in ("counted","rate")) if b["basis"]=="paid" else counts[b["basis"].split(":",1)[1]]
         if b["min"] is not None and number<b["min"] or b["max"] is not None and number>b["max"]:
-            raise ValueError(f'Belegte Teilnehmergrenze nicht eingehalten ({b["source_locator"]}).')
+            raise ResourceInputError(f'Belegte Teilnehmergrenze nicht eingehalten ({b["source_locator"]}).')
         seen.append(b|{"checked_count":number})
     sup=policy["supervision"]
     if sup and counts[sup["supervised"]]>counts[sup["supervisor"]]*sup["max_per_supervisor"]:
-        raise ValueError(f'Belegte Aufsichtsrelation nicht eingehalten ({sup["source_locator"]}).')
+        raise ResourceInputError(f'Belegte Aufsichtsrelation nicht eingehalten ({sup["source_locator"]}).')
     return {"policy":policy,"total":total,"counted":counted,"category_rates_cents":rate_total,
             "all_exempt":bool(cats and total>0 and all(counts[c["key"]]==0 for c in cats if c["mode"]!="exempt")),
             "counts":[c|{"count":counts[c["key"]],"field":prefix(rule)+c["key"]} for c in cats],

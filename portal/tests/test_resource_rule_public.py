@@ -204,3 +204,31 @@ def test_rule_pricing_upgrade_preserves_legacy_defaults(tmp_path, monkeypatch):
             assert "pricing_basis" in {r.name for r in conn.execute(text("PRAGMA table_info(resource_bookings)"))}
     finally:
         legacy.dispose()
+
+
+def test_public_rule_quote_and_preview_hide_unexpected_exception_details(matrix, monkeypatch):
+    from app.resource_input_errors import ResourceInputError
+    _, selection = setup_public(matrix)
+    rid, slug = matrix[:2]
+    with client() as c:
+        data = selection | {"csrf": csrf_of(c.get(f"/r/{slug}").text), "action": "preview"}
+        # Ordinary validation still gives concrete, useful feedback.
+        invalid = c.post(f"/r/{slug}/quote", data=data | {"am": "not-a-date"})
+        assert invalid.status_code == 422
+        assert invalid.json()["errors"] == ["Bitte ein gültiges Datum wählen."]
+        sentinel = "PRIVATE-DB-DETAIL /internal/path/secret"
+        def unexpected(*args, **kwargs):
+            raise ValueError(sentinel)
+        monkeypatch.setattr(rules, "quote_rule_booking", unexpected)
+        for endpoint in ("quote", "book"):
+            rejected = c.post(f"/r/{slug}/{endpoint}", data=data)
+            assert rejected.status_code == 422
+            assert sentinel not in rejected.text and "sicher geprüft" in rejected.text
+        def expected(*args, **kwargs):
+            raise ResourceInputError("Bitte den gewählten Zeitraum prüfen.")
+        monkeypatch.setattr(rules, "quote_rule_booking", expected)
+        for endpoint in ("quote", "book"):
+            rejected = c.post(f"/r/{slug}/{endpoint}", data=data)
+            assert rejected.status_code == 422 and "Bitte den gewählten Zeitraum prüfen." in rejected.text
+    with SessionLocal() as db:
+        assert db.scalar(select(ResourceBooking.id).where(ResourceBooking.resource_id == rid)) is None

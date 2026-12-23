@@ -12,6 +12,7 @@ from hashlib import sha256
 
 from . import resources as rs
 from .config import settings
+from .resource_input_errors import ResourceInputError
 from .db import utcnow
 
 MAX_FILES = 3
@@ -35,19 +36,19 @@ def required(b):
 async def validate_uploads(files, *, mandatory):
     if not mandatory:
         if files:
-            raise ValueError("Für den gewählten Tarif ist kein Nachweis vorgesehen.")
+            raise ResourceInputError("Für den gewählten Tarif ist kein Nachweis vorgesehen.")
         return
     if not 1 <= len(files) <= MAX_FILES:
-        raise ValueError("Bitte einen bis drei Nachweise für diesen Tarif hochladen.")
+        raise ResourceInputError("Bitte einen bis drei Nachweise für diesen Tarif hochladen.")
     for f in files:
         size = 0
         while chunk := await f.read(1024 * 1024):
             size += len(chunk)
             if size > MAX_BYTES:
-                raise ValueError("Jeder Nachweis darf höchstens 10 MB groß sein.")
+                raise ResourceInputError("Jeder Nachweis darf höchstens 10 MB groß sein.")
         await f.seek(0)
         if not size:
-            raise ValueError("Ein leerer Nachweis kann nicht berücksichtigt werden.")
+            raise ResourceInputError("Ein leerer Nachweis kann nicht berücksichtigt werden.")
 
 
 def paper_from_form(data,*,mandatory):

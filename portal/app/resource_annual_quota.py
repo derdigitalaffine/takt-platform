@@ -3,6 +3,7 @@
 The grant records the verified prior OFF-portal use, never assumed zero. Pending
 requests reserve one event; their ordinary booking lifecycle determines release.
 """
+from .resource_input_errors import ResourceInputError
 import json
 from hashlib import sha256
 from datetime import date, datetime
@@ -106,21 +107,21 @@ def consumed(db,grant,exclude_id=None):
 
 def checked(db,res,policy,club,first,last,*,exclude_id=None):
     if not club or not club.active or club.pending:
-        raise ValueError("Freikontingente stehen nur einem bestätigten, berechtigten Vereinskonto zur Verfügung.")
+        raise ResourceInputError("Freikontingente stehen nur einem bestätigten, berechtigten Vereinskonto zur Verfügung.")
     from . import res_clubs
     billing=res_clubs.billing_proof(res,club)["billing"]
     if first.year!=last.year:
-        raise ValueError("Ein Jahresfreikontingent kann nicht über einen Jahreswechsel hinweg beantragt werden.")
+        raise ResourceInputError("Ein Jahresfreikontingent kann nicht über einen Jahreswechsel hinweg beantragt werden.")
     options=policy_options(db,res,first.year)
     if policy["key"] not in options or options[policy["key"]]["allowance"]!=policy["allowance"]:
-        raise ValueError("Widersprüchliche oder veraltete Jahreskontingent-Regeln. Bitte die Verwaltung kontaktieren.")
+        raise ResourceInputError("Widersprüchliche oder veraltete Jahreskontingent-Regeln. Bitte die Verwaltung kontaktieren.")
     grant=db.scalar(select(ResourceAnnualQuota).where(ResourceAnnualQuota.resource_id==res.id,
           ResourceAnnualQuota.club_id==club.id,ResourceAnnualQuota.quota_key==policy["key"],ResourceAnnualQuota.year==first.year))
     if grant is None or grant.allowance!=policy["allowance"]:
-        raise ValueError("Der Jahresbestand und die Vereinsberechtigung sind noch nicht bestätigt.")
+        raise ResourceInputError("Der Jahresbestand und die Vereinsberechtigung sind noch nicht bestätigt.")
     used=consumed(db,grant,exclude_id)
     if used>=grant.allowance:
-        raise ValueError("Das belegte Jahresfreikontingent ist ausgeschöpft. Bitte einen anderen Tarif ausdrücklich wählen.")
+        raise ResourceInputError("Das belegte Jahresfreikontingent ist ausgeschöpft. Bitte einen anderen Tarif ausdrücklich wählen.")
     # Do NOT bind dynamic usage counts to the historical quote. Later valid
     # reservations must not invalidate an already timely reserved event.
     digest=sha256(json.dumps((grant.id,grant.resource_id,grant.club_id,grant.quota_key,
