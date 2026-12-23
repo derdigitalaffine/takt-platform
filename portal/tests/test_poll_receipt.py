@@ -50,7 +50,8 @@ def test_public_vote_has_durable_success_and_own_results_after_closing(appointme
     assert "Deine Teilnahme wurde gespeichert." in page.text
     assert "Deine gespeicherten Terminwünsche" in page.text
     assert "Teamtag" in page.text
-    assert "Link kopieren" in page.text
+    assert "Persönlichen Link kopieren" in page.text
+    assert "Öffentlichen Umfragelink kopieren" in page.text
     assert "/meine-umfragen" in page.text
     with SessionLocal() as db:
         poll = db.get(Poll, poll_id)
@@ -79,14 +80,24 @@ def test_account_revisiting_public_link_without_cookie_cannot_duplicate_response
     assert first.status_code in (302, 303)
     fresh_browser = login("admin@example.org", "admin-passwort-123")
     seen = fresh_browser.get(f"/t/{TOKEN}")
-    assert seen.status_code == 303
-    assert seen.headers["location"].startswith("/t/p/")
-    personal = fresh_browser.get(seen.headers["location"])
+    # Keep the shareable URL public, even if an account has already answered.
+    assert seen.status_code == 200
+    assert 'href="' + first.headers["location"] + '"' in seen.text
+    assert "Eigene Teilnahme öffnen" in seen.text
+    assert "Deine Teilnahme wurde gespeichert" not in seen.text
+    # A stale public form may not edit the existing participant.
+    post = fresh_browser.post(f"/t/{TOKEN}", data={
+        "csrf": csrf_of(seen.text), "name": "Tester", "o_" + str(opt): "no"})
+    assert post.status_code == 409
+    with SessionLocal() as db:
+        initial = db.scalar(select(PollParticipant).where(PollParticipant.poll_id == poll_id))
+        assert initial.answers[str(opt)] == "yes"
+    personal = fresh_browser.get(first.headers["location"])
     assert personal.status_code == 200
     assert "Deine Teilnahme wurde gespeichert" in personal.text
-    post = fresh_browser.post(f"/t/{TOKEN}", data={
+    post = fresh_browser.post(first.headers["location"], data={
         "csrf": csrf_of(personal.text), "name": "Tester", "o_" + str(opt): "no"})
-    assert post.status_code in (302, 303)
+    assert post.status_code == 303
     with SessionLocal() as db:
         count = db.scalar(select(func.count(PollParticipant.id)).where(
             PollParticipant.poll_id == poll_id))

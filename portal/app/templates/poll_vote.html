@@ -29,6 +29,23 @@
   {% endif %}
   {% if error %}<div class="alert alert-danger"><i class="fa-solid fa-circle-exclamation me-1"></i>{{ error }}</div>{% endif %}
 
+  {% if not participant and resume_path %}
+  <div class="card mb-3"><div class="card-body">
+    <h2 class="h5 mb-2">{% if account_exists %}Teilnahme mit deinem Portal-Konto{% else %}Schon einmal teilgenommen?{% endif %}</h2>
+    <p class="small text-secondary mb-2">{% if account_exists %}Für dieses Konto gibt es bereits eine Teilnahme. Öffne sie, um deine Angaben zu prüfen oder zu ändern.{% else %}Auf diesem Gerät wurde bereits eine Teilnahme gespeichert. Öffne sie nur, wenn es deine eigene Antwort ist; für eine andere Person beginne unten eine neue Teilnahme.{% endif %}</p>
+    <a class="btn btn-outline-primary" href="{{ resume_path }}">Eigene Teilnahme öffnen</a>
+    {% if account_exists and is_open %}<a class="btn btn-outline-secondary" href="{{ public_path }}?gast=1">Als andere Person neu teilnehmen</a>{% endif %}
+  </div></div>
+  {% endif %}
+
+  {% if participant and is_open %}
+  <div class="alert alert-info" role="note">Du bearbeitest die persönliche Teilnahme von <strong>{{ participant.name }}</strong>. {% if public_path %}Bist du eine andere Person? <a href="{{ public_path }}?gast=1" class="alert-link">Neue Teilnahme beginnen</a>. <a href="{{ public_path }}" class="alert-link">Öffentlicher Link zum Teilen</a>.{% else %}Der öffentliche Link ist abgeschaltet. Bitte gib den persönlichen Bearbeitungslink nicht weiter.{% endif %}</div>
+  {% endif %}
+
+  {% if not participant and member and not account_exists and is_open %}
+  <p class="small text-secondary">Du nimmst mit deinem Portal-Konto teil. <a href="{{ public_path }}?gast=1">Als andere Person teilnehmen</a>.</p>
+  {% endif %}
+
   {% if participant and participant.answered_at %}
   <section class="card mb-3 border-success border-2" id="teilnahme-bestaetigung" aria-labelledby="poll-confirmation-title">
     <div class="card-body">
@@ -64,11 +81,12 @@
         <a class="btn btn-sm btn-outline-success" href="/t/p/{{ participant.edit_token }}/termin.ics"><i class="fa-solid fa-calendar-plus me-1" aria-hidden="true"></i>In Kalender übernehmen</a>
       </div>
       {% endif %}
-      <div class="small text-secondary mb-2">Mit deinem persönlichen Link kannst du diesen Teilnahmestatus auch später erneut aufrufen – selbst wenn die Umfrage geschlossen ist. Bitte gib den Link nicht an andere weiter.</div>
+      <div class="small text-secondary mb-2">Mit deinem persönlichen Bearbeitungslink kannst du diesen Teilnahmestatus auch später erneut aufrufen – selbst wenn die Umfrage geschlossen ist. Bitte gib den persönlichen Link nicht an andere weiter. {% if public_path %}<a href="{{ public_path }}">Öffentlicher Umfragelink zum Teilen</a>.{% endif %}</div>
       <div class="input-group mb-2">
         <input class="form-control form-control-sm" readonly id="poll-personal-url" value="{{ personal_url }}" aria-label="Persönlicher Link zur Teilnahme">
-        <button class="btn btn-sm btn-outline-primary" type="button" data-copy="#poll-personal-url"><i class="fa-regular fa-copy me-1" aria-hidden="true"></i>Link kopieren</button>
+        <button class="btn btn-sm btn-outline-secondary" type="button" data-copy="#poll-personal-url"><i class="fa-regular fa-copy me-1" aria-hidden="true"></i>Persönlichen Link kopieren</button>
       </div>
+      {% if public_url %}<button class="btn btn-sm btn-outline-primary mb-2" type="button" data-copy-text="{{ public_url }}"><i class="fa-regular fa-share-from-square me-1" aria-hidden="true"></i>Öffentlichen Umfragelink kopieren</button>{% endif %}
       {% if member and participant.user_id == member.id %}
       <a class="btn btn-sm btn-outline-secondary" href="/meine-umfragen"><i class="fa-solid fa-clipboard-check me-1" aria-hidden="true"></i>Meine Umfragen</a>
       {% endif %}
@@ -84,7 +102,7 @@
   <p class="small text-secondary"><i class="fa-solid fa-eye-slash me-1"></i>Verdeckte Umfrage: Die Antworten der anderen sind nicht sichtbar.</p>
   {% endif %}
 
-  {% if own_suggestions or can_suggest %}
+  {% if own_suggestions or (can_suggest and not account_exists) %}
   <section class="card mb-4" id="eigene-vorschlaege">
     <div class="card-header fw-semibold"><i class="fa-solid fa-calendar-plus me-2"></i>Eigene Terminvorschläge</div>
     <div class="card-body">
@@ -96,10 +114,11 @@
           {% if suggestion.status == 'pending' %}<span class="badge text-bg-warning">Wartet auf Freigabe</span>{% elif suggestion.status == 'approved' %}<span class="badge text-bg-success">Freigegeben{% if not suggestion.option_id %} (nicht mehr in Auswahl){% endif %}</span>{% else %}<span class="badge text-bg-secondary">Abgelehnt</span>{% endif %}
         </li>{% endfor %}
       </ul>{% endif %}
-      {% if can_suggest %}
+      {% if can_suggest and not account_exists %}
       <p class="small text-secondary">{% if poll.approve_suggestions %}Ihr Vorschlag wird erst nach Prüfung durch die planende Person zur Abstimmung gestellt.{% else %}Ihr Vorschlag steht unmittelbar allen Teilnehmenden zur Auswahl.{% endif %} Ihre bisherigen Antworten bleiben unverändert.</p>
       <form method="post" action="{{ action }}/suggest">
         <input type="hidden" name="csrf" value="{{ csrf }}">
+        {% if guest_mode %}<input type="hidden" name="as_guest" value="1">{% endif %}
         <div class="d-none" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></div>
         <div class="row g-2">
           {% if not participant %}
@@ -119,13 +138,14 @@
   </section>
   {% endif %}
 
-  {% if is_open %}
+  {% if is_open and not account_exists %}
   {% set mine = participant.answers if participant else {} %}
   <form method="post" action="{{ action }}" class="card mb-5">
     <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if guest_mode %}<input type="hidden" name="as_guest" value="1">{% endif %}
     <input type="hidden" name="shown_options" value="{{ poll.options|map(attribute='id')|join(',') }}">
     <div class="d-none" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></div>
-    <div class="card-header fw-semibold">{{ 'Ihre Antwort ändern' if participant and participant.answered_at else 'Ihre Antwort' }}</div>
+    <div class="card-header fw-semibold">{{ 'Ihre Antwort ändern' if participant and participant.answered_at else 'Neue Teilnahme' if not participant else 'Ihre Antwort' }}</div>
     <div class="card-body">
       <div class="row g-3 mb-3">
         <div class="col-md-6"><label class="form-label" for="pn">Ihr Name</label>
@@ -133,6 +153,10 @@
         <div class="col-md-6"><label class="form-label" for="pe">E-Mail {% if not poll.require_email %}<span class="text-secondary">(optional, für die Terminbestätigung)</span>{% endif %}</label>
           <input class="form-control" id="pe" name="email" type="email" maxlength="255" value="{{ participant.email if participant else (member.email if member else '') }}" autocomplete="email" {% if poll.require_email and not (participant and participant.email) %}required{% endif %}></div>
       </div>
+      {% if participant and participant.answered_at %}<div class="form-check mb-3">
+        <input class="form-check-input" type="checkbox" name="correct_identity" value="1" id="poll-correct-identity">
+        <label class="form-check-label small" for="poll-correct-identity">Ich korrigiere den Namen oder die E-Mail meiner eigenen Teilnahme.</label>
+      </div>{% endif %}
       {% if not poll.single_choice %}<div class="d-flex flex-wrap gap-2 mb-2 small"><span class="text-secondary">Für alle Termine:</span>
         <button type="button" class="btn btn-sm btn-outline-success py-0" data-poll-all="yes"><i class="fa-solid fa-check me-1"></i>Ja</button>
         {% if poll.allow_maybe %}<button type="button" class="btn btn-sm btn-outline-warning py-0" data-poll-all="maybe"><i class="fa-solid fa-question me-1"></i>Wenn nötig</button>{% endif %}

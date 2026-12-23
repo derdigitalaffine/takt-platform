@@ -418,7 +418,7 @@ def form_report(db, form) -> bytes:
 
 def poll_report(db, poll) -> bytes:
     answered = [p for p in poll.participants if p.answered_at]
-    invited = [p for p in poll.participants if p.invited_at]
+    invited = [p for p in poll.participants if p.invited_at and not p.retired_at]
     completed_invites = [p for p in invited if p.answered_at]
     counts = pl.tally(poll)
     final_label = pl.option_parts(poll.final_option)["label"] if poll.final_option else ""
@@ -426,6 +426,7 @@ def poll_report(db, poll) -> bytes:
         ("Umfrageart", "Terminumfrage"),
         ("Abgestimmt", str(len(answered)) + " Personen"),
         ("Eingeladen", str(len(invited)) + " Personen" if invited else "Öffentlicher Zugang"),
+        ("Verteiler", f"{len(poll.distributions)} Adresse(n), kein individueller Rücklauf" if poll.distributions else None),
         ("Rücklauf Einladungen", str(len(completed_invites)) + " von " + str(len(invited))
          if invited else None),
         ("Veranstaltungsort", poll.location),

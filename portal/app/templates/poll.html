@@ -147,18 +147,50 @@
     {% endif %}
   </div></div></div>
 
-  <div class="col-12 col-xxl-6" id="einladen"><div class="card h-100"><div class="card-header"><i class="fa-solid fa-user-plus me-2"></i>Teilnehmende hinzufügen</div><div class="card-body">
+  <div class="col-12 col-xxl-6" id="einladen"><div class="card h-100"><div class="card-header"><i class="fa-solid fa-user-plus me-2"></i>Teilnehmende oder Verteiler hinzufügen</div><div class="card-body">
     <form method="post" action="/polls/{{ poll.id }}/invite" class="row g-3">
       <input type="hidden" name="csrf" value="{{ csrf }}">
+      <fieldset class="col-12">
+        <legend class="form-label fw-semibold">Einladungsart</legend>
+        <div class="form-check border rounded-3 p-3 ps-5 mb-2">
+          <input class="form-check-input" type="radio" name="invite_mode" id="poll-invite-personal" value="personal" checked>
+          <label class="form-check-label" for="poll-invite-personal"><strong>Persönliche Einzel-Einladungen</strong><span class="d-block small text-secondary">Jede ausgewählte Person erhält einen eigenen Bearbeitungslink. Nur an eine einzelne Person adressieren.</span></label>
+        </div>
+        <div class="form-check border rounded-3 p-3 ps-5">
+          <input class="form-check-input" type="radio" name="invite_mode" id="poll-invite-distribution" value="distribution" {% if poll.published_at and not public_url %}disabled{% endif %}>
+          <label class="form-check-label" for="poll-invite-distribution"><strong>Verteiler / öffentlicher Teilnahmelink</strong><span class="d-block small text-secondary">Alle Adressen erhalten denselben öffentlichen Link. Jede Person antwortet separat; der Verteiler selbst zählt nicht als Teilnehmer.</span></label>
+        </div>
+        {% if poll.published_at and not public_url %}<div class="form-text">Für Verteiler zuerst den öffentlichen Link bewusst freischalten.</div>{% endif %}
+      </fieldset>
       <div class="col-md-6"><label class="form-label" for="iu">Benutzer:innen</label>
         <select class="form-select js-select" id="iu" name="users" multiple data-search="1">{% for u in users %}<option value="{{ u.id }}">{{ u.name }} ({{ u.email }})</option>{% endfor %}</select></div>
       <div class="col-md-6"><label class="form-label" for="ig">Gruppen</label>
         <select class="form-select js-select" id="ig" name="groups" multiple data-search="1">{% for g in groups %}<option value="{{ g.id }}">{{ g.name }} ({{ g.members | length }})</option>{% endfor %}</select></div>
-      <div class="col-12"><label class="form-label" for="ie">Gäste (E-Mail-Adressen)</label><input class="js-emails" id="ie" name="emails" placeholder="Adressen eintippen oder einfügen"></div>
-      <div class="col-12"><button class="btn btn-primary" type="submit"><i class="fa-solid fa-user-plus me-1"></i>{{ 'Hinzufügen und einladen' if is_open else 'Teilnehmende hinzufügen' }}</button>
-        <div class="form-text mt-2">{% if is_open %}Jede Person bekommt bei eingerichtetem Mailversand einen persönlichen Link.{% else %}<i class="fa-solid fa-circle-info me-1" aria-hidden="true"></i>Teilnehmende werden zunächst vorgemerkt. Danach oben <strong>Teilnahme freischalten</strong>, um die Einladungen zu versenden.{% endif %}</div></div>
+      <div class="col-12"><label class="form-label" for="ie">E-Mail-Adressen (Einzelpersonen oder Verteiler)</label><input class="js-emails" id="ie" name="emails" placeholder="Adressen eintippen oder einfügen"></div>
+      <div class="col-12"><button class="btn btn-primary" type="submit"><i class="fa-solid fa-user-plus me-1"></i>{{ 'Hinzufügen und einladen' if is_open else 'Einladungen vormerken' }}</button>
+        <div class="form-text mt-2">{% if is_open %}Bei eingerichtetem Mailversand werden Einladungen entsprechend der gewählten Einladungsart vorgemerkt.{% else %}<i class="fa-solid fa-circle-info me-1" aria-hidden="true"></i>Einzelpersonen und Verteiler werden zunächst vorgemerkt. Danach oben <strong>Teilnahme freischalten</strong>, um die Einladungen zu versenden.{% endif %}</div></div>
     </form>
   </div></div></div>
+  {% endif %}
+
+  {% if level >= 2 %}
+  <div class="col-12" id="verteiler"><div class="card">
+    <div class="card-header fw-semibold"><i class="fa-solid fa-envelope-open-text me-2" aria-hidden="true"></i>Verteiler mit öffentlichem Link ({{ poll.distributions|length }})</div>
+    <div class="card-body">
+      <p class="small text-secondary">Verteiler werden nicht als Teilnehmende oder offene Antworten gezählt. Einzelne Antworten gehen unabhängig ein. Eine erneute Einladung erreicht die gesamte Liste, auch Personen, die bereits abgestimmt haben.</p>
+      {% if poll.distributions %}
+      <div class="list-group list-group-flush">
+      {% for target in poll.distributions %}<div class="list-group-item px-0 d-flex flex-wrap gap-2 justify-content-between align-items-center">
+        <div class="text-break"><strong>{{ target.email }}</strong><div class="small text-secondary">{% if target.invited_at %}Letzter Versand vorgemerkt: {{ target.invited_at | local }}{% else %}Noch kein Versand vorgemerkt{% endif %}</div></div>
+        <div class="d-flex flex-wrap gap-2">
+          {% if is_open and public_url %}<form method="post" action="{{ base }}/distributions/{{ target.id }}/resend"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn btn-outline-primary btn-sm" data-confirm-title="Öffentliche Einladung erneut senden?" data-confirm="Die gesamte Verteileradresse erhält einen öffentlichen Link. Vorhandene Antworten bleiben unverändert."><i class="fa-regular fa-paper-plane me-1"></i>Erneut einladen</button></form>{% endif %}
+          {% if level >= 3 %}<form method="post" action="{{ base }}/distributions/{{ target.id }}/delete"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn btn-outline-danger btn-sm" data-confirm-title="Verteiler entfernen?" data-confirm="Die Adresse wird entfernt. Der öffentliche Link und bisherige Antworten bleiben erhalten."><i class="fa-regular fa-trash-can me-1"></i>Entfernen</button></form>{% endif %}
+        </div>
+      </div>{% endfor %}
+      </div>
+      {% else %}<p class="mb-0 text-secondary">Noch keine Verteileradresse hinzugefügt.</p>{% endif %}
+    </div>
+  </div></div>
   {% endif %}
 
   <div class="col-12" id="teilnehmende"><div class="card"><div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
@@ -170,11 +202,23 @@
     <thead><tr><th>Name</th><th>E-Mail</th><th>Status</th><th class="no-sort col-actions"></th></tr></thead>
     <tbody>{% for p in poll.participants %}
       <tr><td data-label="Name">{{ p.name }}</td><td data-label="E-Mail" class="small">{{ p.email }}</td>
-        <td data-label="Status">{% if p.answered_at %}<span class="badge text-bg-success">geantwortet {{ p.answered_at | local('%d.%m. %H:%M') }}</span>{% else %}{% if not poll.published_at or (not is_open and not p.invited_at) %}<span class="badge text-bg-secondary">vorgemerkt</span>{% else %}<span class="badge text-bg-warning">offen</span>{% if not p.invited_at %} <span class="small text-secondary">Einladung noch nicht versendet</span>{% endif %}{% endif %}{% if p.reminded_at %} <span class="small text-secondary">erinnert {{ p.reminded_at | local('%d.%m.') }}</span>{% endif %}{% endif %}</td>
+        <td data-label="Status">{% if p.retired_at %}<span class="badge text-bg-secondary">Persönlicher Link zurückgezogen</span>{% if p.answered_at %}<div class="small text-secondary">Vorhandene Antwort erhalten ({{ p.answered_at | local('%d.%m. %H:%M') }})</div>{% endif %}{% elif p.answered_at %}<span class="badge text-bg-success">geantwortet {{ p.answered_at | local('%d.%m. %H:%M') }}</span>{% else %}{% if not poll.published_at or (not is_open and not p.invited_at) %}<span class="badge text-bg-secondary">vorgemerkt</span>{% else %}<span class="badge text-bg-warning">offen</span>{% if not p.invited_at %} <span class="small text-secondary">Einladung noch nicht versendet</span>{% endif %}{% endif %}{% if p.reminded_at %} <span class="small text-secondary">erinnert {{ p.reminded_at | local('%d.%m.') }}</span>{% endif %}{% endif %}</td>
         <td class="col-actions" data-label="Aktionen"><div class="d-inline-flex gap-1">
-          {% if level >= 2 and poll.published_at %}<button class="btn btn-sm btn-outline-secondary" type="button" data-copy-text="{{ personal_link(p) }}" title="Persönlichen Link kopieren" aria-label="Link kopieren"><i class="fa-regular fa-copy"></i></button>{% endif %}
+          {% if level >= 2 and poll.published_at and not p.retired_at %}<button class="btn btn-sm btn-outline-secondary" type="button" data-copy-text="{{ personal_link(p) }}" title="Persönlichen Link kopieren" aria-label="Link kopieren"><i class="fa-regular fa-copy"></i></button>{% endif %}
           {% if level >= 3 %}<form method="post" action="/polls/{{ poll.id }}/participants/{{ p.id }}/delete"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn btn-sm btn-outline-danger" data-confirm-title="{{ p.name }} entfernen?" data-confirm="Die Antworten dieser Person werden gelöscht." title="Entfernen" aria-label="Entfernen"><i class="fa-regular fa-trash-can"></i></button></form>{% endif %}
-        </div></td></tr>
+        </div>
+        {% if level >= 3 and not p.retired_at and (not poll.published_at or public_url) %}
+        <details class="mt-2 text-start">
+          <summary class="small text-primary">Als Verteiler umstellen</summary>
+          <form method="post" action="{{ base }}/participants/{{ p.id }}/to-distribution" class="mt-2">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <label class="form-label small" for="distribution-email-{{ p.id }}">Ursprüngliche Verteileradresse</label>
+            <input class="form-control form-control-sm mb-2" type="email" name="email" id="distribution-email-{{ p.id }}" required maxlength="255" value="{{ p.email if not p.answered_at else '' }}">
+            <p class="small text-secondary">Der alte persönliche Link wird ungültig. Eine vorhandene Antwort und Vorschläge bleiben erhalten; bereits überschriebene Daten werden nicht wiederhergestellt.</p>
+            <button type="submit" class="btn btn-outline-primary btn-sm" data-confirm-title="Persönlichen Link zurückziehen und Verteiler einrichten?" data-confirm="Achten Sie auf die ursprüngliche Verteileradresse. Der alte Bearbeitungslink gilt nicht mehr. Bei geöffneter Umfrage wird der öffentliche Link zum Versand vorgemerkt.">Umstellen{% if is_open %} und einladen{% endif %}</button>
+          </form>
+        </details>{% endif %}
+        </td></tr>
     {% endfor %}</tbody>
   </table>
   {% else %}<p class="text-secondary mb-0">Noch niemand dabei.</p>{% endif %}

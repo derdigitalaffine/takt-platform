@@ -174,3 +174,34 @@ Anonymitätszusage abgeleitet werden.
 4. Nach bestandenem PR-Merge Deployment gesondert ausführen; Merge bedeutet
    noch keine produktive Aktivierung. Bei Rollback vorherigen Anwendungsstand
    deployen; dieses Inkrement hat keine Datenschemamigration.
+
+## P0-Hotfix: persönliche Einladungen und Verteilerziele (Terminumfrage)
+
+Verteileradressen sind keine Teilnehmenden. `poll_distributions` speichert pro
+Terminumfrage kanonische Einladungsempfänger und Zeitpunkt der
+Versandvormerkung; der Antwortbestand bleibt in `poll_participants`. Die
+Verteilereinladung verwendet ausschließlich den öffentlichen Link, niemals
+einen persönlichen Bearbeitungstoken. Individueller Rücklauf und Erinnerungen
+werden weiterhin nur aus persönlichen Teilnahmen gerechnet; Verteileradressen
+werden nie als individuelles Ziel für persönliche Links oder Meeting-Einladungen
+verwendet.
+
+Die Umstellung einer vorhandenen persönlichen Einladung ist eine explizite,
+berechtigungsgeschützte Verwaltungsaktion. Der alte Bearbeitungstoken wird
+ersetzt und der Teilnehmerdatensatz als zurückgezogen markiert. Bestehende
+Antworten und Vorschläge bleiben historisch erhalten; eine Wiederherstellung
+bereits überschriebener Antworten wird nicht behauptet. Alte noch ausstehende,
+eindeutig verknüpfte persönliche Einladungsmails werden verworfen. Der Worker
+prüft beim Versand von Verteiler-Einladungen weiterhin die aktuelle Adresse,
+den öffentlichen Link und den Teilnahmezustand. Ein bereits versandter Link
+lässt sich nicht zurückrufen, berechtigt aber nach der Umstellung nicht mehr zur
+Bearbeitung. Es gibt keine automatische Verteilerfreischaltung oder
+erneute Veröffentlichung durch die Umstellung.
+
+Additive Schemaänderung: neue Tabelle und nullable `poll_participants.retired_at`;
+vorhandene Antworten bleiben bytegleich. Vor Deployment Backup und nach Update
+Fachprobe durchführen. Ein Rückfall ohne Schema-Rückfall ist bei nicht genutzter
+Verteilerfunktion möglich; nach Umstellungen nicht einfach ältere Versionen mit
+aktiven Einladungen oder Mail-Worker starten, weil sie das Rückzugsmerkmal noch
+nicht berücksichtigen. Neue/alte Zustände fachlich abstimmen und gesicherte
+Bestände bzw. einen korrigierten Stand verwenden. Keine PostgreSQL-Umstellung.

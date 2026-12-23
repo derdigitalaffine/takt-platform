@@ -77,7 +77,7 @@ def collect(db, user, modules: set[str]) -> list[dict]:
             joinedload(PollParticipant.poll)).where(
             or_(PollParticipant.user_id == user.id,
                 and_(PollParticipant.invited_at.is_not(None), PollParticipant.email == user.email)),
-            Poll.published_at.is_not(None))))
+            PollParticipant.retired_at.is_(None), Poll.published_at.is_not(None))))
         for p in people:
             poll = p.poll
             available = pl.is_open(poll)

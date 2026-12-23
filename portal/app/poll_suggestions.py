@@ -19,7 +19,7 @@ def lock(db, poll):
     db.execute(update(Poll).where(Poll.id == poll.id).values(updated_at=Poll.updated_at),
                execution_options={"synchronize_session": False})
     db.refresh(poll)
-    db.expire(poll, ["options", "participants"])
+    db.expire(poll, ["options", "participants", "distributions"])
 
 
 def available(poll):
@@ -126,7 +126,8 @@ def submit(db, poll, person, data, *, locked=False):
     # The personal link proves participation; deleted participants cannot submit.
     if not available(poll) or not poll.allow_suggestions:
         raise HTTPException(409, "Für diese Umfrage können keine Termine vorgeschlagen werden.")
-    if person is None or person.poll_id != poll.id or db.get(PollParticipant, person.id, populate_existing=True) is None:
+    current = db.get(PollParticipant, person.id, populate_existing=True) if person is not None else None
+    if current is None or current.poll_id != poll.id or current.retired_at:
         raise HTTPException(403, "Bitte zuerst an der Umfrage teilnehmen.")
     row = validate(data)
     k = key(row, poll.duration_minutes)

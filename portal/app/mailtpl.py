@@ -285,6 +285,17 @@ TEMPLATES: dict[str, dict] = {
                  "Zur Abstimmung (persönlicher Link, Ihre Antwort lässt sich später ändern):\n{link}\n\n"
                  "{frist}\n\n{fusszeile}"),
     },
+    "poll_distribution_invite": {
+        "group": "Terminumfragen", "label": "Einladung an einen Verteiler (öffentlicher Link)",
+        "vars": _POLL_VARS,
+        "subject": "Terminumfrage: {titel}",
+        "body": ("Guten Tag,\n\n"
+                 "{absender} sucht einen Termin für „{titel}“ ({vorschlaege} Vorschläge).\n\n"
+                 "{beschreibung}\n\n"
+                 "Dieser öffentliche Link ist für alle Empfänger bestimmt. Jede Person kann eine eigene Antwort abgeben:\n"
+                 "{link}\n\n{frist}\n\n"
+                 "Nach der Teilnahme erhält jede Person einen eigenen Bearbeitungslink. Bitte nicht weitergeben.\n\n{fusszeile}"),
+    },
     "poll_reminder": {
         "group": "Terminumfragen", "label": "Erinnerung zur Terminumfrage",
         "vars": _POLL_VARS,
