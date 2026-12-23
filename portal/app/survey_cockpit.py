@@ -81,8 +81,8 @@ def collect(db, user, modules: set[str]) -> list[dict]:
         pids = list(polls)
         invited = _group_counts(
             db, PollParticipant, PollParticipant.poll_id, pids,
-            func.count(PollParticipant.invited_at),
-            func.sum(case((and_(PollParticipant.invited_at.is_not(None),
+            func.sum(case((and_(PollParticipant.invited_at.is_not(None), PollParticipant.retired_at.is_(None)), 1), else_=0)),
+            func.sum(case((and_(PollParticipant.invited_at.is_not(None), PollParticipant.retired_at.is_(None),
                                 PollParticipant.answered_at.is_not(None)), 1), else_=0)),
             func.count(PollParticipant.answered_at))
         for poll in polls.values():

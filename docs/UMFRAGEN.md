@@ -79,3 +79,36 @@ persönlichen Teilnahmelink. Bereits gespeicherte Antworten bleiben unverändert
   Umfragen sowie nicht autorisierte Freigaben werden zurückgewiesen.
   Neu hinzugekommene Termine bleiben bei parallelen Bearbeitungen erhalten;
   alte Stimmen werden nicht um fiktive Ja- oder Nein-Antworten ergänzt.
+
+## Terminumfragen an Einzelpersonen und Verteiler versenden
+
+Unter **Teilnahme → Teilnehmende oder Verteiler hinzufügen** gibt es zwei
+Einladungsarten, auch bei einer bereits bestehenden Umfrage:
+
+- **Persönliche Einzel-Einladungen:** Jede ausgewählte Person erhält ihren
+  eigenen Bearbeitungslink. Damit kann sie bis zum Ende ihre Antwort ändern.
+  Den persönlichen Link nicht an eine Verteileradresse senden oder weitergeben.
+- **Verteiler / öffentlicher Teilnahmelink:** Jede ausgewählte Adresse erhält
+  denselben öffentlichen Link; die Adresse zählt nicht als Person und nicht als
+  offene Antwort. Jedes Mitglied des Verteilers gibt eine eigene Antwort ab und
+  erhält danach seinen eigenen Bearbeitungslink. Auf Wunsch lässt sich ein
+  Verteiler gezielt erneut einladen. Die automatische Erinnerung an offene
+  Einzelpersonen wird nicht an ganze Verteiler gesendet.
+
+Eine persönliche Einladung, die versehentlich an einen Verteiler ging, kann in
+der Teilnehmendenliste über **Als Verteiler umstellen** korrigiert werden. Prüfen
+Sie die ursprüngliche Verteileradresse; bei vorhandener Antwort muss sie
+ausdrücklich eingetragen werden. Der bisherige persönliche Bearbeitungslink
+wird zurückgezogen. Vorhandene Antworten und Terminvorschläge bleiben erhalten.
+Die Umstellung stellt keine bereits überschriebenen Antworten wieder her. In
+einer geöffneten Umfrage wird der öffentliche Link zum Versand vorgemerkt;
+bei einem Entwurf erfolgt der Versand nach Freischaltung. Ein bewusst
+abgeschalteter öffentlicher Link muss vorher ausdrücklich aktiviert werden.
+
+Der öffentliche Link bleibt auch bei einem bereits angemeldeten Portal-Konto
+oder einem Browser mit einer früheren Teilnahme öffentlich. Die eigene
+Teilnahme wird ausschließlich über die ausdrücklich gewählte Bearbeitung
+geöffnet. Auf einem gemeinsam verwendeten Gerät kann eine andere Person eine
+neue Gastteilnahme starten. Eine bereits vorhandene Antwort eines Portal-Kontos
+wird durch erneutes Absenden der öffentlichen Seite nicht stillschweigend
+überschrieben.

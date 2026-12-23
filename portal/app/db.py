@@ -2206,6 +2206,8 @@ class Poll(Base):
                                                        order_by="PollOption.starts_at", passive_deletes=True)
     participants: Mapped[list["PollParticipant"]] = relationship(
         back_populates="poll", cascade="all, delete-orphan", order_by="PollParticipant.id", passive_deletes=True)
+    distributions: Mapped[list["PollDistribution"]] = relationship(
+        back_populates="poll", cascade="all, delete-orphan", order_by="PollDistribution.id", passive_deletes=True)
     shares: Mapped[list["PollShare"]] = relationship(back_populates="poll", cascade="all, delete-orphan",
                                                      order_by="PollShare.id", passive_deletes=True)
 
@@ -2243,6 +2245,7 @@ class PollParticipant(Base):
     invited_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     reminded_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     answered_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # former shared personal invite, historical answers retained
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     poll: Mapped[Poll] = relationship(back_populates="participants")
@@ -2255,6 +2258,20 @@ class PollParticipant(Base):
         except ValueError:
             return {}
         return data if isinstance(data, dict) else {}
+
+
+class PollDistribution(Base):
+    """E-mail invitation target for a shared public link, not a participant."""
+    __tablename__ = "poll_distributions"
+    __table_args__ = (UniqueConstraint("poll_id", "email", name="uq_poll_distribution_email"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    poll_id: Mapped[int] = mapped_column(ForeignKey("polls.id", ondelete="CASCADE"), index=True)
+    email: Mapped[str] = mapped_column(String(255))
+    invited_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    poll: Mapped[Poll] = relationship(back_populates="distributions")
 
 
 class PollSuggestion(Base):
@@ -3222,6 +3239,7 @@ _NEW_COLUMNS = {
                  "provider_id": "INTEGER REFERENCES users(id) ON DELETE SET NULL", "answers_json": "TEXT NOT NULL DEFAULT ''",
                  "escalated_at": "DATETIME"},
     "votes": {"chart": "VARCHAR(8) NOT NULL DEFAULT 'bar'", "archived_at": "DATETIME", "used_at": "DATETIME"},
+    "poll_participants": {"retired_at": "DATETIME"},
     "polls": {"published_at": "DATETIME", "archived_at": "DATETIME", "used_at": "DATETIME",
               "allow_suggestions": "BOOLEAN NOT NULL DEFAULT 0", "approve_suggestions": "BOOLEAN NOT NULL DEFAULT 1",
               "suggestion_notify_owner": "BOOLEAN NOT NULL DEFAULT 0", "suggestion_notify_proposer": "BOOLEAN NOT NULL DEFAULT 0", "suggestion_notify_audience": "VARCHAR(12) NOT NULL DEFAULT 'none'"},

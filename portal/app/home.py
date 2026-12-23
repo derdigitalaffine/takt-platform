@@ -96,7 +96,7 @@ def _polls(db, user):
     todo = db.scalars(select(PollParticipant).join(Poll).where(
         or_(PollParticipant.user_id == user.id,
             and_(PollParticipant.invited_at.is_not(None), PollParticipant.email == user.email)),
-        PollParticipant.answered_at.is_(None), Poll.closed.is_(False),
+        PollParticipant.retired_at.is_(None), PollParticipant.answered_at.is_(None), Poll.closed.is_(False),
         Poll.archived_at.is_(None), Poll.published_at.is_not(None))).all()
     return {"items": polls, "todo": [p for p in todo if poll_engine.is_open(p.poll)][:5]}
 

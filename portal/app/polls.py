@@ -15,7 +15,7 @@ from sqlalchemy import select
 
 from . import csvsafe, ics, links, mailtpl, notify
 from .config import settings
-from .db import LOCAL_TZ, Group, Poll, PollOption, PollParticipant, User, get_settings, to_local, utcnow
+from .db import LOCAL_TZ, Group, Notification, Poll, PollDistribution, PollOption, PollParticipant, User, get_settings, to_local, utcnow
 from .planning import EMAIL_RE
 from .security import new_link_token
 
@@ -224,6 +224,10 @@ def deadline_text(poll: Poll) -> str:
 
 
 def _mail(db, poll: Poll, p: PollParticipant, key: str, actor: User | None, cfg, extra=None, *, per_hour=None) -> bool:
+    # A registered distribution address must never receive a personal capability,
+    # even if an individual typed that address into a public ballot.
+    if p.retired_at or any(d.email.casefold() == (p.email or "").casefold() for d in poll.distributions):
+        return False
     values = {"name": p.name or p.email, "titel": poll.title, "beschreibung": poll.description,
               "ort": poll.location, "link": personal_link(p), "absender": actor.name if actor else "",
               "frist": deadline_text(poll), "vorschlaege": str(len(poll.options))}
@@ -235,11 +239,7 @@ def _mail(db, poll: Poll, p: PollParticipant, key: str, actor: User | None, cfg,
                           attachments=attachments, per_hour=per_hour)
 
 
-def invite(db, poll: Poll, actor: User, user_ids: list[int], group_ids: list[int],
-           emails: list[str]) -> tuple[int, int]:
-    """Lädt Benutzer, Gruppenmitglieder und Gäste mit persönlichem Link ein. Gibt (neu, schon dabei)."""
-    cfg = get_settings(db)
-    existing = {p.email for p in poll.participants if p.email}
+def invitation_targets(db, user_ids: list[int], group_ids: list[int], emails: list[str]):
     targets: list[tuple[str, str, int | None]] = []
     if user_ids:
         targets += [(u.email, u.name, u.id) for u in db.scalars(select(User).where(User.id.in_(user_ids),
@@ -249,18 +249,106 @@ def invite(db, poll: Poll, actor: User, user_ids: list[int], group_ids: list[int
     for email in emails:
         user = db.scalar(select(User).where(User.email == email))
         targets.append((email, user.name if user else "", user.id if user else None))
+    return targets
+
+
+def invite(db, poll: Poll, actor: User, user_ids: list[int], group_ids: list[int],
+           emails: list[str]) -> tuple[int, int]:
+    """Lädt Benutzer, Gruppenmitglieder und Gäste mit persönlichem Link ein. Gibt (neu, schon dabei)."""
+    cfg = get_settings(db)
+    existing = {p.email.casefold() for p in poll.participants if p.email and not p.retired_at}
+    existing.update(d.email.casefold() for d in poll.distributions)
+    targets = invitation_targets(db, user_ids, group_ids, emails)
     added = skipped = 0
     for email, name, uid in targets:
-        if email in existing:
+        if email.casefold() in existing:
             skipped += 1
             continue
-        existing.add(email)
+        existing.add(email.casefold())
         p = PollParticipant(email=email, name=name or email.split("@")[0], user_id=uid, edit_token=new_link_token())
         poll.participants.append(p)
         db.flush()
         if is_open(poll) and _mail(db, poll, p, "poll_invite", actor, cfg):
             p.invited_at = utcnow()
         added += 1
+    return added, skipped
+
+
+def _distribution_mail(db, poll, target, actor, cfg):
+    if not is_open(poll) or not poll.public_token:
+        return False
+    from hashlib import sha256
+    values = {"name": "Teilnehmende", "titel": poll.title, "beschreibung": poll.description,
+              "ort": poll.location, "link": public_link(poll), "absender": actor.name if actor else "",
+              "frist": deadline_text(poll), "vorschlaege": str(len(poll.options))}
+    subject, body = mailtpl.render(db, "poll_distribution_invite", values, cfg)
+    return notify.enqueue(db, target.email, subject, body, "poll_distribution_invite", cfg,
+                          reply_to=actor.email if actor else None,
+                          guard={"distribution_id": target.id, "poll_id": poll.id, "created_at": target.created_at.isoformat(),
+                                 "link_digest": sha256(poll.public_token.encode()).hexdigest()})
+
+
+def distribution_available(poll):
+    # Drafts can queue invite targets for publication; an explicitly disabled public URL
+    # on an already published poll must never be enabled as a side effect.
+    return not poll.published_at or bool(poll.public_token)
+
+
+def invite_distributions(db, poll, actor, targets, *, converting=None):
+    """Register mailing targets, never PollParticipant rows or personal links."""
+    if not distribution_available(poll):
+        raise ValueError("Der öffentliche Link ist abgeschaltet. Bitte zuerst bewusst freischalten.")
+    addresses = set()
+    for email, _name, _uid in targets:
+        value = (email or "").strip().lower()
+        if not EMAIL_RE.match(value) or len(value) > 255:
+            raise ValueError("Bitte gültige Verteileradressen auswählen.")
+        addresses.add(value)
+    personal = {p.email.casefold() for p in poll.participants
+                if p.email and not p.retired_at and p.id != converting}
+    if personal & addresses:
+        raise ValueError("Eine Adresse ist bereits persönlich eingeladen. Stellen Sie diese Teilnahme gezielt auf Verteiler um.")
+    cfg = get_settings(db)
+    existing = {d.email.casefold(): d for d in poll.distributions}
+    added = skipped = 0
+    for email in sorted(addresses):
+        if email in existing:
+            skipped += 1
+            continue
+        target = PollDistribution(email=email)
+        poll.distributions.append(target)
+        db.flush()
+        if _distribution_mail(db, poll, target, actor, cfg):
+            target.invited_at = utcnow()
+        added += 1
+    return added, skipped
+
+
+def resend_distribution(db, poll, target, actor):
+    if not is_open(poll) or not poll.public_token:
+        raise ValueError("Öffentliche Teilnahme zuerst freischalten.")
+    if _distribution_mail(db, poll, target, actor, get_settings(db)):
+        target.invited_at = utcnow()
+        return True
+    return False
+
+
+def convert_to_distribution(db, poll, person, address, actor):
+    """Retain the historical ballot/suggestions, invalidate its former shared capability."""
+    if person.retired_at:
+        raise ValueError("Dieser persönliche Link wurde bereits zurückgezogen.")
+    email = (address or "").strip().lower()
+    added, skipped = invite_distributions(db, poll, actor, [(email, "", None)], converting=person.id)
+    previous_token = person.edit_token
+    person.retired_at = utcnow()
+    person.edit_token = new_link_token()
+    # Existing unsent queue entries with precisely this old personal link should not
+    # deliver an invalid invitation; already dispatched messages cannot be recalled.
+    for n in db.scalars(select(Notification).where(Notification.status == "pending",
+                           Notification.kind.in_(("poll_invite", "poll_reminder", "poll_suggestion_participant", "poll_final")),
+                           Notification.body.contains("/t/p/" + previous_token, autoescape=True))):
+        n.status = "failed"
+        n.error = "Persönlicher Teilnahmelink wurde durch die Verwaltung zurückgezogen."
     return added, skipped
 
 
@@ -271,8 +359,12 @@ def send_pending_invites(db, poll: Poll, actor: User) -> int:
     cfg = get_settings(db)
     count = 0
     for p in poll.participants:
-        if p.email and not p.answered_at and p.invited_at is None and _mail(db, poll, p, "poll_invite", actor, cfg):
+        if p.email and not p.retired_at and not p.answered_at and p.invited_at is None and _mail(db, poll, p, "poll_invite", actor, cfg):
             p.invited_at = utcnow()
+            count += 1
+    for target in poll.distributions:
+        if target.invited_at is None and _distribution_mail(db, poll, target, actor, cfg):
+            target.invited_at = utcnow()
             count += 1
     return count
 
@@ -344,7 +436,8 @@ def option_start_local(opt: PollOption, poll: Poll) -> tuple[datetime, int]:
 def participant_emails(poll: Poll, only_yes: bool) -> list[str]:
     emails = []
     for p in poll.participants:
-        if not p.email or not EMAIL_RE.match(p.email):
+        if p.retired_at or not p.email or not EMAIL_RE.match(p.email) or any(
+                d.email.casefold() == p.email.casefold() for d in poll.distributions):
             continue
         if only_yes and p.answers.get(str(poll.final_option_id)) not in ("yes", "maybe"):
             continue

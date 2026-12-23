@@ -463,6 +463,27 @@ def _booking_delivery_allowed(db, notification: Notification) -> bool:
         return False
 
 
+def _poll_distribution_delivery_allowed(db, notification: Notification) -> bool:
+    if notification.kind != "poll_distribution_invite":
+        return True
+    from hashlib import sha256
+    from .db import PollDistribution
+    from . import polls
+    try:
+        guard = json.loads(notification.guard_json or "{}")
+        target = db.get(PollDistribution, int(guard["distribution_id"]), populate_existing=True)
+        if (not target or target.poll_id != int(guard["poll_id"])
+                or target.created_at.isoformat() != guard["created_at"]
+                or target.email.casefold() != notification.to_addr.casefold()):
+            return False
+        poll = target.poll
+        db.refresh(poll)
+        return bool(polls.is_open(poll) and poll.public_token and
+                    sha256(poll.public_token.encode()).hexdigest() == guard["link_digest"])
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
 def process_queue() -> int:
     """Verschickt fällige Mails. Läuft im Worker-Thread, gibt die Zahl der gesendeten zurück."""
     sent = 0
@@ -474,6 +495,11 @@ def process_queue() -> int:
             .order_by(Notification.id).limit(50)
         ).all()
         for n in due:
+            if not _poll_distribution_delivery_allowed(db, n):
+                n.status = "failed"
+                n.error = "Verteiler oder öffentlicher Teilnahmelink vor Versand geändert."
+                db.commit()
+                continue
             if not _booking_delivery_allowed(db, n):
                 n.status = "failed"
                 n.error = "Eskalation überholt oder Zugriffsberechtigung vor Versand geändert." if n.kind=="booking_escalation" else "Zahlungsaufforderung oder Berichtigungsmitteilung überholt."

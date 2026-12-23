@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import poll_lifecycle as lifecycle, access, planning, polls as pl, poll_suggestions as ps, shares as sh, shortlinks as sl, worker
-from .db import LOCAL_TZ, Group, Meeting, Poll, PollParticipant, User, to_local, utcnow
+from .db import LOCAL_TZ, Group, Meeting, Poll, PollDistribution, PollParticipant, User, to_local, utcnow
 from .main import (
     app, check_csrf, current_user, home_for, ensure_guest_token, flash, get_db, rate_limit, redirect, render, require,
     session_user, unique_room,
@@ -140,7 +140,7 @@ def poll_detail(request: Request, poll_id: int, user: User = Depends(current_use
                   parts=pl.option_parts, answers=pl.ANSWERS, is_open=pl.is_open(poll), can_open_participation=bool(poll.options) and not (poll.expires_at and poll.expires_at < utcnow()), participation_expired=bool(poll.expires_at and poll.expires_at < utcnow()), participation_ready=bool(poll.options), public_url=public,
                   personal_link=pl.personal_link, users=users, groups=groups, errors=sl.QR_ERRORS,
                   answered=[p for p in poll.participants if p.answered_at],
-                  waiting=[p for p in poll.participants if not p.answered_at],
+                  waiting=[p for p in poll.participants if not p.answered_at and not p.retired_at],
                   shortlink_url=("/shortlinks?new=" + quote(public) + "&title=" + quote(poll.title)
                                  + "&next=" + quote(f"/polls/{poll.id}") + "#neu") if public else "",
                   level=sh.VIEW if poll.archived_at else level, lifecycle_owner=lifecycle.owner(poll,user), removable=lifecycle.removable(db,"poll",poll), share_levels=sh.LEVELS["poll"])
@@ -182,7 +182,7 @@ def poll_state(request: Request, poll_id: int, action: str = Form(...), user: Us
             raise HTTPException(409, "Bitte zunächst die abgelaufene Frist ändern.")
         from .survey_commands import state
         n = state(db,user,"poll",poll,action)
-        flash(request,"Terminumfrage veröffentlicht und geöffnet." + (f" {n} persönliche Einladungen zum Versand vorgemerkt." if n else ""))
+        flash(request,"Terminumfrage veröffentlicht und geöffnet." + (f" {n} Einladungen zum Versand vorgemerkt." if n else ""))
     elif action == "close":
         from .survey_commands import state
         state(db,user,"poll",poll,action)
@@ -251,20 +251,90 @@ async def poll_invite(request: Request, poll_id: int, user: User = Depends(curre
     if bad:
         flash(request, "Ungültige E-Mail-Adresse: " + ", ".join(bad), "error")
         return redirect(f"/polls/{poll.id}#teilen")
-    added, skipped = pl.invite(db, poll, user, [int(v) for v in data.getlist("users") if str(v).isdigit()],
-                               [int(v) for v in data.getlist("groups") if str(v).isdigit()], emails)
+    user_ids = [int(v) for v in data.getlist("users") if str(v).isdigit()]
+    group_ids = [int(v) for v in data.getlist("groups") if str(v).isdigit()]
+    mode = str(data.get("invite_mode", "personal"))
+    if mode not in ("personal", "distribution"):
+        raise HTTPException(422, "Unbekannte Einladungsart.")
+    ps.lock(db, poll)
+    lifecycle.mutable(poll)
+    try:
+        if mode == "distribution":
+            targets = pl.invitation_targets(db, user_ids, group_ids, emails)
+            added, skipped = pl.invite_distributions(db, poll, user, targets)
+        else:
+            added, skipped = pl.invite(db, poll, user, user_ids, group_ids, emails)
+    except ValueError as exc:
+        db.rollback()
+        flash(request, str(exc), "error")
+        return redirect(f"/polls/{poll.id}?tab=share#einladen")
     if added:
         lifecycle.mark_used(poll)
     db.commit()
     worker.wake()
-    if added or skipped:
+    if mode == "distribution" and (added or skipped):
+        flash(request, f"{added} Verteilerziel(e) hinzugefügt, {skipped} bereits vorhanden. " +
+              ("Öffentliche Einladungen bei eingerichtetem Mailversand vorgemerkt." if pl.is_open(poll)
+               else "Versand nach Freischaltung der Teilnahme."))
+    elif added or skipped:
         if pl.is_open(poll):
             flash(request, f"{added} Person(en) hinzugefügt" + (f", {skipped} waren schon dabei" if skipped else "") + ". Persönliche Einladungen werden bei eingerichtetem Mailversand verschickt.")
         else:
             flash(request, f"{added} Person(en) vorgemerkt" + (f", {skipped} waren schon dabei" if skipped else "") + ". Jetzt Teilnahme freischalten; erst dann werden die Einladungen zum Versand vorgemerkt.")
     else:
         flash(request, "Bitte Personen, Gruppen oder E-Mail-Adressen auswählen.", "error")
-    return redirect(f"/polls/{poll.id}?tab=share#" + ("teilnehmende" if pl.is_open(poll) else "teilnahme-freigabe"))
+    return redirect(f"/polls/{poll.id}?tab=share#" + ("verteiler" if mode == "distribution" else
+                    "teilnehmende" if pl.is_open(poll) else "teilnahme-freigabe"))
+
+
+@app.post("/polls/{poll_id}/participants/{pid}/to-distribution", dependencies=[Depends(check_csrf)])
+def poll_convert_distribution(request: Request, poll_id: int, pid: int, email: str = Form(...),
+                              user: User = Depends(current_user), db: Session = Depends(get_db)):
+    poll, _ = _poll(db, poll_id, user, sh.EDIT)
+    ps.lock(db, poll)
+    lifecycle.mutable(poll)
+    person = db.get(PollParticipant, pid, populate_existing=True)
+    if person is None or person.poll_id != poll.id:
+        raise HTTPException(404)
+    try:
+        pl.convert_to_distribution(db, poll, person, email, user)
+        lifecycle.mark_used(poll)
+        db.commit()
+    except ValueError as exc:
+        db.rollback()
+        flash(request, str(exc), "error")
+        return redirect(f"/polls/{poll.id}?tab=share#teilnehmende")
+    worker.wake()
+    flash(request, "Verteiler eingerichtet. Der alte persönliche Link wurde zurückgezogen. Vorhandene Antworten und Vorschläge bleiben erhalten; frühere Überschreibungen können nicht automatisch wiederhergestellt werden.")
+    return redirect(f"/polls/{poll.id}?tab=share#verteiler")
+
+
+@app.post("/polls/{poll_id}/distributions/{target_id}/{action}", dependencies=[Depends(check_csrf)])
+def poll_distribution_action(request: Request, poll_id: int, target_id: int, action: str,
+                             user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if action not in ("resend", "delete"):
+        raise HTTPException(404)
+    poll, _ = _poll(db, poll_id, user, sh.EDIT if action == "delete" else sh.INVITE)
+    ps.lock(db, poll)
+    lifecycle.mutable(poll)
+    target = db.get(PollDistribution, target_id, populate_existing=True)
+    if target is None or target.poll_id != poll.id:
+        raise HTTPException(404)
+    if action == "delete":
+        db.delete(target)
+        message = "Verteileradresse entfernt. Bereits abgegebene Antworten bleiben erhalten."
+    else:
+        try:
+            sent = pl.resend_distribution(db, poll, target, user)
+            message = "Öffentliche Einladung zum Versand vorgemerkt." if sent else "Mailversand ist nicht eingerichtet."
+        except ValueError as exc:
+            db.rollback()
+            flash(request, str(exc), "error")
+            return redirect(f"/polls/{poll.id}?tab=share#verteiler")
+    db.commit()
+    worker.wake()
+    flash(request, message)
+    return redirect(f"/polls/{poll.id}?tab=share#verteiler")
 
 
 @app.post("/polls/{poll_id}/remind", dependencies=[Depends(check_csrf)])
@@ -385,10 +455,11 @@ def poll_share_update(request: Request, poll_id: int, share_id: int, action: str
 # --- Abstimmen (öffentlich) ----------------------------------------------------------------
 
 def _vote_page(request: Request, db: Session, poll: Poll, participant: PollParticipant | None, action: str,
-               error: str = "", status: int = 200, suggestion_values=None):
+               error: str = "", status: int = 200, suggestion_values=None, *, resume=None,
+               account_exists=False, guest_mode=False):
     counts = pl.tally(poll)
     others = [p for p in poll.participants if p.answered_at and (participant is None or p.id != participant.id)]
-    member = session_user(request, db)
+    member = None if guest_mode else session_user(request, db)
     page = render(request, "poll_vote.html", None, poll=poll, participant=participant, action=action,
                   others=[] if poll.hidden else others, counts=counts, best=pl.best(poll, counts),
                   parts=pl.option_parts, answers=pl.ANSWERS, is_open=pl.is_open(poll),
@@ -397,8 +468,13 @@ def _vote_page(request: Request, db: Session, poll: Poll, participant: PollParti
                   can_suggest=ps.available(poll) and poll.allow_suggestions,
                   suggestion_values=suggestion_values or {},
                   personal_url=pl.personal_link(participant) if participant else "",
+                  public_path=f"/t/{poll.public_token}" if poll.public_token else "",
+                  public_url=pl.public_link(poll) if poll.public_token else "", resume_path=f"/t/p/{resume.edit_token}" if resume else "",
+                  account_exists=account_exists, guest_mode=guest_mode,
                   answered_count=sum(1 for p in poll.participants if p.answered_at))
     page.status_code = status
+    page.headers["Cache-Control"] = "private, no-store"
+    page.headers["Referrer-Policy"] = "no-referrer"
     return page
 
 
@@ -413,7 +489,7 @@ def _poll_by_token(db: Session, token: str) -> Poll | None:
 
 
 def _participant_by_token(db: Session, token: str) -> PollParticipant | None:
-    return db.scalar(select(PollParticipant).where(PollParticipant.edit_token == token)) if len(token) > 10 else None
+    return db.scalar(select(PollParticipant).where(PollParticipant.edit_token == token, PollParticipant.retired_at.is_(None))) if len(token) > 10 else None
 
 
 @app.get("/t/p/{token}")
@@ -437,25 +513,36 @@ def poll_personal_calendar(token: str, db: Session = Depends(get_db)):
                  "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer"})
 
 
+def _member_participant(db: Session, poll: Poll, member: User | None) -> PollParticipant | None:
+    if member is None:
+        return None
+    return db.scalar(select(PollParticipant).where(
+        PollParticipant.poll_id == poll.id, PollParticipant.user_id == member.id, PollParticipant.retired_at.is_(None)
+    ).order_by(PollParticipant.answered_at.desc(), PollParticipant.id.desc()))
+
+
+def _public_vote_page(request, db, poll, action, error="", status=200, *, guest_mode=False, suggestion_values=None):
+    """The shareable URL is never itself an edit link, even on a shared device."""
+    member = None if guest_mode else session_user(request, db)
+    mine = _member_participant(db, poll, member)
+    receipt = None
+    # A guest receipt can offer explicit recovery, but cannot select the form's owner.
+    # Do not expose a previous portal account's receipt to a different or signed-out user.
+    if member is None and not guest_mode:
+        own = _participant_by_token(db, request.cookies.get(COOKIE + str(poll.id), ""))
+        if own is not None and own.poll_id == poll.id and own.user_id is None:
+            receipt = own
+    return _vote_page(request, db, poll, None, action, error, status,
+                      suggestion_values=suggestion_values, resume=mine or receipt,
+                      account_exists=mine is not None, guest_mode=guest_mode)
+
+
 @app.get("/t/{token}")
 def poll_public(request: Request, token: str, db: Session = Depends(get_db)):
     poll = _poll_by_token(db, token)
     if poll is None:
         return _closed_page(request, None)
-    # Registered members first: a public link must not create a second
-    # participation just because the browser cookie is missing.
-    member = session_user(request, db)
-    if member:
-        mine = db.scalar(select(PollParticipant).where(
-            PollParticipant.poll_id == poll.id, PollParticipant.user_id == member.id
-        ).order_by(PollParticipant.answered_at.desc(), PollParticipant.id.desc()))
-        if mine:
-            return redirect(f"/t/p/{mine.edit_token}")
-    # Guest browser receipt: a cookie is a bearer convenience, not a user ID.
-    own = _participant_by_token(db, request.cookies.get(COOKIE + str(poll.id), ""))
-    if own is not None and own.poll_id == poll.id:
-        return _vote_page(request, db, poll, own, f"/t/p/{own.edit_token}")
-    return _vote_page(request, db, poll, None, f"/t/{token}")
+    return _public_vote_page(request, db, poll, f"/t/{token}", guest_mode=request.query_params.get("gast") == "1")
 
 
 async def _save_vote(request: Request, db: Session, poll: Poll, p: PollParticipant | None, action: str):
@@ -464,32 +551,36 @@ async def _save_vote(request: Request, db: Session, poll: Poll, p: PollParticipa
     ps.lock(db, poll)
     if p is not None:
         p = db.get(PollParticipant, p.id, populate_existing=True)
-        if p is None:
+        if p is None or p.retired_at:
             return _closed_page(request, None)
+    guest_mode = p is None and data.get("as_guest") == "1"
+    def ballot_page(message, status):
+        if p is None:
+            return _public_vote_page(request, db, poll, action, message, status, guest_mode=guest_mode)
+        return _vote_page(request, db, poll, p, action, message, status)
     if not pl.is_open(poll):
-        return _vote_page(request, db, poll, p, action, "Die Abstimmung ist beendet.", 409)
-    if p is None:
-        member = session_user(request, db)
-        if member:
-            p = db.scalar(select(PollParticipant).where(
-                PollParticipant.poll_id == poll.id, PollParticipant.user_id == member.id
-            ).order_by(PollParticipant.answered_at.desc(), PollParticipant.id.desc()))
+        return ballot_page("Die Abstimmung ist beendet.", 409)
     if data.get("website"):  # Honigtopf gegen Spam-Bots
         return redirect(action)
+    member = None if guest_mode else session_user(request, db)
+    if p is None and _member_participant(db, poll, member) is not None:
+        # A stale public form (including a double submit) must not overwrite an account's answer.
+        return ballot_page("Für dieses Portal-Konto gibt es bereits eine Teilnahme. Öffnen Sie diese bewusst oder nehmen Sie separat als Gast teil.", 409)
     name = pl.clean_name(str(data.get("name", "")))
     email = str(data.get("email", "")).strip().lower()[:255]
     if not name:
-        return _vote_page(request, db, poll, p, action, "Bitte geben Sie Ihren Namen an.", 422)
+        return ballot_page("Bitte geben Sie Ihren Namen an.", 422)
     if email and not planning.EMAIL_RE.match(email):
-        return _vote_page(request, db, poll, p, action, "Die E-Mail-Adresse ist ungültig.", 422)
+        return ballot_page("Die E-Mail-Adresse ist ungültig.", 422)
     if poll.require_email and not email and not (p and p.email):
-        return _vote_page(request, db, poll, p, action, "Bitte geben Sie Ihre E-Mail-Adresse an.", 422)
+        return ballot_page("Bitte geben Sie Ihre E-Mail-Adresse an.", 422)
+    if p is not None and p.answered_at and (name != p.name or (email and email != p.email)) and data.get("correct_identity") != "1":
+        return ballot_page("Name oder E-Mail wurden geändert. Bitte korrigieren Sie Ihre eigene Teilnahme ausdrücklich; für eine andere Person verwenden Sie den öffentlichen Link.", 409)
     answers, error = pl.read_answers(poll, data, p)
     if error:
-        return _vote_page(request, db, poll, p, action, error, 422)
+        return ballot_page(error, 422)
     changed = p is not None and p.answered_at is not None
     if p is None:
-        member = session_user(request, db)
         p = PollParticipant(edit_token=new_link_token(), user_id=member.id if member else None)
         poll.participants.append(p)
     p.name = name
@@ -503,8 +594,9 @@ async def _save_vote(request: Request, db: Session, poll: Poll, p: PollParticipa
     lifecycle.mark_used(poll)
     db.commit()
     worker.wake()
-    flash(request, "Danke! Ihre Antwort ist gespeichert. Über diesen Link können Sie sie jederzeit ändern: "
-                   + pl.personal_link(p))
+    # The receipt page displays its own link. Never put bearer links into
+    # a session flash that can be consumed on the next (possibly public) page.
+    flash(request, "Danke! Ihre Antwort ist gespeichert. Auf Ihrer persönlichen Teilnahmeseite können Sie sie später ändern.")
     response = redirect(f"/t/p/{p.edit_token}")
     response.set_cookie(COOKIE + str(poll.id), p.edit_token, max_age=180 * 86400, httponly=True, samesite="lax",
                         secure=request.url.scheme == "https")
@@ -526,34 +618,28 @@ async def _save_suggestion(request, db, poll, participant, action):
         return redirect(action)
     values = {k: str(data.get(k, ""))[:255] for k in ("date","start","end","note","name","email")}
     original = participant
+    guest_mode = participant is None and data.get("as_guest") == "1"
     try:
         ps.lock(db, poll)
         if not ps.available(poll) or not poll.allow_suggestions:
             raise HTTPException(409, "Für diese Umfrage können keine Termine vorgeschlagen werden.")
         if participant is None:
-            member = session_user(request, db)
-            if member:
-                participant = db.scalar(select(PollParticipant).where(
-                    PollParticipant.poll_id == poll.id, PollParticipant.user_id == member.id
-                ).order_by(PollParticipant.answered_at.desc(), PollParticipant.id.desc()))
-            if participant is None:
-                own = _participant_by_token(db, request.cookies.get(COOKIE + str(poll.id), ""))
-                if own is not None and own.poll_id == poll.id:
-                    participant = own
-            if participant is None:
-                name = pl.clean_name(values["name"])
-                email = values["email"].strip().lower()[:255]
-                if not name:
-                    raise HTTPException(422, "Bitte geben Sie Ihren Namen an.")
-                if email and not planning.EMAIL_RE.match(email):
-                    raise HTTPException(422, "Die E-Mail-Adresse ist ungültig.")
-                if poll.require_email and not email:
-                    raise HTTPException(422, "Bitte geben Sie Ihre E-Mail-Adresse an.")
-                participant = PollParticipant(poll_id=poll.id, name=name, email=email,
-                                              edit_token=new_link_token(), user_id=member.id if member else None)
-                db.add(participant)
-                db.flush()
-                db.expire(poll, ["participants"])
+            member = None if guest_mode else session_user(request, db)
+            if _member_participant(db, poll, member) is not None:
+                raise HTTPException(409, "Für dieses Portal-Konto gibt es bereits eine Teilnahme. Öffnen Sie diese bewusst oder nehmen Sie separat als Gast teil.")
+            name = pl.clean_name(values["name"])
+            email = values["email"].strip().lower()[:255]
+            if not name:
+                raise HTTPException(422, "Bitte geben Sie Ihren Namen an.")
+            if email and not planning.EMAIL_RE.match(email):
+                raise HTTPException(422, "Die E-Mail-Adresse ist ungültig.")
+            if poll.require_email and not email:
+                raise HTTPException(422, "Bitte geben Sie Ihre E-Mail-Adresse an.")
+            participant = PollParticipant(poll_id=poll.id, name=name, email=email,
+                                          edit_token=new_link_token(), user_id=member.id if member else None)
+            db.add(participant)
+            db.flush()
+            db.expire(poll, ["participants"])
         proposal = ps.submit(db, poll, participant, data, locked=True)
         pending = proposal.status == "pending"
         private = f"/t/p/{participant.edit_token}"
@@ -561,6 +647,9 @@ async def _save_suggestion(request, db, poll, participant, action):
         db.commit()
     except HTTPException as exc:
         db.rollback()
+        if original is None:
+            return _public_vote_page(request, db, poll, action, str(exc.detail), exc.status_code,
+                                     guest_mode=guest_mode, suggestion_values=values)
         return _vote_page(request, db, poll, original, action, str(exc.detail), exc.status_code,
                           suggestion_values=values)
     worker.wake()

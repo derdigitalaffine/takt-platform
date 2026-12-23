@@ -29,7 +29,7 @@ def removable(db, kind, obj):
     if obj.used_at:
         return False
     if kind == 'poll':
-        if obj.published_at or obj.public_token or obj.participants or obj.shares or obj.meeting_id or obj.final_option_id:
+        if obj.published_at or obj.public_token or obj.participants or obj.distributions or obj.shares or obj.meeting_id or obj.final_option_id:
             return False
         if db.scalar(select(Seminar.id).where(Seminar.poll_id == obj.id).limit(1)):
             return False
