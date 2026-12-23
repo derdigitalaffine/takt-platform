@@ -6,6 +6,8 @@ TAKT bündelt kommunale Fach- und Querschnittsaufgaben, die häufig über einzel
 
 Entwickelt und herausgegeben von der **Verbandsgemeinde Otterbach-Otterberg** in Rheinland-Pfalz, als freie Software unter der [MIT-Lizenz](LICENSE) für Verbandsgemeinden, Städte, Gemeinden, Landkreise, Zweckverbände und andere öffentliche Einrichtungen. TAKT ist aus einer Videokonferenzlösung hervorgegangen; Videokonferenzen sind heute ein Teilbereich der Plattform, nicht ihr Hauptzweck.
 
+> **Entwicklungsfokus 2027 Q1: Produktreife vor Funktionswachstum.** Siehe [übergreifenden Fahrplan](ROADMAP.md) und [Konsolidierungs-Epic #734](https://github.com/derdigitalaffine/takt-platform/issues/734). Vorhandene Funktionen sind keine pauschale Produktivfreigabe; neue Module werden bis zur dokumentierten Freigabeentscheidung zurückgestellt.
+
 ## Auf einen Blick
 
 | Arbeitsbereich | Beispiele |
