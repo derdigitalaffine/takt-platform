@@ -175,3 +175,8 @@ a.kita-detail-metric:hover,.kita-metric:hover { border-color:var(--bs-primary); 
   .kita-help { min-width:2rem; min-height:2rem; }
 }
 @media print { .kita-help,.kita-tooltip,.kita-section-nav,.kita-back,.kita-actions { display:none!important; } .kita-testat-card,.kita-record-row { break-inside:avoid; } .kita-detail-pair { display:block; } }
+
+.kita-timeline { display:grid; gap:.3rem; }
+.kita-timeline article { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start; gap:.75rem; padding:.7rem 0; border-top:1px solid var(--bs-border-color); overflow-wrap:anywhere; }
+.kita-doc-row { display:grid;grid-template-columns:auto minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr);gap:.75rem;align-items:start;padding:.8rem 0;border-top:1px solid var(--bs-border-color);overflow-wrap:anywhere; }
+@media(max-width:767px){.kita-doc-row{grid-template-columns:auto minmax(0,1fr)}.kita-doc-row>div:nth-child(n+3){grid-column:2}}

@@ -120,6 +120,11 @@ def detail(request, db, user, row, *, error='', data=None):
     if row.source_type:
         from . import task_sources
         source = task_sources.source_info(db, user, row.source_type, row.source_id)
+        if row.source_type=="kita_be" and source.get("href"):
+            from .kita_be_models import KitaTaskLink
+            from .kita_be_workflow import facility_href
+            link=db.get(KitaTaskLink,row.id)
+            if link: source["href"]=facility_href(row.source_id,link.collection,link.item_key)
     from .main import stash_get
     external_link = stash_get(request, f'task-external-{row.id}', pop=True)
     response = render(request, 'task_detail.html', user, task=row, error=error, posted=data or {}, back=back_path(request.query_params.get('back') or (data or {}).get('back')),
