@@ -248,6 +248,37 @@ def item_access(db, user, item):
 
 
 
+def _publication_attachment_issue(row, item):
+    """Check stored evidence before committing a new circulation version."""
+    if item.get('kind') not in {'file', 'markdown'}:
+        return None
+    label = item.get('title') or 'Anlage'
+    size = item.get('size')
+    digest = item.get('sha256')
+    failure = f'{label}: Anlage fehlt oder stimmt nicht mit Größe und Prüfsumme überein. Bitte Original prüfen bzw. erneut hochladen.'
+    if type(size) is not int or size < 0 or not isinstance(digest, str) or not re.fullmatch(r'[a-f0-9]{64}', digest):
+        return f'{label}: Der Größen- oder Prüfsummennachweis fehlt. Bitte Anlage erneut hochladen.'
+    if item.get('kind') == 'markdown':
+        body = item.get('body')
+        if not isinstance(body, str) or hashlib.sha256(body.encode('utf-8')).hexdigest() != digest:
+            return failure
+    try:
+        path = file_path(row, item, create=False)
+        if path.is_symlink() or not path.is_file() or path.stat().st_size != size:
+            return failure
+        actual = hashlib.sha256()
+        length = 0
+        with path.open('rb') as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+                length += len(chunk)
+                actual.update(chunk)
+        if length != size or actual.hexdigest() != digest:
+            return failure
+    except (OSError, HTTPException):
+        return failure
+    return None
+
+
 def publication_issues(db, row, user):
     """Explain why a saved draft cannot yet be published, without modifying it.
 
@@ -276,6 +307,9 @@ def publication_issues(db, row, user):
         add('cl-audience', 'Bitte mindestens einen aktiven Empfänger auswählen. Leere Gruppen zählen nicht.')
 
     for item in c['items']:
+        attachment_issue = _publication_attachment_issue(row, item)
+        if attachment_issue:
+            add('cl-content', attachment_issue)
         if item['kind'] not in {'law', 'form', 'dms'}:
             continue
         label = item.get('title') or 'Verknüpftes Dokument'
@@ -320,6 +354,9 @@ def publish(db, row, user, reack=True):
     if not audience and not c['audience']['guests'] and not c['public']:
         raise HTTPException(422, 'Bitte mindestens einen Empfänger auswählen.')
     for item in c['items']:
+        attachment_issue = _publication_attachment_issue(row, item)
+        if attachment_issue:
+            raise HTTPException(422, attachment_issue)
         if item['kind'] in {'law', 'form', 'dms'}:
             item['title'], item['url'] = source(db, user, item, allow_archived=True)
         if item['kind'] == 'law':
@@ -534,17 +571,18 @@ def ordered_items(items, references, raw):
         raise HTTPException(422, 'Die Dokumentauswahl ist unvollständig. Bitte die Mappe neu laden.')
     return result
 
-def files_dir(row):
+def files_dir(row, *, create=True):
     path = settings.data_dir / ('circulation-bundles' if isinstance(row, CirculationBundle) else 'circulations') / str(row.id)
-    path.mkdir(parents=True, exist_ok=True)
+    if create:
+        path.mkdir(parents=True, exist_ok=True)
     return path
 
 
-def file_path(row, item):
+def file_path(row, item, *, create=True):
     name = item.get('file', '')
     if not re.fullmatch(r'[a-f0-9]{32}\.[a-z0-9]{1,8}', name):
         raise HTTPException(404)
-    return files_dir(row) / name
+    return files_dir(row, create=create) / name
 
 
 def public_available(db):
