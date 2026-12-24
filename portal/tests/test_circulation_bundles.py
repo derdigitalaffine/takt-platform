@@ -133,9 +133,9 @@ def test_blackboard_blog_excerpt_and_markdown_safety(db,bundles):
     settings(module_circulations='1')
 
 
-def test_existing_draft_can_be_saved_as_independent_bundle(db,bundles):
-    row,ver,rec=make(db,bundles,items=[dict(key='doc',kind='markdown',title='Checkliste',file='c'*32+'.md',mime='text/markdown',size=4,body='Test')])
-    cl.file_path(row,cl.content(row)['items'][0]).write_bytes(b'Test')
+def test_existing_draft_can_be_saved_as_independent_bundle(db,tmp_path,monkeypatch,bundles):
+    monkeypatch.setattr(cl.settings, 'data_dir', tmp_path)
+    row,ver,rec=make(db,bundles,attachment_payloads={'doc': b'Test'},items=[dict(key='doc',kind='markdown',title='Checkliste',file='c'*32+'.md',mime='text/markdown',body='Test')])
     owner=login(bundles[0].email,'passwort-test-123');page=owner.get(f'/umlaeufe/{row.id}/edit')
     result=owner.post(f'/umlaeufe/{row.id}/bundle',data={'csrf':csrf_of(page.text)})
     assert result.status_code==303 and result.headers['location'].startswith('/sammelmappen/')

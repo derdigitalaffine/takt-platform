@@ -40,8 +40,9 @@ def test_all_tasks_not_dashboard_slice_and_completed_disappear(db, actors, only_
     assert len(cl.pending_tasks(db, actors[1])) == 7
 
 
-def test_personal_progress_and_sequential_station(db, actors, only_circulations):
-    row, ver, rec = make(db, actors, per_item=True, items=[{'key':'doc','kind':'markdown','title':'Text','body':'Inhalt'}])
+def test_personal_progress_and_sequential_station(db, actors, only_circulations, tmp_path, monkeypatch):
+    monkeypatch.setattr(cl.settings, 'data_dir', tmp_path)
+    row, ver, rec = make(db, actors, per_item=True, attachment_payloads={'doc': b'Inhalt'}, items=[{'key':'doc','kind':'markdown','title':'Text','body':'Inhalt','file':'e'*32+'.md','mime':'text/markdown'}])
     cl.acknowledge(db, row, ver, rec, actors[1], 'body', 'ack'); db.commit()
     task = cl.pending_tasks(db, actors[1])[0]
     assert task['done'] == 1 and task['required'] == 2 and task['ready']

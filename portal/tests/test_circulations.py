@@ -43,11 +43,17 @@ def actors(db):
     db.commit()
 
 
-def make(db, people, **opts):
+def make(db, people, attachment_payloads=None, **opts):
     c=cl.default();c.update(title='Onboarding',body='**Willkommen**',mode='ack');c.update(opts)
     
     if 'audience' not in opts:c['audience']['users']=[people[1].id]
     row=Circulation(owner_id=people[0].id,draft_json=cl.dumps(c));db.add(row);db.flush()
+    for item in c['items']:
+        if item['key'] in (attachment_payloads or {}):
+            payload = attachment_payloads[item['key']]
+            cl.file_path(row, item).write_bytes(payload)
+            item.update(size=len(payload), sha256=hashlib.sha256(payload).hexdigest())
+    row.draft_json = cl.dumps(c)
     ver=cl.publish(db,row,people[0]);db.commit()
     return row,ver,cl.own_recipient(db,ver,people[1])
 
@@ -99,8 +105,9 @@ def test_sequential_approval_rejection_stops_following_station(db,actors):
     assert not cl.ready(db,ver,two)
 
 
-def test_per_document_requires_each_and_does_not_complete_on_open(db,actors):
-    row,ver,rec=make(db,actors,per_item=True,items=[dict(key='document',kind='file',title='Anlage',file='a'*32+'.pdf',mime='application/pdf',size=5,sha256='x')])
+def test_per_document_requires_each_and_does_not_complete_on_open(db,actors,tmp_path,monkeypatch):
+    monkeypatch.setattr(cl.settings, 'data_dir', tmp_path)
+    row,ver,rec=make(db,actors,per_item=True,attachment_payloads={'document': b'synthetic document'},items=[dict(key='document',kind='file',title='Anlage',file='a'*32+'.pdf',mime='application/pdf')])
     cl.acknowledge(db,row,ver,rec,actors[1],'body','ack');db.commit();assert not rec.decision
     cl.acknowledge(db,row,ver,rec,actors[1],'document','ack');db.commit();assert rec.decision=='ack'
     assert len(cl.receipts(db,rec))==2
@@ -271,8 +278,10 @@ def test_public_board_is_listed_only_when_available(db,actors):
     public_nav.invalidate()
 
 
-def test_markdown_documents_render_safely_and_are_frozen(db,actors):
-    row,ver,rec=make(db,actors,items=[dict(key='md',kind='markdown',title='Checkliste',file='b'*32+'.md',mime='text/markdown',size=10,body='## Checkliste\n<script>alert(1)</script>')])
+def test_markdown_documents_render_safely_and_are_frozen(db,actors,tmp_path,monkeypatch):
+    monkeypatch.setattr(cl.settings, 'data_dir', tmp_path)
+    body = '## Checkliste\n<script>alert(1)</script>'
+    row,ver,rec=make(db,actors,attachment_payloads={'md':body.encode()},items=[dict(key='md',kind='markdown',title='Checkliste',file='b'*32+'.md',mime='text/markdown',body=body)])
     c=login(actors[1].email,'passwort-test-123');page=c.get(f'/umlaeufe/{row.id}')
     assert page.status_code==200 and '<h2>Checkliste</h2>' in page.text
     assert '<script>alert(1)</script>' not in page.text
@@ -287,3 +296,58 @@ def test_confirmation_opens_next_station_and_custom_category_is_filterable(db,ac
     page=c.get('/umlaeufe',params={'category':'Eigene Kategorie'})
     assert page.status_code==200 and '<option selected>Eigene Kategorie</option>' in page.text
     assert row.id in {item['row'].id for item in cl.overview(db,actors[2])['items']}
+
+
+@pytest.mark.parametrize('defect', ['missing', 'changed', 'wrong_size', 'no_hash', 'bad_path', 'markdown_mismatch', 'valid_file', 'valid_markdown', 'text_only'])
+def test_publication_checks_real_attachment_evidence(db, actors, tmp_path, monkeypatch, defect):
+    monkeypatch.setattr(cl.settings, 'data_dir', tmp_path)
+    monkeypatch.setattr(cl.notify, 'mail_configured', lambda cfg: False)
+    def forbidden(*args, **kwargs):
+        pytest.fail('must not enqueue mail')
+    monkeypatch.setattr(cl.notify, 'enqueue', forbidden)
+    c = cl.default()
+    c.update(title='Synthetic', body='Info')
+    c['audience']['users'] = [actors[1].id]
+    row = Circulation(owner_id=actors[0].id, draft_json=cl.dumps(c))
+    db.add(row)
+    db.flush()
+    if defect != 'text_only':
+        payload = b'original synthetic'
+        md = defect in {'markdown_mismatch', 'valid_markdown'}
+        item = dict(key='doc', kind='markdown' if md else 'file', title='Anlage',
+                    file='a'*32+('.md' if md else '.txt'), mime='text/markdown' if md else 'text/plain',
+                    size=len(payload), sha256=hashlib.sha256(payload).hexdigest())
+        if md:
+            item['body'] = payload.decode()
+        path = cl.file_path(row, item)
+        path.write_bytes(payload)
+        if defect == 'missing':
+            path.unlink()
+        elif defect == 'changed':
+            path.write_bytes(b'X'+payload[1:])
+        elif defect == 'wrong_size':
+            item['size'] += 1
+        elif defect == 'no_hash':
+            del item['sha256']
+        elif defect == 'bad_path':
+            item['file'] = 'not-a-storage-name.txt'
+        elif defect == 'markdown_mismatch':
+            item['body'] = 'changed'
+        c['items'] = [item]
+        row.draft_json = cl.dumps(c)
+    db.commit()
+    valid = defect in {'valid_file', 'valid_markdown', 'text_only'}
+    before = row.draft_json
+    assert (not cl.publication_issues(db, row, actors[0])) == valid
+    if valid:
+        ver = cl.publish(db, row, actors[0])
+        db.commit()
+        assert ver.number == 1 and len(cl.recipients(db, ver)) == 1
+    else:
+        with pytest.raises(HTTPException) as exc:
+            cl.publish(db, row, actors[0])
+        assert exc.value.status_code == 422
+        assert 'Anlage' in exc.value.detail
+        assert row.current_version == 0 and row.draft_json == before
+        assert not db.scalar(select(CirculationVersion.id).where(CirculationVersion.circulation_id == row.id))
+        assert not db.scalar(select(CirculationEvent.id).where(CirculationEvent.circulation_id == row.id))
