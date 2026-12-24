@@ -7,8 +7,9 @@ from conftest import login, csrf_of
 from test_circulations import actors, make
 
 
-def test_reports_only_creator_not_recipients_and_safe_export(db,actors):
-    row,ver,rec=make(db,actors,per_item=True,items=[{'key':'document','kind':'markdown','title':'Dokument','body':'Text'}])
+def test_reports_only_creator_not_recipients_and_safe_export(db,actors,tmp_path,monkeypatch):
+    monkeypatch.setattr(cl.settings, 'data_dir', tmp_path)
+    row,ver,rec=make(db,actors,per_item=True,attachment_payloads={'document': b'Text'},items=[{'key':'document','kind':'markdown','title':'Dokument','body':'Text','file':'d'*32+'.md','mime':'text/markdown'}])
     cl.acknowledge(db,row,ver,rec,actors[1],'body','ack');db.commit()
     report=reports.snapshot(db,row,ver)
     assert report['pending']==1 and report['people'][0]['done']==1 and report['completed']==0
@@ -24,8 +25,9 @@ def test_reports_only_creator_not_recipients_and_safe_export(db,actors):
     assert not reports.may_report(db,actors[1],row)
 
 
-def test_document_order_enforced_on_post_and_explicit_rejection(db,actors):
-    row,ver,rec=make(db,actors,mode='approval',per_item=True,require_item_sequence=True,items=[{'key':'document','kind':'markdown','title':'Dokument','body':'Text'}])
+def test_document_order_enforced_on_post_and_explicit_rejection(db,actors,tmp_path,monkeypatch):
+    monkeypatch.setattr(cl.settings, 'data_dir', tmp_path)
+    row,ver,rec=make(db,actors,mode='approval',per_item=True,require_item_sequence=True,attachment_payloads={'document': b'Text'},items=[{'key':'document','kind':'markdown','title':'Dokument','body':'Text','file':'d'*32+'.md','mime':'text/markdown'}])
     with pytest.raises(HTTPException):cl.acknowledge(db,row,ver,rec,actors[1],'document','approved')
     cl.acknowledge(db,row,ver,rec,actors[1],'body','approved');db.commit()
     user=login(actors[1].email,'passwort-test-123');page=user.get(f'/umlaeufe/{row.id}')
