@@ -252,7 +252,8 @@
           '<div class="col-sm-6 d-flex flex-column justify-content-end">' + sw(p + 'public', 'Auf der Statusseite abrufbar', a.public) + sw(p + 'send', 'Per Mail an Antragsteller:in', a.send) + '</div>' +
           lbl('Text des Dokuments', area(p + 'body', a.body, 8, 'data-ph="1"'), 'col-12', 'Leerzeile = neuer Absatz. Briefkopf, Anschrift, Datum und Aktenzeichen setzt das Portal selbst.') + '</div>';
       } else if (a.type === 'assign') {
-        body = '<div class="row g-2">' + lbl('Person', sel(p + 'user_id', users(), a.user_id || ''), 'col-sm-4') + lbl('Bisherige Gruppe', sel(p + 'group_id', groups(), a.group_id || ''), 'col-sm-4') + lbl('Organisationseinheit / Gruppe', sel(p + 'org_id', organizations(), a.org_id || ''), 'col-sm-4') + '</div>';
+        var importNote = a.imported_assignment ? '<p class="alert alert-warning small py-2 mb-2">Importierte Zuständigkeit: Wählen Sie ein gültiges Ziel aus dieser Instanz oder entfernen Sie diese Aktion bewusst. Leere Auswahl blockiert die Veröffentlichung.</p>' : '';
+        body = importNote + '<div class="row g-2">' + lbl('Person', sel(p + 'user_id', users(), a.user_id || '', 'aria-label="Person"'), 'col-sm-4') + lbl('Bisherige Gruppe', sel(p + 'group_id', groups(), a.group_id || '', 'aria-label="Bisherige Gruppe"'), 'col-sm-4') + lbl('Organisationseinheit / Gruppe', sel(p + 'org_id', organizations(), a.org_id || '', 'aria-label="Organisationseinheit / Gruppe"'), 'col-sm-4') + '</div>';
       }
       return '<div class="card mb-2"><div class="card-header py-1 d-flex align-items-center small"><strong>' + (i + 1) + '. ' + esc(D.actionTypes[a.type]) + '</strong>' +
         '<button type="button" class="btn btn-sm btn-link text-danger ms-auto" data-del-action="' + i + '">Entfernen</button></div><div class="card-body py-2">' + body + '</div></div>';
