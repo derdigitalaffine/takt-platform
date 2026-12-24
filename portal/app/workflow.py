@@ -142,8 +142,11 @@ def _clean_actions(raw) -> list[dict]:
             out.append({"type": kind, "title": _s(a.get("title"), 200) or "Bescheid", "body": _s(a.get("body"), 50000),
                         "public": bool(a.get("public")), "send": bool(a.get("send"))})
         elif kind == "assign":
-            out.append({"type": kind, "user_id": _id(a.get("user_id")), "group_id": _id(a.get("group_id")),
-                        "org_id": _id(a.get("org_id"))})
+            action = {"type": kind, "user_id": _id(a.get("user_id")), "group_id": _id(a.get("group_id")),
+                      "org_id": _id(a.get("org_id"))}
+            if a.get("imported_assignment") is True:
+                action["imported_assignment"] = True
+            out.append(action)
     return out[:20]
 
 
@@ -235,7 +238,7 @@ class ProcessReferenceError(ValueError):
     """The draft needs explicit repair before it can become a new version."""
 
 
-def reference_errors(definition: dict) -> list[dict]:
+def reference_errors(definition: dict, db=None) -> list[dict]:
     """Report only definite structural errors, using stable step IDs, not their labels."""
     steps = definition.get("steps", [])
     ids = {s["id"] for s in steps}
@@ -256,6 +259,39 @@ def reference_errors(definition: dict) -> list[dict]:
                     "verweist auf einen fehlenden Schritt" if target else "hat keinen Bezugsschritt")
                 result.append({"step_id": step["id"], "field": field,
                                "message": f"Schritt {number} „{step['name']}“: {label} {reason}. {repair}"})
+        # A local ID from another installation cannot identify the intended recipient.
+        # Keep the import marker even after selection, so clearing the selection cannot
+        # silently convert this action into an intentional release of responsibility.
+        for i, action in enumerate(step.get("actions", [])):
+            if action.get("type") != "assign" or action.get("imported_assignment") is not True:
+                continue
+            field = f"actions.{i}.org_id"
+            reason = ""
+            targets = [(key, action.get(key)) for key in ("user_id", "group_id", "org_id")
+                       if action.get(key) is not None]
+            if not targets:
+                reason = "Zuständigkeit aus Import ist noch nicht neu zugeordnet."
+            elif db is not None:
+                for key, value in targets:
+                    valid = False
+                    if key == "org_id":
+                        try:
+                            valid = ao.validate(db, value) is not None
+                        except HTTPException:
+                            pass
+                    elif key == "user_id":
+                        user = db.get(User, value)
+                        valid = bool(user and user.active)
+                    else:
+                        valid = db.get(Group, value) is not None
+                    if not valid:
+                        field = f"actions.{i}.{key}"
+                        reason = "Die neu gewählte Zuständigkeit ist nicht verfügbar."
+                        break
+            if reason:
+                result.append({"step_id": step["id"], "field": field,
+                               "message": f"Schritt {number} „{step['name']}“, Aktion {i + 1}: {reason} "
+                                          "Wählen Sie ein gültiges lokales Ziel oder entfernen Sie diese Aktion bewusst."})
     return result
 
 
@@ -458,7 +494,7 @@ def legacy_title_references(resp: FormResponse) -> tuple[list[str], list[str]]:
 
 def publish(db, process: Process, actor: User, note: str) -> ProcessVersion:
     definition = definition_of(process)
-    errors = reference_errors(definition)
+    errors = reference_errors(definition, db)
     if errors:
         raise ProcessReferenceError(errors[0]["message"])
     conditions, placeholders = _form_bindings(db, process, definition)
@@ -480,7 +516,7 @@ def export_data(process: Process) -> dict:
 
 
 def import_process(db, raw: dict, owner: User) -> Process:
-    """Legt einen exportierten Prozess als Entwurf an; Personen und Gruppen gibt es auf diesem Server nicht."""
+    """Legt einen exportierten Prozess als Entwurf an; instanzgebundene IDs sind nicht übertragbar."""
     definition = clean_definition(raw["definition"])
     for step in definition["steps"]:
         if step.get("assign"):
@@ -489,7 +525,9 @@ def import_process(db, raw: dict, owner: User) -> Process:
             step["escalate"] = {"user_id": None, "group_id": None, "after_days": 0, "reassign": False}
         for a in step.get("actions", []):
             if a["type"] == "assign":
-                a["user_id"] = a["group_id"] = None
+                if any(a.get(key) is not None for key in ("user_id", "group_id", "org_id")):
+                    a["imported_assignment"] = True
+                a["user_id"] = a["group_id"] = a["org_id"] = None
     process = Process(name=" ".join(str(raw.get("name") or "Importierter Prozess").split())[:200],
                       description=str(raw.get("description") or "")[:5000], owner_id=owner.id,
                       draft_json=json.dumps(definition, ensure_ascii=False))
