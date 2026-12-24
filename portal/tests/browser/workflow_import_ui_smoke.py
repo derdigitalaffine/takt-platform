@@ -107,7 +107,8 @@ with tempfile.TemporaryDirectory(prefix="takt-workflow-import-") as root:
                     expect(modal).to_be_visible()
                     with page.expect_navigation(wait_until="domcontentloaded"):
                         modal.get_by_role("button", name="Veröffentlichen", exact=True).click()
-                    expect(page.get_by_text("Version 1 veröffentlicht", exact=False)).to_be_visible()
+                    expect(page.get_by_text("Version 1 veröffentlicht.", exact=False)).to_be_visible()
+                    expect(page.get_by_text("Version 1 veröffentlicht am", exact=False)).to_be_visible()
                     expect(target).to_have_value(target_id)
                     expect(box).to_be_hidden()
                     assert not page_errors, page_errors
